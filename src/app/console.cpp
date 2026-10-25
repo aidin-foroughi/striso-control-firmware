@@ -313,6 +313,10 @@ struct BoardCommands {
 
 	// the key scanner's counters since boot (read only)
 	static void scanner_stats(Reply& o, const Request& /*r*/) { buttonPrintStats(o.stream()); }
+#ifdef SYNTH_EXTERNAL_ENGINES
+	// the loaded engines and every library file's outcome (striso-live docs/flows.md section 10)
+	static void engines(Reply& o, const Request& /*r*/) { synth_engines_report(o.stream()); }
+#endif
 
 	// every button's zero_offset, c_force and factor (read only)
 	static void scanner_keys(Reply& o, const Request& /*r*/) { buttonPrintKeys(o.stream()); }

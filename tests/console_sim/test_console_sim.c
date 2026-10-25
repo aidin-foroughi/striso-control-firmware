@@ -298,6 +298,20 @@ static void host_stops_reading(void) {
 	free(p);
 }
 
+/* Stce, the loaded engines: the board has none (no SYNTH_EXTERNAL_ENGINES), so it doesn't answer
+ * (the app then knows this build can't add engines); the virtual board's answer is
+ * virtual.external engines: Stce */
+static void engines_report(void) {
+	fresh();
+	host_cmd("Stce", 4);
+	PExReceive();
+	sim_host_drain();
+	host_parser_t* p = calloc(1, sizeof *p);
+	hp_push(p, host_in[2], host_in_len[2]);
+	check("Stce: a board without loaded engines doesn't answer", p->lines == 0 && !p->messages);
+	free(p);
+}
+
 /* R23: Stcq, the control thread's inbox per lane (read only), from messaging_stub.cpp's numbers */
 static void inbox_stats(void) {
 	fresh();
@@ -433,6 +447,7 @@ int main(void) {
 	select_two_bytes();
 	host_stops_reading();
 	inbox_stats();
+	engines_report();
 	console_stream_bounded();
 	printf(failures ? "console sim: %d FAILED\n" : "console sim: all passed\n", failures);
 	return failures ? 1 : 0;

@@ -9,13 +9,21 @@ include("${PROJECT_SOURCE_DIR}/third_party/doctest/cmake/doctest.cmake")
 add_executable(striso_virtual_tests main.cpp test_api.cpp test_message_path.cpp test_protocol.cpp test_midi_in.cpp test_midi_shell.cpp test_state.cpp test_ump_in.cpp test_usb_midi2.cpp test_external_engines.cpp)
 target_include_directories(striso_virtual_tests PRIVATE
   "${PROJECT_SOURCE_DIR}/third_party/doctest"
-  "${AWVA_HARNESS_DIR}")
+  "${AWVA_HARNESS_DIR}"
+  "${AWVA_DIR}/component/include")
 target_compile_definitions(striso_virtual_tests PRIVATE
   "STRISO_GOLDEN_FILE=\"${PROJECT_SOURCE_DIR}/tests/golden/renders.txt\""
   "STRISO_REC_DIR=\"${AWVA_HARNESS_DIR}/rec\""
   "STRISO_TRANSCRIPTS=\"${CMAKE_CURRENT_SOURCE_DIR}/transcripts\""
   "NSC_COMPONENT_DIR=\"${AWVA_COMPONENT_DIR}\"")
 add_dependencies(striso_virtual_tests nsc_components)
+# Stce's fixtures (test_external_engines.cpp): a library of another engine ABI, one without nsc_entry
+add_library(nsc_fixture_abi99 SHARED fixtures/nsc_abi99.c)
+target_include_directories(nsc_fixture_abi99 PRIVATE "${AWVA_DIR}/component/include")
+add_library(nsc_fixture_noentry SHARED fixtures/nsc_noentry.c)
+set_target_properties(nsc_fixture_abi99 nsc_fixture_noentry PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixtures" RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
+add_dependencies(striso_virtual_tests nsc_fixture_abi99 nsc_fixture_noentry)
+target_compile_definitions(striso_virtual_tests PRIVATE "STCE_FIXTURES=\"${CMAKE_CURRENT_BINARY_DIR}/fixtures\"")
 target_link_libraries(striso_virtual_tests PRIVATE striso_virtual awva::dsp awva_sdk awva_performances awva_engine_strisy awva_host_options)
 target_compile_options(striso_virtual_tests PRIVATE -O2 -ffp-contract=off)
 target_compile_definitions(striso_virtual_tests PRIVATE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)

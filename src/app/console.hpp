@@ -87,6 +87,9 @@ inline constexpr Command<typename H::Out> kCommands[] = {
 	{'Z',    0, &H::scanner_keys,           kNone},        // every button's calibration state
 	{'R',    2, &H::scanner_record,         kNone},        // 2 digits: record seconds, 00 dump
 	{'q',    0, &H::inbox_stats,            kNone},        // the inbox's lanes: drops, max depth (R23)
+#ifdef SYNTH_EXTERNAL_ENGINES
+	{'e',    0, &H::engines,                kNone},        // the loaded engines (virtual board)
+#endif
 };
 // clang-format on
 

@@ -1,32 +1,122 @@
-// The virtual board's loaded engines (src/synth/synth_external.h): every engine component
-// (awva/component/include/nsc/nsc.h) in sv_options.engine_dir, loaded at the synth's first look
-// (its voice list at boot), in file name order, after the compiled-in engines. A library that
-// doesn't load, isn't a component of this ABI, or has more voices than the board's is skipped.
-// Each gets its regions from the heap (this is the PC) and is freed with the board.
+// The virtual board's loaded engines (src/synth/synth_external.h): every library file in
+// sv_options.engine_dir (.dll / .dylib / .so), tried at the synth's first look (its voice list
+// at boot) in file name order, after the compiled-in engines. A file loads, or is refused for one
+// reason, kept with the OS's own words when the OS would not load it; Stce reports them all
+// (synth_engines_report: striso-live docs/flows.md section 10). The loaded ones get their regions
+// from the heap (this is the PC) and are freed with the board.
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <string>
 #include <vector>
 
-#include "nsc/load.h"
-#include "synth_external.h"
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+
+#include "chprintf.h"
 #include "fw_api.h"
+#include "nsc/load.h"
 #include "sv_host.h"
 #include "synth.h"
+#include "synth_external.h"
 
 namespace {
 
 struct Loaded {
-	nsc_library lib;
-	nsc_instance in;
+	void* handle = nullptr;
+	nsc_instance in{};
 	std::vector<strisy::ParamDesc> params;
 	std::vector<float> values;
-	SynthExternal x;
+	SynthExternal x{};
 };
 
+// one library file's outcome
+struct Outcome {
+	std::string file;
+	Loaded* loaded = nullptr; // (ok)
+	const char* reason = nullptr;
+	std::string detail;
+};
+
+std::vector<Outcome> outcomes;
 std::vector<Loaded*> loaded;
 bool scanned = false;
+
+void close(void* h) {
+#if defined(_WIN32)
+	FreeLibrary(static_cast<HMODULE>(h));
+#else
+	dlclose(h);
+#endif
+}
+
+// the OS's message for the last failed load (one line)
+std::string os_error() {
+#if defined(_WIN32)
+	const DWORD e = GetLastError();
+	char buf[512] = "";
+	FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, e, 0, buf, sizeof buf, nullptr);
+	std::string s = buf;
+#else
+	const char* m = dlerror();
+	std::string s = m ? m : "";
+#endif
+	for (char& c : s)
+		if (c == '\r' || c == '\n') c = ' ';
+	while (!s.empty() && s.back() == ' ') s.pop_back();
+	return s;
+}
+
+void try_load(Outcome& o, const std::filesystem::path& p) {
+#if defined(_WIN32)
+	void* h = static_cast<void*>(LoadLibraryW(p.wstring().c_str()));
+#else
+	void* h = dlopen(p.string().c_str(), RTLD_NOW | RTLD_LOCAL);
+#endif
+	if (!h) {
+		o.reason = "library";
+		o.detail = os_error();
+		return;
+	}
+#if defined(_WIN32)
+	const auto f = reinterpret_cast<nsc_entry_fn>(reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(h), "nsc_entry")));
+#else
+	const auto f = reinterpret_cast<nsc_entry_fn>(dlsym(h, "nsc_entry"));
+#endif
+	const nsc_component* c = f ? f() : nullptr;
+	if (!f) o.reason = "entry";
+	else if (!c || !c->desc || c->desc->magic != NSC_MAGIC) o.reason = "component";
+	else if (c->desc->abi != NSC_ABI) {
+		o.reason = "abi";
+		o.detail = std::to_string(c->desc->abi) + " " + std::to_string(NSC_ABI);
+	} else if (c->desc->max_voices < VOICECOUNT) {
+		o.reason = "voices";
+		o.detail = std::to_string(c->desc->max_voices) + " " + std::to_string(VOICECOUNT);
+	}
+	if (o.reason) {
+		close(h);
+		return;
+	}
+	auto* l = new Loaded{};
+	l->handle = h;
+	if (nsc_instance_new(c, &l->in) != 0) {
+		o.reason = "memory";
+		close(h);
+		delete l;
+		return;
+	}
+	const nsc_desc& d = *c->desc;
+	for (int i = 0; i < d.num_params; i++)
+		l->params.push_back({d.params[i].name, d.params[i].group, d.params[i].min, d.params[i].max, static_cast<strisy::ParamKind>(d.params[i].kind)});
+	l->values.assign(static_cast<size_t>(d.num_params) + 1, 0.0f);
+	l->x = {c, l->in.state, l->in.fast, l->in.large, l->params.data(), l->values.data(), -1, 0, 0};
+	o.loaded = l;
+	loaded.push_back(l);
+}
 
 void scan() {
 	scanned = true;
@@ -38,22 +128,12 @@ void scan() {
 		const std::string ext = f.path().extension().string();
 		if (ext == ".dll" || ext == ".dylib" || ext == ".so") libs.push_back(f.path());
 	}
-	std::sort(libs.begin(), libs.end());
+	std::sort(libs.begin(), libs.end(), [](const fs::path& a, const fs::path& b) { return a.filename().string() < b.filename().string(); });
 	for (const fs::path& p : libs) {
-		auto* l = new Loaded{};
-		if (nsc_load(p.string().c_str(), &l->lib) != 0 || l->lib.c->desc->max_voices < VOICECOUNT ||
-		    nsc_instance_new(l->lib.c, &l->in) != 0) {
-			nsc_unload(&l->lib);
-			delete l;
-			continue;
-		}
-		const nsc_desc& d = *l->lib.c->desc;
-		for (int i = 0; i < d.num_params; i++)
-			l->params.push_back({d.params[i].name, d.params[i].group, d.params[i].min, d.params[i].max,
-			    static_cast<strisy::ParamKind>(d.params[i].kind)});
-		l->values.assign(static_cast<size_t>(d.num_params) + 1, 0.0f);
-		l->x = {l->lib.c, l->in.state, l->in.fast, l->in.large, l->params.data(), l->values.data()};
-		loaded.push_back(l);
+		Outcome o;
+		o.file = p.filename().string();
+		try_load(o, p);
+		outcomes.push_back(o);
 	}
 }
 
@@ -69,12 +149,35 @@ SynthExternal* synth_external(int i) {
 	return i >= 0 && i < static_cast<int>(loaded.size()) ? &loaded[static_cast<size_t>(i)]->x : nullptr;
 }
 
+// Stce: "e engines <abi> <files>", a line per file ("e ok <first> <count> <rrggbb> <id> <file>" or
+// "e err <reason> <file>|<detail>"), "e end"
+void synth_engines_report(void* chp) {
+	auto* out = static_cast<BaseSequentialStream*>(chp);
+	if (!scanned) scan();
+	chprintf(out, "e engines %d %d\r\n", NSC_ABI, static_cast<int>(outcomes.size()));
+	for (const Outcome& o : outcomes) {
+		if (o.loaded) {
+			const SynthExternal& x = o.loaded->x;
+			const nsc_desc& d = *x.c->desc;
+			if (x.count > 0) {
+				const uint32_t led = d.led ? d.led : synth_voice_key_led(d.id);
+				chprintf(out, "e ok %d %d %06lx %s %s\r\n", x.first, x.count, static_cast<unsigned long>(led & 0xffffffu), d.id, o.file.c_str());
+			}
+			if (x.left_out > 0) chprintf(out, "e err full %s|%d\r\n", o.file.c_str(), x.left_out);
+		} else {
+			chprintf(out, "e err %s %s|%s\r\n", o.reason, o.file.c_str(), o.detail.c_str());
+		}
+	}
+	chprintf(out, "e end\r\n");
+}
+
 extern "C" void svh_external_free(void) {
 	for (Loaded* l : loaded) {
 		nsc_instance_free(&l->in);
-		nsc_unload(&l->lib);
+		close(l->handle);
 		delete l;
 	}
 	loaded.clear();
+	outcomes.clear();
 	scanned = false;
 }

@@ -3,13 +3,18 @@
 // the accordion and the trumpet loaded render bit for bit as compiled in, through the board's
 // synth thread (its voice controls, its track_key), over every preset and the scripted
 // performances, and the key takes.
+#include <algorithm>
+#include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <sstream>
 #include <filesystem>
 #include <string>
 #include <vector>
 
 #include "doctest/doctest.h"
 #include "awva_sdk/performance.h"
+#include "nsc/nsc.h"
 #include "striso_virtual.h"
 
 namespace {
@@ -139,4 +144,82 @@ TEST_CASE("external engines: accordion and trumpet loaded render bit for bit as 
 			render_pair(a, e[0], x, e[presets], *pl, 6.0, std::string(id) + " " + f.path().filename().string());
 		}
 	}
+}
+
+namespace {
+
+std::string lib_ext() {
+#if defined(_WIN32)
+	return ".dll";
+#elif defined(__APPLE__)
+	return ".dylib";
+#else
+	return ".so";
+#endif
+}
+
+// the report, the same on every OS: the library extension as ".lib", the OS's own message for a
+// library it would not load as "<os message>" (it must be there)
+std::string normalised(const std::string& report) {
+	std::string out;
+	size_t p = 0;
+	while (p < report.size()) {
+		size_t e = report.find("\r\n", p);
+		if (e == std::string::npos) e = report.size();
+		std::string line = report.substr(p, e - p);
+		p = e + 2;
+		for (size_t at; (at = line.find(lib_ext())) != std::string::npos;) line.replace(at, lib_ext().size(), ".lib");
+		if (line.rfind("e err library ", 0) == 0) {
+			const size_t bar = line.find('|');
+			CHECK(bar != std::string::npos);
+			CHECK(line.size() > bar + 1); // (the OS said something)
+			line = line.substr(0, bar + 1) + "<os message>";
+		}
+		out += line + "\n";
+	}
+	return out;
+}
+
+} // namespace
+
+TEST_CASE("external engines: Stce reports every library file, loaded or refused, in load order") {
+	namespace fs = std::filesystem;
+	const fs::path dir = fs::temp_directory_path() / ("stce_" + std::to_string(std::rand()));
+	fs::create_directories(dir);
+	const std::string x = lib_ext();
+	fs::copy_file(fs::path(NSC_COMPONENT_DIR) / ("accordion" + x), dir / ("accordion" + x));
+	fs::copy_file(fs::path(NSC_COMPONENT_DIR) / ("trumpet" + x), dir / ("trumpet" + x));
+	fs::copy_file(fs::path(STCE_FIXTURES) / ("nsc_fixture_abi99" + x), dir / ("abi99" + x));
+	fs::copy_file(fs::path(STCE_FIXTURES) / ("nsc_fixture_noentry" + x), dir / ("noentry" + x));
+	{
+		std::ofstream(dir / ("junk" + x), std::ios::binary) << "not a library";
+		std::ofstream(dir / "notes.txt") << "(not a library file: not listed)";
+	}
+	std::string text;
+	{
+		Board b(dir.string().c_str());
+		const std::vector<int> acc = entries_of(b.b, "accordion");
+		REQUIRE(acc.size() % 2 == 0);
+		text = normalised(console(b.b, "e"));
+		// the loaded accordion's entries are where Stcv lists them
+		CHECK(text.find("e ok " + std::to_string(acc[acc.size() / 2]) + " " + std::to_string(acc.size() / 2) + " ") != std::string::npos);
+		CHECK(normalised(console(b.b, "e")) == text); // (read only)
+	}
+	Board none(nullptr);
+	CHECK(normalised(console(none.b, "e")) == "e engines " + std::to_string(NSC_ABI) + " 0\ne end\n");
+	std::error_code ec;
+	fs::remove_all(dir, ec);
+	const std::string path = std::string(STRISO_TRANSCRIPTS) + "/engines_report.txt";
+	const char* upd = std::getenv("SV_UPDATE_TRANSCRIPTS");
+	if (upd && *upd == '1') {
+		std::ofstream(path, std::ios::binary) << text;
+		return;
+	}
+	std::ifstream f(path, std::ios::binary);
+	REQUIRE_MESSAGE(f.good(), "no transcript " << path << " (SV_UPDATE_TRANSCRIPTS=1 writes it)");
+	std::stringstream ss;
+	ss << f.rdbuf();
+	std::string want = ss.str();
+	want.erase(std::remove(want.begin(), want.end(), '\r'), want.end());
+	CHECK(text == want);
 }

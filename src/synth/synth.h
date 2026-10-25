@@ -74,6 +74,16 @@ int synth_num_voices(void);
 // engine name of voice n (NULL past the end); *preset gets the preset name or NULL
 const char* synth_voice_name(int n, const char** preset);
 int synth_current_voice(void);
+#ifdef __cplusplus
+extern "C" {
+#endif
+// the indicator colour (0xrrggbb) of the voice key of an engine, 0x808080 when it has none
+uint32_t synth_voice_key_led(const char* engine);
+// Stce (builds with SYNTH_EXTERNAL_ENGINES): the loaded engines, every library file's outcome
+void synth_engines_report(void* chp);
+#ifdef __cplusplus
+}
+#endif
 // MIDI 2.0 out over USB: drops, held back behind a waiting Note Off, Note Offs that waited, waiting now
 void synth_ump_out_stats(uint32_t* drops, uint32_t* held_back, uint32_t* offs_retried, int* offs_pending);
 // switch to voice n at the next audio block; returns 0 if n is out of range

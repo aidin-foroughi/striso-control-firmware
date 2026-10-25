@@ -1909,6 +1909,12 @@ static const char* const tuning_names[9][2] = {
 
 static const settings_keys::Key* settings_key_find(int id) { return settings_keys::find(settings_key_table, id); }
 
+uint32_t synth_voice_key_led(const char* engine) {
+    for (const settings_keys::Key& k : settings_key_table)
+        if (k.engine && strcmp(k.engine, engine) == 0) return k.led;
+    return 0x808080;
+}
+
 // in this firmware: every key but a voice key whose engine isn't built
 static bool settings_key_present(const settings_keys::Key* k) {
 #ifdef USE_INTERNAL_SYNTH

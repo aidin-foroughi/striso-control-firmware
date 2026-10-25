@@ -14,6 +14,7 @@ struct SynthExternal {
 	void *state, *fast, *large; // its regions (the loader's)
 	strisy::ParamDesc* params;  // its parameters as the board's ParamDesc
 	float* values;              // the parameters' values, read back for engine_param_ptr
+	int first, count, left_out; // its voice entries (Stcv): the first, how many, how many didn't fit
 };
 
 // the loaded engines (the loader's, constant while the synth runs)
