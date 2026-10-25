@@ -21,7 +21,7 @@
 //
 // The voice engine is chosen with `make VOICE=<name>`: strisy (default), <name> for
 // dsp/include/awva/engines/<name>.h, or `all` for every engine in one firmware, switched at
-// runtime with synth_select_voice() (USB console commands '0'..'9', 'v' lists them).
+// runtime with synth_select_voice() (USB console: StcW and two bytes, or 0x80 + n; 'v' lists them).
 // Every engine is a awva::VoiceEngine (dsp/include/awva/engine.h, doc/engines.md)
 // and this file is its host on the board: it places the engines' state and memory, maps the keys'
 // signals (synth_interface) to their controls in one place (controls_vc, controls_g), and
@@ -92,12 +92,12 @@ template <class... V> static constexpr bool fit_the_board() {
 static_assert(fit_the_board<SYNTH_ENGINES>(), "too many voices for an engine");
 static_assert(CHANNEL_BUFFER_SIZE == awva::BLOCK, "engine block size must match the codec buffer");
 
-// Where the engines live: their state in DTCM (zero wait state, not shared with DMA), and one
-// arena per memory region class that the running engine has (engine_set.h): FastMemory in AHB
-// SRAM1/2 (ram1), LargeMemory in AXI SRAM (.bss), each as large as the largest engine's. All
-// zero-filled at boot; a switch zeroes the new engine's share and runs its init() (no
-// constructors run).
-static Engines::States engines __attribute__((section(".ram5_clear")));
+// Where the engines live: one arena per class that the running engine has (engine_set.h), each
+// as large as the largest engine's: its object in DTCM (zero wait state, not shared with DMA),
+// FastMemory in AHB SRAM1/2 (ram1), LargeMemory in AXI SRAM (.bss). All zero-filled at boot; a
+// switch zeroes the new engine's share and runs its init() (no constructors run). Only the running
+// engine has an object (engine_live): the others' parameters read as none.
+static Engines::State engines __attribute__((section(".ram5_clear")));
 static Engines::Fast engines_fast __attribute__((section(".ram1_clear")));
 static Engines::Large engines_large;
 
@@ -112,11 +112,12 @@ template <class... V> static constexpr int count_entries() {
 	return (0 + ... + (V::info.num_presets > 0 ? V::info.num_presets : 1));
 }
 #ifdef SYNTH_EXTERNAL_ENGINES
-static constexpr int MAX_ENTRIES = 128; // (the loaded engines' entries after the compiled-in ones)
+static constexpr int MAX_ENTRIES = 256; // (the loaded engines' entries after the compiled-in ones)
 #else
 static constexpr int MAX_ENTRIES = count_entries<SYNTH_ENGINES>();
 #endif
-static_assert(count_entries<SYNTH_ENGINES>() <= MAX_ENTRIES && MAX_ENTRIES <= 128, "the console selects an entry with one byte, 0x80 + n (console.hpp)");
+// the console selects an entry with W and two bytes (0x80 + n reaches the first 128, console.hpp)
+static_assert(count_entries<SYNTH_ENGINES>() <= MAX_ENTRIES && MAX_ENTRIES <= 0x10000);
 static std::array<VoiceEntry, MAX_ENTRIES> entries;
 static int num_entries;
 
@@ -164,6 +165,7 @@ static awva::VoiceControls controls_vc[VOICECOUNT];
 static awva::GlobalControls controls_g;
 static volatile int voice_request = 0; // entry to switch to, set by synth_select_voice()
 static int voice_current = -1;         // entry running in the synth thread
+static volatile int engine_live = -1;  // the engine whose object the arena holds, -1 during a switch
 
 // engine k takes over the arenas (in the synth thread, between blocks: the engine before it has
 // stopped)
@@ -234,6 +236,7 @@ static awva::effects::fx::LargeMemory fx_large;
 		x->values[i] = x->c->param(x->state, i);
 		return &x->values[i];
 	}
+	if (k != engine_live) return nullptr; // (not running: no object)
 	float* p = nullptr;
 	Engines::visit(k, engines, [&p, i](auto& e, auto) { p = e.param(i); });
 	return p;
@@ -316,9 +319,11 @@ static void synthThread(void* arg) { // THE SYNTH THREAD
 		// switch voices between blocks; the new one starts from a clean state
 		int req = voice_request;
 		if (req != voice_current) {
+			engine_live = -1;
 			engine_init(entries[req].engine);
 			if (entries[req].preset >= 0) engine_set_preset(entries[req].engine, entries[req].preset);
 			voice_current = req;
+			engine_live = entries[req].engine;
 		}
 		apply_params(entries[voice_current].engine);
 		engine_process(entries[voice_current].engine, output0);
