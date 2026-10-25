@@ -135,10 +135,15 @@ static void build_entries(void) {
 	}
 #ifdef SYNTH_EXTERNAL_ENGINES
 	for (int x = 0; x < synth_external_count(); x++) {
-		const nsc_desc& d = *synth_external(x)->c->desc;
+		SynthExternal& e = *synth_external(x);
+		const nsc_desc& d = *e.c->desc;
 		const uint8_t k = (uint8_t)(Engines::count + x);
-		if (d.num_presets == 0 && num_entries < MAX_ENTRIES) entries[num_entries++] = {k, -1, d.id, nullptr};
-		for (int i = 0; i < d.num_presets && num_entries < MAX_ENTRIES; i++)
+		const int want = d.num_presets > 0 ? d.num_presets : 1;
+		e.first = num_entries;
+		e.count = want < MAX_ENTRIES - num_entries ? want : MAX_ENTRIES - num_entries;
+		e.left_out = want - e.count;
+		if (d.num_presets == 0 && e.count > 0) entries[num_entries++] = {k, -1, d.id, nullptr};
+		for (int i = 0; i < d.num_presets && i < e.count; i++)
 			entries[num_entries++] = {k, (int8_t)i, d.id, d.presets[i].name};
 	}
 #endif

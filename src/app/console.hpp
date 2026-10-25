@@ -99,6 +99,9 @@ inline constexpr Command<typename H::Out> kCommands[] = {
 	{'F',    5, &H::preset_write,           kStreams},     // kind, length (LE), then the bytes: "F ok <id>" | "F err <why>"
 	{'x',    2, &H::preset_delete,          kNone},        // id (LE): "x ok <id>" | "x err <why>"
 	{'O',    2, &H::preset_open,            kNone},        // id (LE): the sound loaded, "O ok <id> ..." | "O err <why>"
+#ifdef SYNTH_EXTERNAL_ENGINES
+	{'e',    0, &H::engines,                kNone},        // the loaded engines (virtual board)
+#endif
 };
 // clang-format on
 
