@@ -328,6 +328,35 @@ static void heroes(void) {
 	    !sim_halted && contains(host_in[2], host_in_len[2], "H 3 cutoff res | rvmix dlmix\r\n"));
 }
 
+/* StcW n (two bytes, little endian): the voice select for any entry, with the one-byte select's
+ * reply; its payload bytes (0x80 and up) are never read as the one-byte select */
+static void select_two_bytes(void) {
+	static const struct {
+		const char *cmd;
+		size_t n;
+		const char *reply;
+	} cases[] = {
+	    {"StcW\x03\x00", 6, "voice 3 engine:preset\r\n"},
+	    {"Stc\x83", 4, "voice 3 engine:preset\r\n"}, /* the one-byte select: the same */
+	    {"StcW\x0b\x00", 6, "voice 11 engine:preset\r\n"},
+	    {"StcW\x0c\x00", 6, "no voice 12\r\n"},
+	    {"StcW\x2c\x01", 6, "no voice 300\r\n"},
+	    {"StcW\x85\x80", 6, "no voice 32901\r\n"},
+	};
+	int ok = 1;
+	for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+		fresh();
+		host_cmd(cases[i].cmd, cases[i].n);
+		PExReceive();
+		sim_host_drain();
+		const int got = contains(host_in[2], host_in_len[2], cases[i].reply) && !sim_halted;
+		if (!got) printf("    %s: no \"%s\"\n", cases[i].cmd + 3, cases[i].reply);
+		ok &= got;
+	}
+	check("StcW n: selects any voice entry (two bytes, LE), the one-byte select's reply, high payload bytes no command", ok);
+	desync_case("R6: \"StcW\" + 1 of 2 bytes", "StcW\x03", 5, 0);
+}
+
 /* R27: a host that writes console bytes without a pause. On the board the USB interrupt hands
  * over its next packet while the main thread reads: here each time the main thread leaves a
  * critical section (sim_irq_hook). Each pass must read a bounded share of them, and still take
@@ -401,6 +430,7 @@ int main(void) {
 	midi_case("R8: program change (CIN 0xC): passed", 0x0c, 0xc0, 0x05, 0x00, 1);
 	out_64();
 	heroes();
+	select_two_bytes();
 	host_stops_reading();
 	inbox_stats();
 	console_stream_bounded();

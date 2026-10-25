@@ -157,6 +157,30 @@ TEST_CASE("protocol: voice selection, its errors, the list and parameters of the
 	check_transcript("voices", s.text);
 }
 
+std::string voice_w(int n) {
+	return std::string("StcW") + static_cast<char>(n & 0xff) + static_cast<char>((n >> 8) & 0xff);
+}
+
+TEST_CASE("protocol: StcW and two bytes, the voice selection of any entry, as the one-byte select's") {
+	Session s;
+	// the one-byte select's entries, then the last entry, the first past it, entries past 127
+	sv_state st{};
+	st.size = sizeof st;
+	REQUIRE(sv_get_state(s.bd.b, &st) == 0);
+	const int last = st.voices; // the entries: 0 .. last - 1
+	for (int n : {0, 15, 47, 55, 56, last - 1, last, 127, 128, 300, 0xffff}) s.send(voice_w(n));
+	s.cmd("p");
+	check_transcript("voices_w", s.text);
+	// the same replies as the one-byte select, for every entry it reaches
+	for (int n = 0; n < 128; n++) {
+		Session a, b;
+		a.send(voice(n));
+		b.send(voice_w(n));
+		CAPTURE(n);
+		CHECK(a.text.substr(a.text.find('\n') + 1) == b.text.substr(b.text.find('\n') + 1));
+	}
+}
+
 TEST_CASE("protocol: StcH, the hero parameters of the selected voice (its preset's or its engine's) and the effects'") {
 	Session s;
 	// strisy (none), va:classic and va:pad (its own), bowed:violin and bowed:section (its own),

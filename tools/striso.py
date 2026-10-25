@@ -113,7 +113,8 @@ def select_voice(which):
         match = [v for v in vs if v[1] == which] or [v for v in vs if which in v[1].split(":") or v[1].startswith(which)]
     if len(match) != 1:
         raise SystemExit(f"'{which}' matches {[v[1] for v in match] or 'nothing'}; voices: {[v[1] for v in vs]}")
-    return console(bytes([0x80 + match[0][0]])).strip()
+    n = match[0][0]
+    return console(b"W" + bytes([n & 0xFF, n >> 8])).strip()  # StcW: any entry (0x80 + n reaches 128)
 
 
 def params(target=0):
