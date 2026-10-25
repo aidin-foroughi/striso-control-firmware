@@ -114,7 +114,12 @@ def select_voice(which):
     if len(match) != 1:
         raise SystemExit(f"'{which}' matches {[v[1] for v in match] or 'nothing'}; voices: {[v[1] for v in vs]}")
     n = match[0][0]
-    return console(b"W" + bytes([n & 0xFF, n >> 8])).strip()  # StcW: any entry (0x80 + n reaches 128)
+    reply = console(b"W" + bytes([n & 0xFF, n >> 8])).strip()  # StcW: any entry (0x80 + n reaches 128)
+    if not reply and n < 128:
+        # Temporary, for the bench tool only: boards on firmware from before StcW (a4fbdbe) don't
+        # answer it; their one-byte select reaches the first 128 entries. Remove once they're updated.
+        reply = console(bytes([0x80 + n])).strip()
+    return reply
 
 
 def params(target=0):
