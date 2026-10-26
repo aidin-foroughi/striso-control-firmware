@@ -9,16 +9,18 @@ namespace awva {
 namespace traits {
 struct strisy {
 	AWVA_ENGINE_FUNCTIONS(strisy)
-	using FastMemory = NoMemory;
-	using LargeMemory = NoMemory;
+	using StreamMemory = NoMemory;
+	using BulkMemory = NoMemory;
 	static constexpr const char* name = "strisy";
 	static constexpr const char* short_name = "strisy"; // at most 6 characters (narrow displays)
 	static constexpr uint32_t led = 0x282828;           // its colour, 0xrrggbb (required, not 0)
 	static constexpr const char* summary = "the original Striso synth (synth.dsp), hand-ported: wavetable noise oscillator, filters, motion body";
-	// what changes its sound (awva's contract checks each declared input): not tilt x or the
-	// acceleration's direction; the shake (acc_abs) and the rotation do
-	static constexpr uint32_t inputs = in_pressure | in_velocity | in_tilt_y | in_shake | in_rotation | in_pedal;
-	static constexpr Budget budget = {::strisy::MAX_VOICES, 12000, 2.0f};
+	// what changes its sound (awva's contract checks each declared input): not the acceleration's
+	// direction; the shake (acc_abs) and the rotation do
+	static constexpr uint32_t inputs = in_pressure | in_pressure_rate | in_timbre | in_accel | in_spin | in_sustain;
+	static constexpr int max_voices = ::strisy::MAX_VOICES;
+	static constexpr float tail_seconds = 2.0f;
+	static constexpr Cost cost = {37.5f}; // (12000 a block)
 	// below 32 kHz it goes non-finite: on high notes from 16 kHz down, and under random notes, bends
 	// and pressure on 16 channels from 30 kHz down (stable from 32 kHz, peak 15). 44.1 kHz, the
 	// lowest a plugin host commonly runs, keeps a margin; the component refuses lower rates (the

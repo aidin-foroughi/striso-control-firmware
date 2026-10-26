@@ -1,7 +1,7 @@
 // Renders a performance through the virtual board, as tools/harness/render_strisy.cpp renders it
 // straight on an engine, and checks the hash against the golden one (tests/golden/renders.txt).
 //
-// Usage: virtual_render --voice <engine> [--preset N] [--perf default|stale] [--rec file.csv]
+// Usage: virtual_render --voice <engine> [--preset N] [--perf default] [--rec file.csv]
 //                       [--fx] [--expect HASH] [--switch-from N] [--out file.f32]
 // The board boots, the motion thread hands the globals over, and at a block boundary the voice
 // entry of the engine and preset is selected (synth_select_voice: engine_init and set_preset at
@@ -92,7 +92,7 @@ int main(int argc, char** argv) {
 			return 2;
 		}
 		seconds = events.back().t + 2.0;
-	} else if (perf != "default" && perf != "stale") {
+	} else if (perf != "default") {
 		std::fprintf(stderr, "unknown performance %s\n", perf.c_str());
 		return 2;
 	}
@@ -136,14 +136,14 @@ int main(int argc, char** argv) {
 	size_t k = 0;
 	for (int blk = 0; blk < nblocks; blk++) {
 		if (perf == "rec") {
-			// as render_strisy.cpp: the last event of each voice up to this block, the synth
-			// thread's defaults at the start
+			// as the SDK's key player: the last event of each voice up to this block, the voices
+			// and the instrument at rest at the start
 			if (blk == 0) {
 				for (int v = 0; v < NV; v++) {
 					const float d[5] = {69.0f, 0.0f, 0.0f, 0.0f, 0.0f};
 					std::memcpy(vc + 5 * v, d, sizeof d);
 				}
-				const float dg[8] = {1.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 3.0f / 16};
+				const float dg[8] = {1.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 0.0f}; // (the SDK's: no pedal)
 				std::memcpy(g, dg, sizeof dg);
 			}
 			const double t = static_cast<double>(blk) * BLOCK / SR;
@@ -152,10 +152,8 @@ int main(int argc, char** argv) {
 				const float c[5] = {x.note, x.pres, x.vpres, x.but_x, x.but_y};
 				std::memcpy(vc + 5 * x.voice, c, sizeof c);
 			}
-		} else if (perf == "default") {
-			perf_default(blk, NV, vc, g);
 		} else {
-			perf_stale(blk, NV, vc, g);
+			perf_default(blk, NV, vc, g);
 		}
 		send();
 		float* dst = out.data() + static_cast<size_t>(blk) * BLOCK * ch;

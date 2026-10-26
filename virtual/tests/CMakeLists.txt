@@ -20,8 +20,14 @@ target_compile_definitions(striso_virtual_tests PRIVATE
 add_dependencies(striso_virtual_tests nsc_components)
 # a loaded engine no compiled-in one shadows, for the preset tests: modal as a component named modal2
 set(_loaded "${CMAKE_CURRENT_BINARY_DIR}/loaded_engines")
-add_library(modal2 SHARED loaded/modal2.cpp "${AWVA_COMPONENT_SOURCE_DIR}/../sdk/src/midi_voices.cpp")
+# (its declared defaults are modal's, measured by awva_defaults as for every component)
+set(_modal2_gen "${CMAKE_CURRENT_BINARY_DIR}/modal2_generated")
+file(MAKE_DIRECTORY "${_modal2_gen}")
+add_custom_command(OUTPUT "${_modal2_gen}/defaults_modal.h" COMMAND awva_defaults modal "${_modal2_gen}/defaults_modal.h"
+  DEPENDS awva_defaults VERBATIM)
+add_library(modal2 SHARED loaded/modal2.cpp "${_modal2_gen}/defaults_modal.h" "${AWVA_COMPONENT_SOURCE_DIR}/../sdk/src/midi_voices.cpp")
 target_link_libraries(modal2 PRIVATE nsc_options)
+target_include_directories(modal2 PRIVATE "${_modal2_gen}")
 set_target_properties(modal2 PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON
   LIBRARY_OUTPUT_DIRECTORY "${_loaded}" RUNTIME_OUTPUT_DIRECTORY "${_loaded}")
 if(APPLE)
@@ -61,10 +67,10 @@ set_target_properties(striso_virtual_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "
 doctest_discover_tests(striso_virtual_tests TEST_PREFIX "virtual." PROPERTIES LABELS virtual)
 
 # --- every engine and preset of the VOICE=all firmware, rendered through the board -------------------
-# virtual.render.<golden name>: the default, stale and recorded performances (and the two effects
+# virtual.render.<golden name>: the default and recorded performances (and the two effects
 # renders) through the firmware's synth thread, each bit for bit against its host golden. The
 # firmware's engines: SYNTH_ENGINES_ALL, the all-voices build's list in src/synth/synth_strisy.cpp.
-add_executable(virtual_render virtual_render.cpp perf_default.cpp perf_stale.cpp)
+add_executable(virtual_render virtual_render.cpp perf_default.cpp)
 target_include_directories(virtual_render PRIVATE "${AWVA_HARNESS_DIR}")
 target_link_libraries(virtual_render PRIVATE striso_virtual awva::dsp awva_host_options)
 target_compile_options(virtual_render PRIVATE -O2 -ffp-contract=off)
@@ -92,7 +98,7 @@ list(SORT _recordings)
 
 function(_virtual_render name)
   if(NOT DEFINED "_vgolden_${name}")
-    return() # render.strisy.stale: the host test is disabled (strisy keeps synth.dsp's stale vpres)
+    message(FATAL_ERROR "virtual.${name}: no host golden in ${_golden_file}")
   endif()
   add_test(NAME virtual.${name} COMMAND virtual_render ${ARGN} --expect "${_vgolden_${name}}")
   set_tests_properties(virtual.${name} PROPERTIES LABELS "virtual;virtual_render")
@@ -127,7 +133,6 @@ foreach(x IN LISTS _fw_voices)
       set(parg --preset ${p})
     endif()
     _virtual_render(render.${tag}.default --voice ${v} ${parg} --perf default)
-    _virtual_render(render.${tag}.stale --voice ${v} ${parg} --perf stale)
     foreach(rec IN LISTS _recordings)
       get_filename_component(rn "${rec}" NAME_WE)
       string(REGEX REPLACE "^play_" "" rn "${rn}")

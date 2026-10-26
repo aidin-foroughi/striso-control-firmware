@@ -56,7 +56,7 @@ void collect(Result& res, const float* buf) {
 bowed::Engine& start() {
 	static awva::engines::bowed a;
 	static awva::Memory<awva::engines::bowed> mem;
-	a.init(mem.fast, mem.large, kSampleRate, kVoices);
+	a.init(mem.stream, mem.bulk, kSampleRate, kVoices);
 	return a.e;
 }
 
@@ -68,50 +68,49 @@ Result fuzz(double secs, uint32_t seed) {
 	for (long b = 0; b < nb; b++) {
 		const int mode = static_cast<int>((b / 400) % 6); // phases of different nastiness
 		for (int v = 0; v < kVoices; v++) {
-			strisy::VoiceControls& c = e.vc[v];
+			awva::NoteControls& c = e.vc[v];
 			const float r = rnd();
 			if (mode == 0) { // normal-ish playing with random note-ons/offs
-				if (r < 0.05f) c.pres = c.pres > 0 ? 0.0f : rnd() * 1.5f;
-				c.note = (r < 0.02f) ? 20 + rnd() * 95 : c.note;
-				c.vpres = (rnd() - 0.5f) * 3;
-				c.but_x = rnd() * 2 - 1;
-				c.but_y = rnd() * 2 - 1;
+				if (r < 0.05f) c.pressure = c.pressure > 0 ? 0.0f : rnd() * 1.5f;
+				c.pitch = (r < 0.02f) ? 20 + rnd() * 95 : c.pitch;
+				c.pressure_rate = (rnd() - 0.5f) * 3;
+				(void)(rnd() * 2 - 1); // (the draw an x tilt took: the same phrase as before)
+				c.timbre = rnd() * 2 - 1;
 			} else if (mode == 1) { // everything wild every block
-				c.note = wild(-50, 200);
-				c.pres = wild(-1, 3);
-				c.vpres = wild(-10, 10);
-				c.but_x = wild(-10, 10);
-				c.but_y = wild(-10, 10);
+				c.pitch = wild(-50, 200);
+				c.pressure = wild(-1, 3);
+				c.pressure_rate = wild(-10, 10);
+				(void)(wild(-10, 10)); // (the draw an x tilt took: the same phrase as before)
+				c.timbre = wild(-10, 10);
 			} else if (mode == 2) { // 10-voice chords of the lowest notes started in one block
 				const bool on = (b % 20) < 3;
-				c.note = rnd() * 20;
-				c.pres = on ? 0.3f + rnd() * 1.7f : 0.0f;
-				c.vpres = on ? 5.0f : -5.0f;
-				c.but_x = 0;
-				c.but_y = rnd() * 2 - 1;
+				c.pitch = rnd() * 20;
+				c.pressure = on ? 0.3f + rnd() * 1.7f : 0.0f;
+				c.pressure_rate = on ? 5.0f : -5.0f;
+				c.timbre = rnd() * 2 - 1;
 			} else if (mode == 3) { // extreme bends far below and above the range
-				c.pres = 0.8f;
-				c.note = 60 + 8 * 0.5f * 1000.0f * std::sin(0.01f * static_cast<float>(b) + static_cast<float>(v)) * ((rnd() < 0.5f) ? 1 : 0.01f);
-				c.vpres = wild(-2, 2);
-				c.but_x = wild(-1, 1);
-				c.but_y = wild(-1, 1);
+				c.pressure = 0.8f;
+				c.pitch = 60 + 8 * 0.5f * 1000.0f * std::sin(0.01f * static_cast<float>(b) + static_cast<float>(v)) * ((rnd() < 0.5f) ? 1 : 0.01f);
+				c.pressure_rate = wild(-2, 2);
+				(void)(wild(-1, 1)); // (the draw an x tilt took: the same phrase as before)
+				c.timbre = wild(-1, 1);
 			} else if (mode == 4) { // re-trigger every block (voice stealing / re-press)
-				c.pres = (b + v) % 2 ? 0.0f : 1.0f;
-				c.note = 10 + rnd() * 110;
-				c.vpres = (b + v) % 2 ? -1.0f : 1.0f;
+				c.pressure = (b + v) % 2 ? 0.0f : 1.0f;
+				c.pitch = 10 + rnd() * 110;
+				c.pressure_rate = (b + v) % 2 ? -1.0f : 1.0f;
 			} else { // pres > 0 with notes jumping every block
-				c.pres = 0.2f + rnd();
-				c.note = rnd() * 127;
-				c.vpres = rnd() * 2;
+				c.pressure = 0.2f + rnd();
+				c.pitch = rnd() * 127;
+				c.pressure_rate = rnd() * 2;
 			}
 		}
-		strisy::GlobalControls& g = e.g;
+		awva::InstrumentControls& g = e.g;
 		if (rnd() < 0.05f) {
-			g.acc_abs = wild(0, 5);
-			g.rot_x = wild(-1, 1);
-			g.rot_y = wild(-1, 1);
-			g.rot_z = wild(-1, 1);
-			g.pedal = wild(0, 1);
+			g.motion.accel_g = wild(0, 5);
+			g.motion.spin[0] = wild(-1, 1);
+			g.motion.spin[1] = wild(-1, 1);
+			g.motion.spin[2] = wild(-1, 1);
+			g.sustain = wild(0, 1);
 		}
 		if (rnd() < 0.05f) bowed::set_preset(e, static_cast<int>(rnd() * 12) - 1);
 		using EP = strisy::EngineParams<bowed::Engine>;

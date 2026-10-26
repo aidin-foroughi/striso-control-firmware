@@ -89,19 +89,19 @@ static constexpr int32_t MAX_VAL = 1 << 23;
 static constexpr float VOLUME_FILTER = 0.99f;
 
 template <class... V> static constexpr bool fit_the_board() {
-	return ((VOICECOUNT <= V::info.budget.max_voices) && ...);
+	return ((VOICECOUNT <= V::info.max_voices) && ...);
 }
 static_assert(fit_the_board<SYNTH_ENGINES>(), "too many voices for an engine");
 static_assert(CHANNEL_BUFFER_SIZE == awva::BLOCK, "engine block size must match the codec buffer");
 
 // Where the engines live: one arena per class that the running engine has (engine_set.h), each
 // as large as the largest engine's: its object in DTCM (zero wait state, not shared with DMA),
-// FastMemory in AHB SRAM1/2 (ram1), LargeMemory in AXI SRAM (.bss). All zero-filled at boot; a
+// StreamMemory in AHB SRAM1/2 (ram1), BulkMemory in AXI SRAM (.bss). All zero-filled at boot; a
 // switch zeroes the new engine's share and runs its init() (no constructors run). Only the running
 // engine has an object (engine_live): the others' parameters read as none.
-static Engines::State engines __attribute__((section(".ram5_clear")));
-static Engines::Fast engines_fast __attribute__((section(".ram1_clear")));
-static Engines::Large engines_large;
+static Engines::Hot engines __attribute__((section(".ram5_clear")));
+static Engines::Stream engines_fast __attribute__((section(".ram1_clear")));
+static Engines::Bulk engines_large;
 
 // selectable entries: an engine, or one preset of an engine
 struct VoiceEntry {
@@ -167,9 +167,9 @@ static constexpr int DEFAULT_ENGINE = 0;
 
 // The keys write into one shared set of controls: synth_interface points into controls_vc and
 // controls_g (the one mapping of the board's key signals to the engines' controls). Every block
-// the gates, strikes and releases follow from them (track_key) and the active engine gets a copy.
-static awva::VoiceControls controls_vc[VOICECOUNT];
-static awva::GlobalControls controls_g;
+// the gates follow from them (a key is held while it has pressure) and the active engine gets a copy.
+static awva::NoteControls controls_vc[VOICECOUNT];
+static awva::InstrumentControls controls_g;
 static volatile int voice_request = 0; // entry to switch to, set by synth_select_voice()
 static int voice_current = -1;         // entry running in the synth thread
 static volatile int engine_live = -1;  // the engine whose object the arena holds, -1 during a switch
@@ -195,10 +195,10 @@ static void engine_set_preset(int k, int p) {
 }
 
 static void engine_process(int k, float* out) {
-	for (int v = 0; v < VOICECOUNT; v++) awva::track_key(controls_vc[v]);
+	for (int v = 0; v < VOICECOUNT; v++) controls_vc[v].gate = controls_vc[v].pressure > 0.0f;
 	float* const outs[1] = {out};
 	if (auto* x = external(k)) {
-		static_assert(sizeof(nsc_voice) == sizeof(awva::VoiceControls) && sizeof(nsc_globals) == sizeof(awva::GlobalControls));
+		static_assert(sizeof(nsc_voice) == sizeof(awva::NoteControls) && sizeof(nsc_globals) == sizeof(awva::InstrumentControls));
 		return x->c->process_voices(x->state, reinterpret_cast<const nsc_voice*>(controls_vc),
 		    reinterpret_cast<const nsc_globals*>(&controls_g), outs);
 	}
@@ -215,8 +215,8 @@ static void engine_process(int k, float* out) {
 // master effects (mono in, stereo out), after the voice engine: state in DTCM, the delay line and
 // the pre-delay in AHB SRAM1/2, the reverb ring in AXI SRAM
 static awva::effects::fx fx_engine __attribute__((section(".ram5_clear")));
-static awva::effects::fx::FastMemory fx_fast __attribute__((section(".ram1_clear")));
-static awva::effects::fx::LargeMemory fx_large;
+static awva::effects::fx::StreamMemory fx_fast __attribute__((section(".ram1_clear")));
+static awva::effects::fx::BulkMemory fx_large;
 
 // ---------------------------------------------------------------------------------------------
 // Live parameters: writes from the USB console are queued and applied at the start of an audio
@@ -336,25 +336,25 @@ static void synthThread(void* arg) { // THE SYNTH THREAD
 	fx_engine.init(fx_fast, fx_large, SAMPLINGFREQ);
 
 	// defaults as the Faust sliders: accelerometer at rest, pedal 3/16, note 69
-	controls_g = awva::globals_at_rest;
-	for (int v = 0; v < VOICECOUNT; v++) controls_vc[v] = awva::voice_at_rest;
+	controls_g = awva::instrument_at_rest;
+	controls_g.sustain = 3.0f / 16; // (the pedal input's reading with nothing plugged in, until it reads)
+	for (int v = 0; v < VOICECOUNT; v++) controls_vc[v] = awva::note_at_rest;
 
 	// voices beyond VOICECOUNT write to a dummy
-	synth_interface.acc_abs = &controls_g.acc_abs;
-	synth_interface.acc_x = &controls_g.acc_x;
-	synth_interface.acc_y = &controls_g.acc_y;
-	synth_interface.acc_z = &controls_g.acc_z;
-	synth_interface.rot_x = &controls_g.rot_x;
-	synth_interface.rot_y = &controls_g.rot_y;
-	synth_interface.rot_z = &controls_g.rot_z;
-	synth_interface.pedal = &controls_g.pedal;
+	synth_interface.acc_abs = &controls_g.motion.accel_g;
+	synth_interface.acc_x = &dump; // (the engines read the acceleration's magnitude, not its axes)
+	synth_interface.acc_y = &dump;
+	synth_interface.acc_z = &dump;
+	synth_interface.rot_x = &controls_g.motion.spin[0];
+	synth_interface.rot_y = &controls_g.motion.spin[1];
+	synth_interface.rot_z = &controls_g.motion.spin[2];
+	synth_interface.pedal = &controls_g.sustain;
 	for (int v = 0; v < MAX_VOICECOUNT; v++) {
 		bool used = v < VOICECOUNT;
-		synth_interface.note[v] = used ? &controls_vc[v].note : &dump;
-		synth_interface.pres[v] = used ? &controls_vc[v].pres : &dump;
-		synth_interface.vpres[v] = used ? &controls_vc[v].vpres : &dump;
-		synth_interface.but_x[v] = used ? &controls_vc[v].but_x : &dump;
-		synth_interface.but_y[v] = used ? &controls_vc[v].but_y : &dump;
+		synth_interface.note[v] = used ? &controls_vc[v].pitch : &dump;
+		synth_interface.pres[v] = used ? &controls_vc[v].pressure : &dump;
+		synth_interface.vpres[v] = used ? &controls_vc[v].pressure_rate : &dump;
+		synth_interface.but_y[v] = used ? &controls_vc[v].timbre : &dump;
 	}
 
 	while (true) {

@@ -276,7 +276,7 @@ int sounding_voice(const sv_state& s) {
 
 } // namespace
 
-TEST_CASE("usb midi2: the board's MIDI 2.0 into another board gives each note the board's own x and y") {
+TEST_CASE("usb midi2: the board's MIDI 2.0 into another board gives each note the board's own velocity and y") {
 	// the receiver as it boots (no user config), and in MPE and Normal mode; the note pressed with
 	// its x and y in one go (the Note On and every controller at once), then moved while held
 	for (const char* to : {"", "mpe", "normal"}) {
@@ -301,9 +301,9 @@ TEST_CASE("usb midi2: the board's MIDI 2.0 into another board gives each note th
 			const int va = sounding_voice(own), vb = sounding_voice(got);
 			REQUIRE(va >= 0);
 			REQUIRE(vb >= 0);
-			CHECK(own.controls[va][3] != 0.0f); // (the key's x and y are not 0)
+			CHECK(own.controls[va][2] != 0.0f); // (the key's velocity and y are not 0)
 			CHECK(own.controls[va][4] != 0.0f);
-			for (int c : {3, 4}) { // x, y: the 32-bit values carry the board's floats to 1e-6
+			for (int c : {2, 4}) { // velocity, y: the 32-bit values carry the board's floats to 1e-6
 				INFO("control " << c << ": the board's " << own.controls[va][c] << ", through MIDI 2.0 " << got.controls[vb][c]);
 				CHECK(std::fabs(got.controls[vb][c] - own.controls[va][c]) < 1e-6f);
 			}

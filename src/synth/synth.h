@@ -45,7 +45,6 @@ typedef struct struct_synth_interface {
 	float* note[MAX_VOICECOUNT];
 	float* pres[MAX_VOICECOUNT];
 	float* vpres[MAX_VOICECOUNT];
-	float* but_x[MAX_VOICECOUNT];
 	float* but_y[MAX_VOICECOUNT];
 } synth_interface_t;
 

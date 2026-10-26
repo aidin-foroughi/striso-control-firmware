@@ -35,9 +35,9 @@ std::vector<float> play(modal::Engine& e, int n, bool phrase) {
 		if (phrase) {
 			const float notes[3] = {48, 55, 64};
 			for (int v = 0; v < 3; v++) {
-				e.vc[v].note = notes[v];
-				e.vc[v].pres = b < 900 ? 0.95f : 0.0f;
-				e.vc[v].vpres = b == 0 ? 0.6f : 0.0f;
+				e.vc[v].pitch = notes[v];
+				e.vc[v].pressure = b < 900 ? 0.95f : 0.0f;
+				e.vc[v].pressure_rate = b == 0 ? 0.6f : 0.0f;
 			}
 		}
 		float buf[modal::BLOCK];

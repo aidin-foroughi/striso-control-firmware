@@ -97,24 +97,23 @@ BoardRender render_keys(const std::string& engine, const std::vector<Row>& rows,
 template <class E> std::vector<float> replay(const BoardRender& br) {
 	static E e;
 	static awva::Memory<E> mem;
-	e.init(mem.fast, mem.large, SR, NV);
+	e.init(mem.stream, mem.bulk, SR, NV);
 	if (E::num_presets() > 0) e.set_preset(0);
 	const size_t nblocks = br.engine.size() / BLOCK;
 	std::vector<float> out(br.engine.size());
-	awva::VoiceControls vc[NV];
-	for (awva::VoiceControls& c : vc) c = awva::voice_at_rest;
+	awva::NoteControls vc[NV];
+	for (awva::NoteControls& c : vc) c = awva::note_at_rest;
 	for (size_t b = 0; b < nblocks; b++) {
 		const float* c = &br.controls[b * NV * 5];
 		for (int v = 0; v < NV; v++) {
-			vc[v].note = c[5 * v];
-			vc[v].pres = c[5 * v + 1];
-			vc[v].vpres = c[5 * v + 2];
-			vc[v].but_x = c[5 * v + 3];
-			vc[v].but_y = c[5 * v + 4];
-			awva::track_key(vc[v]);
+			vc[v].pitch = c[5 * v];
+			vc[v].pressure = c[5 * v + 1];
+			vc[v].pressure_rate = c[5 * v + 2];
+			vc[v].timbre = c[5 * v + 4];
+			vc[v].gate = vc[v].pressure > 0.0f;
 		}
 		const float* g = &br.globals[b * 8];
-		const awva::GlobalControls gc = {g[0], g[1], g[2], g[3], g[4], g[5], g[6], g[7]};
+		const awva::InstrumentControls gc = {g[7], {g[0], {g[4], g[5], g[6]}}};
 		float buf[BLOCK];
 		float* const o[1] = {buf};
 		e.process(vc, gc, o);

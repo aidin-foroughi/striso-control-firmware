@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Review a voice engine from its worktree before it may be flashed: firmware build with all guards,
-# host unit tests of every engine (ctest: finite, level, stale input, parameter fuzz, golden
+# host unit tests of every engine (ctest: finite, level, parameter fuzz, golden
 # renders), a host render of the default performance (finite, level), and the branch state.
 # Usage: [WT=<worktree>] [BASE=<branch>] tools/review_voice.sh <voice>     (VOICE=<voice>)
 #   WT: the worktree to review, relative to this repository's root or absolute; default

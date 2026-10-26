@@ -1,5 +1,5 @@
 # The synth's DSP: the engines repository (engines/, a git submodule pinned by commit: the voice
-# engines, the master effects, the engine contract, the UMP profile, MIDI in, the voice allocator)
+# engines, the master effects, the engine contract, MIDI in, the voice allocator)
 # and the firmware's own part here, in the same awva/ header directory:
 #   striso_dsp/strisy.h, engines/strisy.h   strisy, the port of the upstream synth.dsp (GPL): the
 #                                           board's default voice, first in the engine list

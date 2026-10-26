@@ -1,5 +1,5 @@
-// MIDI 2.0 in on the virtual board (sv_ump_write -> UmpInMsgHandler -> the key thread ->
-// midi_in.h's message2 -> the Striso profile's decoder -> the synth thread's controls), against
+// MIDI 2.0 in on the virtual board (sv_ump_write -> UmpInMsgHandler -> the key thread -> the
+// MIDI decoder (awva/ump.h) -> the synth thread's controls), against
 // the same performance as MPE bytes (sv_midi_write). Where MPE can say a value, the standard
 // MIDI 2.0 message carrying that value gives the same engine controls, bit for bit; where it
 // can't (16-bit velocities, 32-bit pressures, fine bends, a note's own pitch), the controls follow

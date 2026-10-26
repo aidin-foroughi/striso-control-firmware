@@ -33,20 +33,20 @@ constexpr int NV = 10, SR = 48000, BLOCKS = 300;
 
 // a held chord with a strike, every voice, then the same controls every block
 struct Performance {
-	dsp::VoiceControls vc[NV];
-	dsp::GlobalControls g = dsp::globals_at_rest;
+	dsp::NoteControls vc[NV];
+	dsp::InstrumentControls g = dsp::instrument_at_rest;
 	Performance() {
 		for (int v = 0; v < NV; v++) {
-			vc[v] = dsp::voice_at_rest;
-			vc[v].note = 45.0f + 2.0f * static_cast<float>(v);
-			vc[v].pres = 0.5f + 0.03f * static_cast<float>(v);
-			vc[v].vpres = 0.8f;
+			vc[v] = dsp::note_at_rest;
+			vc[v].pitch = 45.0f + 2.0f * static_cast<float>(v);
+			vc[v].pressure = 0.5f + 0.03f * static_cast<float>(v);
+			vc[v].pressure_rate = 0.8f;
 		}
 	}
 	template <class F> std::vector<float> render(F&& process) {
 		std::vector<float> out(BLOCKS * dsp::BLOCK);
 		for (int b = 0; b < BLOCKS; b++) {
-			for (int v = 0; v < NV; v++) dsp::track_key(vc[v]);
+			for (int v = 0; v < NV; v++) vc[v].gate = vc[v].pressure > 0.0f;
 			float* const outs[1] = {out.data() + b * dsp::BLOCK};
 			process(vc, g, outs);
 		}
@@ -60,8 +60,8 @@ bool same_bits(const std::vector<float>& a, const std::vector<float>& b) {
 
 // init over zeros and over each pattern: the regions' bytes after init, and the renders
 template <class A> void check_init_writes_memory() {
-	using F = typename A::FastMemory;
-	using L = typename A::LargeMemory;
+	using F = typename A::StreamMemory;
+	using L = typename A::BulkMemory;
 	const auto f0 = std::make_unique<F>(); // value-initialised: zeros
 	const auto l0 = std::make_unique<L>();
 	const auto e0 = std::make_unique<A>();
@@ -128,9 +128,9 @@ TEST_CASE("engine memory: the engines with regions say their init writes them al
 
 TEST_CASE("engine memory: a switch starts every VOICE=all engine from its power-on state, after another") {
 	using Set = dsp::EngineSet<E::strisy, E::va, E::modal, E::bowed, E::wind, E::ep, E::brass, E::trumpet, E::accordion>;
-	static Set::State states, fresh_states;
-	static Set::Fast fast, fresh_fast;
-	static Set::Large large, fresh_large;
+	static Set::Hot states, fresh_states;
+	static Set::Stream fast, fresh_fast;
+	static Set::Bulk large, fresh_large;
 	const auto init = [](auto& e, auto& f, auto& l, auto) { e.init(f, l, SR, NV); };
 	for (int k = 0; k < Set::count; k++) {
 		CAPTURE(Set::info(k)->name);

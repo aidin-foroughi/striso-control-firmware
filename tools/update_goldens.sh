@@ -8,7 +8,7 @@
 #   tests/golden/control_replay.txt  the recorded key streams through synth_control.cpp (ctest -L
 #                                    control_replay, preset host; only with 'control')
 # The renderers write their hashes instead of comparing them (AWVA_GOLDEN_OUT); the other checks
-# (finite, peak, silent stale tail) still apply and must pass.
+# (finite, peak) still apply and must pass.
 # Usage: [FW_DIR=<checkout>] tools/update_goldens.sh [host|target|control]   (default: host and target)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
