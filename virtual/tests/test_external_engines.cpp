@@ -1,15 +1,22 @@
 // Engines loaded from their component libraries (sv_options.engine_dir: the engines repository's
 // components) on the virtual board, next to the compiled-in ones: they are listed after them, and
-// the accordion and the trumpet loaded render bit for bit as compiled in, through the board's
+// the accordion and the trumpet loaded render as compiled in (in 24-bit PCM), through the board's
 // synth thread (its voice controls, its track_key), over every preset and the scripted
 // performances, and the key takes.
-#include <cstring>
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
 #include <filesystem>
 #include <string>
 #include <vector>
 
 #include "doctest/doctest.h"
 #include "awva_sdk/performance.h"
+#include "nsc/load.h"
+#include "nsc/nsc.h"
 #include "striso_virtual.h"
 
 namespace {
@@ -70,6 +77,12 @@ struct Board {
 	}
 };
 
+// a sample as a 24-bit PCM file or DAC gets it (as awva's FTZ contract case compares)
+int32_t pcm24(float s) {
+	const double c = std::clamp(static_cast<double>(s), -1.0, 1.0 - 1.0 / 8388608.0);
+	return static_cast<int32_t>(std::lrint(c * 8388608.0));
+}
+
 void render_pair(Board& a, int ea, Board& x, int ex, sdk::Player& player, double seconds, const std::string& what) {
 	a.to_block();
 	x.to_block();
@@ -93,7 +106,12 @@ void render_pair(Board& a, int ea, Board& x, int ex, sdk::Player& player, double
 		REQUIRE(sv_render_taps(x.b, BLK, nullptr, &ox[static_cast<size_t>(k) * BLK], nullptr) == BLK);
 	}
 	INFO(what);
-	CHECK(std::memcmp(oa.data(), ox.data(), oa.size() * sizeof(float)) == 0);
+	// the same in 24-bit PCM, not bit for bit: a loaded component's process() runs under the FTZ
+	// guard (nsc/no_denormals.h) and the compiled-in engine doesn't (the board, real or virtual,
+	// keeps IEEE subnormals), so their tails differ below about 1e-35
+	size_t differ = 0;
+	for (size_t i = 0; i < oa.size(); i++) differ += pcm24(oa[i]) != pcm24(ox[i]) ? 1 : 0;
+	CHECK(differ == 0);
 	double e2 = 0;
 	for (float s : oa) e2 += static_cast<double>(s) * s;
 	CHECK(e2 > 0.0);
@@ -116,7 +134,7 @@ TEST_CASE("external engines: the components in engine_dir are listed after the c
 	CHECK(console(with.b, "H").find("H ") != std::string::npos);
 }
 
-TEST_CASE("external engines: accordion and trumpet loaded render bit for bit as compiled in, through the board") {
+TEST_CASE("external engines: accordion and trumpet loaded render as compiled in, in 24-bit PCM, through the board") {
 	Board a(NSC_COMPONENT_DIR), x(NSC_COMPONENT_DIR);
 	for (const char* id : {"accordion", "trumpet"}) {
 		const std::vector<int> e = entries_of(a.b, id);
@@ -139,4 +157,123 @@ TEST_CASE("external engines: accordion and trumpet loaded render bit for bit as 
 			render_pair(a, e[0], x, e[presets], *pl, 6.0, std::string(id) + " " + f.path().filename().string());
 		}
 	}
+}
+
+namespace {
+
+std::string lib_ext() {
+#if defined(_WIN32)
+	return ".dll";
+#elif defined(__APPLE__)
+	return ".dylib";
+#else
+	return ".so";
+#endif
+}
+
+// the report, the same on every OS: the library extension as ".lib", the OS's own message for a
+// library it would not load as "<os message>" (it must be there)
+std::string normalised(const std::string& report) {
+	std::string out;
+	size_t p = 0;
+	while (p < report.size()) {
+		size_t e = report.find("\r\n", p);
+		if (e == std::string::npos) e = report.size();
+		std::string line = report.substr(p, e - p);
+		p = e + 2;
+		for (size_t at; (at = line.find(lib_ext())) != std::string::npos;) line.replace(at, lib_ext().size(), ".lib");
+		if (line.rfind("e err library ", 0) == 0) {
+			const size_t bar = line.find('|');
+			CHECK(bar != std::string::npos);
+			CHECK(line.size() > bar + 1); // (the OS said something)
+			line = line.substr(0, bar + 1) + "<os message>";
+		}
+		out += line + "\n";
+	}
+	return out;
+}
+
+} // namespace
+
+TEST_CASE("external engines: Stce reports every library file, loaded or refused, in load order") {
+	namespace fs = std::filesystem;
+	const fs::path dir = fs::temp_directory_path() / ("stce_" + std::to_string(std::rand()));
+	fs::create_directories(dir);
+	const std::string x = lib_ext();
+	fs::copy_file(fs::path(NSC_COMPONENT_DIR) / ("accordion" + x), dir / ("accordion" + x));
+	fs::copy_file(fs::path(NSC_COMPONENT_DIR) / ("trumpet" + x), dir / ("trumpet" + x));
+	fs::copy_file(fs::path(STCE_FIXTURES) / ("nsc_fixture_abi99" + x), dir / ("abi99" + x));
+	fs::copy_file(fs::path(STCE_FIXTURES) / ("nsc_fixture_noentry" + x), dir / ("noentry" + x));
+	{
+		std::ofstream(dir / ("junk" + x), std::ios::binary) << "not a library";
+		std::ofstream(dir / "notes.txt") << "(not a library file: not listed)";
+	}
+	std::string text;
+	{
+		Board b(dir.string().c_str());
+		const std::vector<int> acc = entries_of(b.b, "accordion");
+		REQUIRE(acc.size() % 2 == 0);
+		text = normalised(console(b.b, "e"));
+		// the loaded accordion's entries are where Stcv lists them
+		CHECK(text.find("e ok " + std::to_string(acc[acc.size() / 2]) + " " + std::to_string(acc.size() / 2) + " ") != std::string::npos);
+		CHECK(normalised(console(b.b, "e")) == text); // (read only)
+	}
+	Board none(nullptr);
+	CHECK(normalised(console(none.b, "e")) == "e engines " + std::to_string(NSC_ABI) + " 0\ne end\n");
+	std::error_code ec;
+	fs::remove_all(dir, ec);
+	const std::string path = std::string(STRISO_TRANSCRIPTS) + "/engines_report.txt";
+	const char* upd = std::getenv("SV_UPDATE_TRANSCRIPTS");
+	if (upd && *upd == '1') {
+		std::ofstream(path, std::ios::binary) << text;
+		return;
+	}
+	std::ifstream f(path, std::ios::binary);
+	REQUIRE_MESSAGE(f.good(), "no transcript " << path << " (SV_UPDATE_TRANSCRIPTS=1 writes it)");
+	std::stringstream ss;
+	ss << f.rdbuf();
+	std::string want = ss.str();
+	want.erase(std::remove(want.begin(), want.end(), '\r'), want.end());
+	CHECK(text == want);
+}
+
+TEST_CASE("external engines: strisy takes 44100 Hz up (below 32 kHz it goes non-finite)") {
+	nsc_library lib{};
+	REQUIRE(nsc_load((std::string(NSC_COMPONENT_DIR) + "/strisy" + lib_ext()).c_str(), &lib) == 0);
+	const nsc_desc& d = *lib.c->desc;
+	CHECK(d.min_rate == 44100);
+	std::vector<uint8_t> state(d.state_bytes + 64), fast(d.fast_bytes + 64), large(d.large_bytes + 64);
+	const auto aligned = [](std::vector<uint8_t>& m) { return static_cast<void*>(m.data() + (64 - reinterpret_cast<uintptr_t>(m.data()) % 64) % 64); };
+	CHECK(lib.c->init(aligned(state), aligned(fast), aligned(large), 11025, NV) == -1);
+	CHECK(lib.c->init(aligned(state), aligned(fast), aligned(large), 32000, NV) == -1);
+	CHECK(lib.c->init(aligned(state), aligned(fast), aligned(large), 44099, NV) == -1);
+	CHECK(lib.c->init(aligned(state), aligned(fast), aligned(large), 44100, NV) == 0);
+	// (finite at 44100: awva's component test and the conformance suite play every engine at its min_rate)
+	nsc_unload(&lib);
+}
+
+TEST_CASE("external engines: strisy plays the highest note bent fully up (its period under a sample)") {
+	nsc_library lib{};
+	REQUIRE(nsc_load((std::string(NSC_COMPONENT_DIR) + "/strisy" + lib_ext()).c_str(), &lib) == 0);
+	const nsc_desc& d = *lib.c->desc;
+	std::vector<uint8_t> state(d.state_bytes + 64), fast(d.fast_bytes + 64), large(d.large_bytes + 64);
+	const auto aligned = [](std::vector<uint8_t>& m) { return static_cast<void*>(m.data() + (64 - reinterpret_cast<uintptr_t>(m.data()) % 64) % 64); };
+	REQUIRE(lib.c->init(aligned(state), aligned(fast), aligned(large), SR, NV) == 0);
+	// note 127 at full velocity on every channel, bent fully up and pressed fully, for 1 s
+	std::vector<nsc_event> ev;
+	for (uint32_t ch = 0; ch < 16; ch++) {
+		ev.push_back({0, -1, {0x40900000u | ch << 16 | 127u << 8, 0xffff0000u, 0, 0}});
+		ev.push_back({0, -1, {0x40e00000u | ch << 16, 0xffffffffu, 0, 0}});
+		ev.push_back({0, -1, {0x40d00000u | ch << 16, 0xffffffffu, 0, 0}});
+	}
+	std::vector<float> buf(static_cast<size_t>(d.channels) * NSC_BLOCK);
+	std::vector<float*> o(static_cast<size_t>(d.channels));
+	for (int c = 0; c < d.channels; c++) o[static_cast<size_t>(c)] = &buf[static_cast<size_t>(c) * NSC_BLOCK];
+	bool finite = true;
+	for (int b = 0; b < SR / NSC_BLOCK; b++) {
+		lib.c->process(aligned(state), b == 0 ? ev.data() : nullptr, b == 0 ? static_cast<int32_t>(ev.size()) : 0, o.data());
+		for (float x : buf) finite = finite && std::isfinite(x);
+	}
+	CHECK(finite);
+	nsc_unload(&lib);
 }
