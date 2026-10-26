@@ -66,13 +66,13 @@ typedef struct sv_options {
 	int32_t port_key_held;  /* boot with the portamento key held: synth_control_init skips the config */
 	uint32_t serial;        /* the last word of the board's UID (to tell boards apart), 0: 1 */
 	int32_t boot_ms;        /* virtual time sv_create runs the boot for: 0 the default 1000, < 0 none */
-	const char* engine_dir; /* engine components (awva/component, .dll/.dylib/.so) to load, listed after the
-	                           compiled-in engines ('v'); NULL: none */
 	const uint8_t* bank2;   /* flash bank 2's sectors 0-6 to start with (from sv_get_bank2: the preset store,
 	                           the modules), NULL: erased */
 	uint32_t bank2_len;     /* bytes of it (at most SV_BANK2_SIZE) */
 	const char* module_store; /* the engine-module slots (Stci/Stco/Stcz: the board's bank-2 slots), kept in
-	                             this file; NULL: a temporary file, deleted with the board */
+	                             this file; NULL: a temporary file, deleted with the board. The only way a
+	                             loaded engine reaches the board: an engine package installed into a slot,
+	                             listed after the compiled-in engines ('v') from the next boot */
 } sv_options;
 
 SV_API int32_t sv_api_version(void);

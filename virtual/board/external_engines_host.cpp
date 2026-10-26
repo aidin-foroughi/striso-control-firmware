@@ -1,13 +1,11 @@
-// The virtual board's loaded engines (src/synth/synth_external.h): every library file in
-// sv_options.engine_dir (.dll / .dylib / .so), tried at the synth's first look (its voice list
-// at boot) in file name order, after the compiled-in engines, then the module of every
+// The virtual board's loaded engines (src/synth/synth_external.h): the module of every
 // engine-module slot that passes its checks (module_store.cpp inspect(): "ok" in Stco), in slot
-// order: its image, this PC's library from the package, written to a temporary file for the OS
-// loader, and refused ("module") if it isn't the component its module header describes. A file
-// loads, or is refused for one reason, kept with the OS's own words when the OS would not load
-// it; Stce reports them all (synth_engines_report: striso-live docs/flows.md section 10; a slot's
-// as "slot <k>"). The loaded ones get their regions from the heap (this is the PC) and are freed
-// with the board.
+// order, at the synth's first look (its voice list at boot), after the compiled-in engines: its
+// image, this PC's library from the engine package, written to a temporary file for the OS
+// loader. A slot's module loads, or is refused for one reason (the OS's own words when the OS
+// would not load it; "module" when it isn't the component its header describes); Stce reports
+// them all as "slot<k>" (synth_engines_report: striso-live docs/flows.md section 10). The loaded
+// ones get their regions from the heap (this is the PC) and are freed with the board.
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -88,9 +86,9 @@ bool described(const nsc_desc& d, const nscpkg::ModuleHeader& h) {
 	    d.fast_bytes == h.fast_bytes && d.large_bytes == h.large_bytes && d.max_voices == h.max_voices && d.channels == h.channels;
 }
 
-// header: a slot's module header (nullptr: a library of engine_dir); temp: the slot's file
-void try_load(Outcome& o, const std::filesystem::path& p, const nscpkg::ModuleHeader* header = nullptr,
-    const std::filesystem::path& temp = {}) {
+// header: the slot's module header; temp: the slot's image as a file (removed with the library)
+void try_load(Outcome& o, const std::filesystem::path& p, const nscpkg::ModuleHeader* header,
+    const std::filesystem::path& temp) {
 #if defined(_WIN32)
 	void* h = static_cast<void*>(LoadLibraryW(p.wstring().c_str()));
 #else
@@ -116,7 +114,7 @@ void try_load(Outcome& o, const std::filesystem::path& p, const nscpkg::ModuleHe
 	} else if (c->desc->max_voices < VOICECOUNT) {
 		o.reason = "voices";
 		o.detail = std::to_string(c->desc->max_voices) + " " + std::to_string(VOICECOUNT);
-	} else if (header && !described(*c->desc, *header)) {
+	} else if (!described(*c->desc, *header)) {
 		o.reason = "module";
 		o.detail = "not the component its header describes";
 	}
@@ -176,26 +174,11 @@ void scan() {
 	scanned = true;
 	if (!svh_shared) return;
 	namespace fs = std::filesystem;
-	if (svh_shared->engine_dir[0] != '\0') {
-		std::error_code ec;
-		std::vector<fs::path> libs;
-		for (const auto& f : fs::directory_iterator(fs::u8path(svh_shared->engine_dir), ec)) {
-			const std::string ext = f.path().extension().string();
-			if (ext == ".dll" || ext == ".dylib" || ext == ".so") libs.push_back(f.path());
-		}
-		std::sort(libs.begin(), libs.end(), [](const fs::path& a, const fs::path& b) { return a.filename().string() < b.filename().string(); });
-		for (const fs::path& p : libs) {
-			Outcome o;
-			o.file = p.filename().string();
-			try_load(o, p);
-			outcomes.push_back(o);
-		}
-	}
 	for (int k = modules::kFirstSlot; k < modules::kFirstSlot + modules::kSlots; k++) {
 		const modules::SlotInfo in = modules::inspect(modules::storage(), k, modules::target());
 		if (in.state != modules::SlotState::ok) continue;
 		Outcome o;
-		o.file = "slot " + std::to_string(k);
+		o.file = "slot" + std::to_string(k);
 		const fs::path p = slot_file(k, in.header.image_size);
 		if (p.empty()) {
 			o.reason = "module";

@@ -1,4 +1,4 @@
-// The engine-module slots (research/board_engine_modules.md §2, §4): installing a package (.nsc)
+// The engine-module slots (research/board_engine_modules.md §2, §4): installing a package (.awvapkg)
 // streamed over the console into a slot, listing and erasing slots, and the checks that decide
 // whether a slot's module may run. The same code on the board and on the virtual board; only the
 // storage differs (Storage: bank 2 sectors 2..6 through bank2_flash on the board, a file on

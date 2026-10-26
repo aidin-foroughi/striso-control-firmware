@@ -56,7 +56,7 @@ j <id> <bytes>
 j end
 ```
 
-This works for **factory presets** too. Their texts are the engines repository's files, compiled into the firmware, so any preset can be shared or copied. For an engine loaded at run time (a component from the virtual board's `engine_dir`), the text is the component's own: a fresh instance of it at that preset, saved. A user preset's text is exactly what was stored.
+This works for **factory presets** too. Their texts are the engines repository's files, compiled into the firmware, so any preset can be shared or copied. For an engine loaded at run time (an engine package's, installed into a slot), the text is the component's own: a fresh instance of it at that preset, saved. A user preset's text is exactly what was stored.
 
 `\n` is sent as `\r\n`. A host gets the original bytes back by joining the lines with `\n`, plus a final `\n` when the text had one (`<bytes>` tells you).
 
@@ -141,7 +141,7 @@ Errors:
 
 ## Loaded engines
 
-An engine loaded at run time (a component, the virtual board's `engine_dir`) gets every command here as a compiled-in one does, with the component doing the engine's part:
+An engine loaded at run time (an engine package's, installed into a slot with `Stci`) gets every command here as a compiled-in one does, with the component doing the engine's part:
 
 - `J` lists its factory presets from its descriptor;
 - `j` gives a factory preset's text from the component;
