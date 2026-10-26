@@ -251,3 +251,29 @@ TEST_CASE("external engines: strisy takes 44100 Hz up (below 32 kHz it goes non-
 	// (finite at 44100: awva's component test and the conformance suite play every engine at its min_rate)
 	nsc_unload(&lib);
 }
+
+TEST_CASE("external engines: strisy plays the highest note bent fully up (its period under a sample)") {
+	nsc_library lib{};
+	REQUIRE(nsc_load((std::string(NSC_COMPONENT_DIR) + "/strisy" + lib_ext()).c_str(), &lib) == 0);
+	const nsc_desc& d = *lib.c->desc;
+	std::vector<uint8_t> state(d.state_bytes + 64), fast(d.fast_bytes + 64), large(d.large_bytes + 64);
+	const auto aligned = [](std::vector<uint8_t>& m) { return static_cast<void*>(m.data() + (64 - reinterpret_cast<uintptr_t>(m.data()) % 64) % 64); };
+	REQUIRE(lib.c->init(aligned(state), aligned(fast), aligned(large), SR, NV) == 0);
+	// note 127 at full velocity on every channel, bent fully up and pressed fully, for 1 s
+	std::vector<nsc_event> ev;
+	for (uint32_t ch = 0; ch < 16; ch++) {
+		ev.push_back({0, -1, {0x40900000u | ch << 16 | 127u << 8, 0xffff0000u, 0, 0}});
+		ev.push_back({0, -1, {0x40e00000u | ch << 16, 0xffffffffu, 0, 0}});
+		ev.push_back({0, -1, {0x40d00000u | ch << 16, 0xffffffffu, 0, 0}});
+	}
+	std::vector<float> buf(static_cast<size_t>(d.channels) * NSC_BLOCK);
+	std::vector<float*> o(static_cast<size_t>(d.channels));
+	for (int c = 0; c < d.channels; c++) o[static_cast<size_t>(c)] = &buf[static_cast<size_t>(c) * NSC_BLOCK];
+	bool finite = true;
+	for (int b = 0; b < SR / NSC_BLOCK; b++) {
+		lib.c->process(aligned(state), b == 0 ? ev.data() : nullptr, b == 0 ? static_cast<int32_t>(ev.size()) : 0, o.data());
+		for (float x : buf) finite = finite && std::isfinite(x);
+	}
+	CHECK(finite);
+	nsc_unload(&lib);
+}
