@@ -162,7 +162,7 @@ SV_API int32_t sv_inject_motion(sv_board* b, const int16_t raw[6]);
  * writing the globals. For renders of scripted performances (the golden checks). */
 SV_API int32_t sv_set_engine_controls(sv_board* b, int32_t v, const float* values);
 /* synth_select_voice(n), as the console's voice command calls it: the engine starts from a clean
- * state at the next block */
+ * state at the next block, with the live edits that entry had this session (synth_strisy.cpp) */
 SV_API int32_t sv_select_voice(sv_board* b, int32_t n);
 
 /* --- observable state ------------------------------------------------------------------------- */
