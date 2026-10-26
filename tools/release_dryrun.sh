@@ -48,6 +48,25 @@ if [ ${#noexec[@]} -gt 0 ]; then
 fi
 echo "  every script with a #! is mode 100755"
 
+# Every CI checkout that builds (it takes the submodules) has the whole history: the version string
+# is git describe --tags, and a shallow checkout (actions/checkout's default, fetch-depth 1) has no
+# tags, so the board's version loses its _v<tag> and the protocol test fails. A local clone always
+# has the history, so only the workflow file can show this.
+step "CI checkouts that build fetch the history"
+shallow="$(awk '
+  function check() { if (open && subm && !deep) printf "  %s line %d: submodules without fetch-depth: 0\n", FILENAME, at }
+  /uses: actions\/checkout/ { check(); open = 1; subm = 0; deep = 0; at = FNR; next }
+  open && (/^ *- / || /^  [A-Za-z0-9_-]+:[ ]*$/) { check(); open = 0 }
+  open && /^ *submodules:/ { subm = 1 }
+  open && /^ *fetch-depth:[ ]*0([ ]|$)/ { deep = 1 }
+  END { check() }' "$FWDIR/.github/workflows/firmware.yml")"
+if [ -n "$shallow" ]; then
+  echo "$shallow" >&2
+  echo "  fix: fetch-depth: 0 on those actions/checkout steps" >&2
+  exit 1
+fi
+echo "  every checkout with submodules has fetch-depth: 0"
+
 for voice in all strisy; do
   step "firmware VOICE=$voice"
   "$HERE/build.sh" VOICE="$voice"
