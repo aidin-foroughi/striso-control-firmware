@@ -149,6 +149,21 @@ SynthExternal* synth_external(int i) {
 	return i >= 0 && i < static_cast<int>(loaded.size()) ? &loaded[static_cast<size_t>(i)]->x : nullptr;
 }
 
+uint32_t synth_external_preset_text(int i, int preset, char* out, uint32_t cap) {
+	const SynthExternal* x = synth_external(i);
+	if (x == nullptr || preset < 0 || preset >= x->c->desc->num_presets) return 0;
+	// a fresh instance of its own (the PC's heap), at the preset, saved under the preset's name
+	nsc_instance in{};
+	if (nsc_instance_new(x->c, &in) != 0) return 0;
+	uint32_t n = 0;
+	if (x->c->init(in.state, in.fast, in.large, 48000, 1) == 0) {
+		x->c->set_preset(in.state, preset);
+		n = x->c->save_preset(in.state, x->c->desc->presets[preset].name, out, cap);
+	}
+	nsc_instance_free(&in);
+	return n;
+}
+
 // Stce: "e engines <abi> <files>", a line per file ("e ok <first> <count> <rrggbb> <id> <file>" or
 // "e err <reason> <file>|<detail>"), "e end"
 void synth_engines_report(void* chp) {

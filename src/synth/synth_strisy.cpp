@@ -282,14 +282,27 @@ static float load_values[LOAD_PARAMS];
 static uint8_t load_named[LOAD_PARAMS];
 static volatile int load_entry = -1;
 static volatile int load_pending = 0;
+static constexpr uint32_t PRESET_TEXT = 8192; // a preset's text, at most (preset_store.hpp kMaxText)
+#ifdef SYNTH_EXTERNAL_ENGINES
+// a loaded engine takes the preset as its text (the component's load_preset)
+static char load_text[PRESET_TEXT];
+static uint32_t load_length;
+#endif
+
+// the heroes of the sound preset the current voice was loaded from (StcH, a save), until the next
+// voice switch: a preset's own heroes are the ones it was made with
+static awva::preset::Str<awva::preset::NAME> loaded_heroes[awva::preset::MAX_HEROES];
+static int num_loaded_heroes;
+static volatile int loaded_entry = -1;
 
 static void apply_load(int k) {
 	const int count = engine_param_count(k);
+#ifdef SYNTH_EXTERNAL_ENGINES
 	if (auto* x = external(k)) {
-		for (int i = 0; i < count; i++)
-			if (load_named[i]) (void)x->c->set_param(x->state, i, load_values[i]);
+		(void)x->c->load_preset(x->state, load_text, load_length, nullptr);
 		return;
 	}
+#endif
 	static float v[LOAD_PARAMS]; // (static: off the synth thread's stack)
 	for (int i = 0; i < count; i++) {
 		const float* p = engine_param_ptr(k, i);
@@ -463,6 +476,7 @@ int synth_current_voice(void) {
 
 int synth_select_voice(int n) {
 	if (n < 0 || n >= num_entries) return 0;
+	loaded_entry = -1;
 	voice_request = n;
 	return 1;
 }
@@ -521,7 +535,9 @@ void synth_heroes_print(void* chp) {
 	const int n = voice_request;
 	const VoiceEntry& en = entries[n];
 	chprintf(out, "H %d", n);
-	if (auto* x = external(en.engine)) {
+	if (n == loaded_entry && num_loaded_heroes > 0) {
+		for (int i = 0; i < num_loaded_heroes; i++) chprintf(out, " %s", loaded_heroes[i].c_str());
+	} else if (auto* x = external(en.engine)) {
 		const nsc_desc& d = *x->c->desc;
 		const char* const* h = en.preset >= 0 && d.presets[en.preset].heroes[0] ? d.presets[en.preset].heroes : d.heroes;
 		for (int i = 0; i < NSC_MAX_HEROES && h[i]; i++) chprintf(out, " %s", h[i]);
@@ -591,7 +607,15 @@ bool engine_known(const char* id) { return first_entry(id) >= 0; }
 
 const char* factory_text(uint16_t id) {
 	const int n = entry_of(id);
-	if (n < 0 || entries[n].preset < 0 || external(entries[n].engine)) return nullptr;
+	if (n < 0 || entries[n].preset < 0) return nullptr;
+#ifdef SYNTH_EXTERNAL_ENGINES
+	if (external(entries[n].engine)) {
+		// the component's own: a fresh instance of it at that preset, saved (synth_external.h)
+		static char text[PRESET_TEXT];
+		const int x = entries[n].engine - Engines::count;
+		return synth_external_preset_text(x, entries[n].preset, text, sizeof text) > 0 ? text : nullptr;
+	}
+#endif
 	const char* t = nullptr;
 	Engines::visit(entries[n].engine, engines, [&t, n](auto& e, auto) { t = e.factory_text(entries[n].preset); });
 	return t;
@@ -614,33 +638,47 @@ bool save(int n, awva::preset::Preset& p) {
 	if (n < 0 || n >= num_entries) return false;
 	const VoiceEntry& en = entries[n];
 	const int k = en.engine;
-	if (!external(k) && k != engine_live) return false; // (a switch under way: no values to read yet)
-	p.engine.set(en.engine_name);
-	p.params_hash = schema_hash(k);
-	p.has_hash = true;
-	p.num_heroes = 0;
-	auto hero = [&p](const char* h) {
-		if (h && p.num_heroes < awva::preset::MAX_HEROES) p.heroes[p.num_heroes++].set(h);
-	};
+#ifdef SYNTH_EXTERNAL_ENGINES
 	if (auto* x = external(k)) {
-		const nsc_desc& d = *x->c->desc;
-		const char* const* h = en.preset >= 0 && d.presets[en.preset].heroes[0] ? d.presets[en.preset].heroes : d.heroes;
-		for (int i = 0; i < NSC_MAX_HEROES && h[i]; i++) hero(h[i]);
-	} else {
-		Engines::visit(k, engines, [&en, &hero](auto& e, auto) {
-			for (const char* h : awva::heroes_of(e.info, en.preset_name).name) hero(h);
+		// the component's own save_preset, read back into p, which keeps its title, version and
+		// description (static: 5 KB)
+		static char text[PRESET_TEXT];
+		static awva::preset::Preset keep;
+		keep.title = p.title;
+		keep.version = p.version;
+		keep.description = p.description;
+		const uint32_t len = x->c->save_preset(x->state, p.title.c_str(), text, sizeof text);
+		if (len == 0 || awva::preset::read(text, len, p) != awva::preset::Error::none) return false;
+		p.version = keep.version;
+		p.description = keep.description;
+	} else
+#endif
+	{
+		if (k != engine_live) return false; // (a switch under way: no values to read yet)
+		p.engine.set(en.engine_name);
+		p.params_hash = schema_hash(k);
+		p.has_hash = true;
+		p.num_heroes = 0;
+		Engines::visit(k, engines, [&en, &p](auto& e, auto) {
+			for (const char* h : awva::heroes_of(e.info, en.preset_name).name)
+				if (h && p.num_heroes < awva::preset::MAX_HEROES) p.heroes[p.num_heroes++].set(h);
 		});
+		p.num_params = 0;
+		for (int i = 0; i < engine_param_count(k); i++) {
+			const float* v = engine_param_ptr(k, i);
+			if (v == nullptr) return false;
+			(void)p.add_param(engine_param_desc(k, i)->name, *v);
+		}
 	}
-	p.num_params = 0;
-	for (int i = 0; i < preset_param_count(k); i++) {
-		const float* v = engine_param_ptr(k, i);
-		if (v == nullptr) return false;
-		(void)p.add_param(engine_param_desc(k, i)->name, *v);
+	// a voice loaded from a preset keeps that preset's heroes
+	if (n == loaded_entry && num_loaded_heroes > 0) {
+		p.num_heroes = 0;
+		for (int i = 0; i < num_loaded_heroes; i++) p.heroes[p.num_heroes++] = loaded_heroes[i];
 	}
 	return true;
 }
 
-int load(const awva::preset::Preset& p, awva::preset::Resolved& r, int* entry) {
+int load(const awva::preset::Preset& p, const char* text, uint32_t length, awva::preset::Resolved& r, int* entry) {
 	r.refused = r.exact = false;
 	r.num_clamped = r.num_skipped = r.num_missing = 0;
 	const int n = first_entry(p.engine.c_str());
@@ -659,6 +697,22 @@ int load(const awva::preset::Preset& p, awva::preset::Resolved& r, int* entry) {
 	auto desc = [k](int i) { return engine_param_desc(k, i); };
 	awva::preset::resolve(p, entries[n].engine_name, schema_hash(k), count, desc, keep, load_values, r);
 	for (int i = 0; i < LOAD_PARAMS; i++) load_named[i] = i < count && p.param(desc(i)->name) != nullptr ? 1 : 0;
+#ifdef SYNTH_EXTERNAL_ENGINES
+	if (external(k)) {
+		if (length > sizeof load_text) {
+			r.refused = true;
+			return -1;
+		}
+		std::memcpy(load_text, text, length);
+		load_length = length;
+	}
+#else
+	(void)text;
+	(void)length;
+#endif
+	num_loaded_heroes = 0;
+	for (int i = 0; i < p.num_heroes && i < awva::preset::MAX_HEROES; i++) loaded_heroes[num_loaded_heroes++] = p.heroes[i];
+	loaded_entry = n;
 	load_entry = n;
 	std::atomic_thread_fence(std::memory_order_seq_cst); // (the values before the flag the synth thread reads first)
 	load_pending = 1;
