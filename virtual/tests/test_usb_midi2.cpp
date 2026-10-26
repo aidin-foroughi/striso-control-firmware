@@ -277,11 +277,8 @@ int sounding_voice(const sv_state& s) {
 } // namespace
 
 TEST_CASE("usb midi2: the board's MIDI 2.0 into another board gives each note the board's own velocity and y") {
-	// (the y on the wire is the key's own; the board's voice gets it with the tilt crosstalk removed)
-	const auto key_timbre = [](float y) {
-		const float ya = std::fmax(std::fabs(y) - 0.35f, 0.0f) / 0.65f;
-		return y < 0.0f ? -ya : ya;
-	};
+	// (the y on the wire, as the board's voice, has the keys' tilt crosstalk removed: the tilts here
+	// are past its dead zone)
 	// the receiver as it boots (no user config), and in MPE and Normal mode; the note pressed with
 	// its x and y in one go (the Note On and every controller at once), then moved while held
 	for (const char* to : {"", "mpe", "normal"}) {
@@ -293,7 +290,7 @@ TEST_CASE("usb midi2: the board's MIDI 2.0 into another board gives each note th
 		b.run_ms(300);
 		REQUIRE(a.set_alt(1) == 0);
 		a.read();
-		for (const auto& [pres, velo, x, y] : {std::array{3000, 2500, 400, -300}, std::array{4000, 200, -700, 900}}) {
+		for (const auto& [pres, velo, x, y] : {std::array{3000, 2500, 400, -5000}, std::array{4000, 200, -700, 7000}}) {
 			INFO("key x " << x << " y " << y);
 			sv_inject_key(a.bd.b, 0, 30, pres, velo, x, y);
 			a.bd.run_ms(30);
@@ -307,12 +304,12 @@ TEST_CASE("usb midi2: the board's MIDI 2.0 into another board gives each note th
 			REQUIRE(va >= 0);
 			REQUIRE(vb >= 0);
 			CHECK(own.controls[va][2] != 0.0f); // (the key's velocity and y are not 0)
-			CHECK(got.controls[vb][4] != 0.0f);
+			CHECK(own.controls[va][4] != 0.0f);
 			// velocity, y: the 32-bit values carry the board's floats to 1e-6
 			INFO("velocity: the board's " << own.controls[va][2] << ", through MIDI 2.0 " << got.controls[vb][2]);
 			CHECK(std::fabs(got.controls[vb][2] - own.controls[va][2]) < 1e-6f);
 			INFO("y: the board's voice " << own.controls[va][4] << ", through MIDI 2.0 " << got.controls[vb][4]);
-			CHECK(std::fabs(key_timbre(got.controls[vb][4]) - own.controls[va][4]) < 1e-6f);
+			CHECK(std::fabs(got.controls[vb][4] - own.controls[va][4]) < 1e-6f);
 		}
 	}
 }

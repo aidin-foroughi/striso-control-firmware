@@ -174,7 +174,7 @@ The MIDI 2.0 messages of a key (group 1, channel 1):
 - Note On: velocity 16, with attribute 3 (Pitch 7.9).
 - Registered Per-Note Controller 3 (Pitch 7.25), right after the Note On.
 - Poly Pressure (1.0 = 0xffffffff).
-- Registered Per-Note Controller 74 (brightness: MPE's CC74, from y).
+- Registered Per-Note Controller 74 (brightness: MPE's CC74, from y with the keys' tilt crosstalk removed, as on MIDI 1.0 out and for the internal synth).
 - Assignable Per-Note Controllers 3 (x) and 1 (vpres: a sensor's rate, as awva's decoder reads it).
 - Note Off with the release velocity.
 
