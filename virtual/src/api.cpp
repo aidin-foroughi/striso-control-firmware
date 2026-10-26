@@ -447,7 +447,8 @@ SV_API sv_board* sv_create(const sv_options* o) {
 	auto* b = new sv_board;
 	b->shared = new sv_shared{};
 	std::memset(b->shared->flash, 0xff, SV_FLASH_SIZE);
-	std::memset(b->shared->presets, 0xff, SV_PRESETS_SIZE);
+	std::memset(b->shared->bank2, 0xff, SV_BANK2_SIZE);
+	if (opt.bank2 && opt.bank2_len) std::memcpy(b->shared->bank2, opt.bank2, std::min<uint32_t>(opt.bank2_len, SV_BANK2_SIZE));
 	if (opt.flash && opt.flash_len) std::memcpy(b->shared->flash, opt.flash, std::min<uint32_t>(opt.flash_len, SV_FLASH_SIZE));
 	make_devspec(b->shared, opt.serial ? opt.serial : 1);
 	b->shared->port_key_held = opt.port_key_held;
@@ -655,6 +656,14 @@ SV_API int32_t sv_get_flash(sv_board* b, uint8_t* out, int32_t max) {
 	std::lock_guard<std::mutex> lk(b->m);
 	const int32_t n = std::min<int32_t>(max, SV_FLASH_SIZE);
 	std::memcpy(out, b->shared->flash, static_cast<size_t>(n));
+	return n;
+}
+
+SV_API int32_t sv_get_bank2(sv_board* b, uint8_t* out, int32_t max) {
+	if (!b || !out || max < 0) return SV_EINVAL;
+	std::lock_guard<std::mutex> lk(b->m);
+	const int32_t n = std::min<int32_t>(max, SV_BANK2_SIZE);
+	std::memcpy(out, b->shared->bank2, static_cast<size_t>(n));
 	return n;
 }
 

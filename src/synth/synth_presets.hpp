@@ -19,7 +19,8 @@ inline constexpr uint16_t kFactory = 0x8000;
 [[nodiscard]] int entry_of(uint16_t id);
 // an engine of this board by id
 [[nodiscard]] bool engine_known(const char* id);
-// a factory preset's file as compiled in (nullptr: an engine without presets, or a loaded one)
+// a factory preset's text: a compiled-in engine's file as compiled in, a loaded engine's as its
+// component saves it at that preset (nullptr: an engine without presets)
 [[nodiscard]] const char* factory_text(uint16_t id);
 
 // voice entry n's values now, as preset p: the engine's id and parameter schema hash, its preset's
@@ -27,10 +28,12 @@ inline constexpr uint16_t kFactory = 0x8000;
 // while n isn't the running voice yet (a switch under way) or for the Faust synth.
 [[nodiscard]] bool save(int n, awva::preset::Preset& p);
 
-// p onto the board: the first entry of p's engine from a clean start, then p's values by name
-// (awva/preset.h resolve: out of range clamped, unknown names skipped, the ones p lacks as that
-// entry has them). In the synth thread at the next block. r: what resolve did; *entry: the voice.
+// p (read from text) onto the board: the first entry of p's engine from a clean start, then p's
+// values by name (awva/preset.h resolve: out of range clamped, unknown names skipped, the ones p
+// lacks as that entry has them; a loaded engine takes the text itself, its component's
+// load_preset, the same rules). In the synth thread at the next block; the voice keeps p's heroes
+// (StcH, a save) until the next switch. r: what resolve did; *entry: the voice.
 // 0 queued, -1 no such engine (r.refused), -2 busy (the last load not taken yet)
-[[nodiscard]] int load(const awva::preset::Preset& p, awva::preset::Resolved& r, int* entry);
+[[nodiscard]] int load(const awva::preset::Preset& p, const char* text, uint32_t length, awva::preset::Resolved& r, int* entry);
 
 } // namespace synth_presets

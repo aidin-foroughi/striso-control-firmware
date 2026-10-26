@@ -1,24 +1,30 @@
 # The preset store: the user's sound presets in flash
 
-> ⚠ **This is the first application code that writes the board's flash.** Until now only the UF2 bootloader wrote flash (the app, the config sector). The code is behind the build option `STRISO_PRESET_STORE`, which is **off by default**. With it off, the store does not exist on the board: no flash register is touched and bank 2 is not read. The virtual board always has the store, in RAM. Turn it on only for the guarded hardware test at the end of this page, with the user told first.
+> ⚠ **This is the first application code that writes the board's flash.** Until now only the UF2 bootloader wrote flash (the app, the config sector). The code is behind the build option `STRISO_BANK2_WRITES`, which is **off by default**. With it off, the store does not exist on the board: no flash register is touched and bank 2 is not read. The virtual board always has the store, in RAM. Turn it on only for the guarded hardware test at the end of this page, with the user told first.
 
 Code:
 
 - `src/app/preset_store.hpp`: the store, HAL-free.
-- `src/app/preset_flash.cpp`: the board's flash.
-- `virtual/board/preset_flash_host.cpp`: the virtual board's flash.
+- `src/app/bank2_flash.h`, `bank2_flash.cpp`: flash bank 2, the board's driver (shared with the engine modules).
+- `virtual/board/bank2_flash_host.cpp`: the virtual board's bank 2 (RAM, with the board's rules, power cuts and a count of every erase and write per sector).
 - `src/app/presets.cpp`: the console commands, in `doc/presets_console.md`.
 
 ## Where: bank 2, sectors 0 and 1
+
+Bank 2 is shared by two users of one driver (`src/app/bank2_flash.h`), behind one build option, `STRISO_BANK2_WRITES`:
+
+- sectors 0-1: this preset store;
+- sectors 2-6: engine-module slots (`research/board_engine_modules.md`);
+- sector 7: the devspec, never written.
 
 | address | what | written by |
 |---|---|---|
 | 0x08000000, 128 KB | bootloader | nobody (never touched) |
 | 0x08020000, 128 KB | config sector (settings) | the bootloader (CONFIG.UF2) |
 | 0x08040000 .. 0x080fffff | fwinfo and the application | the bootloader (app UF2) |
-| **0x08100000, 128 KB** | **preset store, sector A** (bank 2, sector 0) | **the application, with `STRISO_PRESET_STORE`** |
-| **0x08120000, 128 KB** | **preset store, sector B** (bank 2, sector 1) | **the application, with `STRISO_PRESET_STORE`** |
-| 0x08140000 .. 0x081dffff | free (phase 3: modules) | nobody |
+| **0x08100000, 128 KB** | **preset store, sector A** (bank 2, sector 0) | **the application, with `STRISO_BANK2_WRITES`** |
+| **0x08120000, 128 KB** | **preset store, sector B** (bank 2, sector 1) | **the application, with `STRISO_BANK2_WRITES`** |
+| 0x08140000 .. 0x081dffff | engine-module slots, bank 2 sectors 2-6 (research/board_engine_modules.md) | the application, with `STRISO_BANK2_WRITES` (the module installer) |
 | 0x081e0000, 128 KB | devspec: serial, factory calibration | the factory / bootloader |
 
 **The application is now linked into bank 1 only.** In `ld/STM32H743xI_uf2.ld`, `flash0` ends at 0x08100000 (764 KB; VOICE=all uses 442 KB today). Before this change, `flash0` ran on into bank 2 up to the devspec sector.
@@ -80,7 +86,7 @@ The index is 128 entries in RAM (1.5 KB). The texts stay in flash.
 
 In every case the store holds what it held before the interrupted operation, or that operation complete. It never holds something in between, it never loses a preset the board had confirmed, and the next write works.
 
-This is proven on the host: `tests/test_preset_store.cpp`'s fuzz runs 300 rounds of 60 operations on a simulated flash with the H7's rules (a word written twice counts as a fault, and must never happen). The power is cut at a random write: words half written, erases half done, words left unreadable. After each cut it checks "before or after, and working". On the virtual board, `virtual/tests/test_presets.cpp` cuts the power at every one of the first 70 writes of an upload (`SV_TEST_PRESET_CUT`), and the board restarts and must come up with the store before or after, and working.
+This is proven on the host: `tests/test_preset_store.cpp`'s fuzz runs 300 rounds of 60 operations on a simulated flash with the H7's rules (a word written twice counts as a fault, and must never happen). The power is cut at a random write: words half written, erases half done, words left unreadable. After each cut it checks "before or after, and working". On the virtual board, `virtual/tests/test_presets.cpp` cuts the power at every one of the first 70 writes of an upload (`SV_TEST_FLASH_CUT`), and the board restarts and must come up with the store before or after, and working.
 
 A half-written word that happens to read as erased, with no ECC error, would be written again by the next append. The read-back after every write catches that as `F err flash` and marks the store dirty, so it compacts away. This case can't be produced on purpose. The hardware test below includes real power cuts.
 
@@ -95,7 +101,7 @@ A half-written word that happens to read as erased, with no ECC error, would be 
 
 ## What a board test of save and delete does to the flash
 
-With `STRISO_PRESET_STORE=ON`:
+With `STRISO_BANK2_WRITES=ON`:
 
 1. **Boot.** It reads 0x08100000..0x0813ffff. On a board whose bank 2 was never written, all of it is erased: no store, nothing in the index. It writes nothing.
 2. **The first save** (`StcF 2 {"title": "test"}`):
@@ -109,7 +115,7 @@ With `STRISO_PRESET_STORE=ON`:
 4. **A delete** adds 1 word, an "erased" record. There is no erase.
 5. **When sector 0 is full** (about 60 saves, or many deletes): **erase sector 1** (0x08120000..0x0813ffff), copy the live presets into it, write its header (generation 2). Sector 0 is left as it is. At the next compaction it is erased and becomes the target.
 
-Nothing else is written: not the bootloader, the config sector, the app, the devspec (calibration) sector or the option bytes. `preset_flash.cpp` sets only bank 2's control register (CR2) and only sector numbers 0 or 1, refuses any address outside the two sectors, and uses a sector erase (never a bank or mass erase).
+Nothing else is written: not the bootloader, the config sector, the app, the devspec (calibration) sector or the option bytes. The driver (`bank2_flash.cpp`, shared with the engine modules) uses only bank 2's registers (KEYR2, CR2, SR2, CCR2). Its sectors are a `bank2::Sector`, 0..6, which can't name sector 7. It checks every offset against the sector and uses a sector erase (never a bank or mass erase). The preset store uses only `presets_a` and `presets_b`, sectors 0 and 1.
 
 **To undo it all:** erase the two sectors, or restore the backup's `RESTORE_presets.uf2`, or `CURRENT.UF2`, which holds all 2 MB. Either way the bootloader writes them back.
 
@@ -137,7 +143,7 @@ Nothing else is written: not the bootloader, the config sector, the app, the dev
 
 ### Steps
 
-Build `tools/build.sh VOICE=all -DSTRISO_PRESET_STORE=ON` and flash it with `striso.py flash` (guarded, app region only).
+Build `tools/build.sh VOICE=all -DSTRISO_BANK2_WRITES=ON` and flash it with `striso.py flash` (guarded, app region only).
 
 1. **Boot.** `StcV` answers, and `StcJ` lists the factory presets and `J end` with no user presets. Compare the devspec to the backup's (`StcV`'s serial and calibration date).
 2. **First save.** `StcF 2 {"title":"hw test 1"}` gives `F ok 1` within 5 s. `StcJ` shows it, and `Stcj 1` gives its text.

@@ -21,6 +21,9 @@ struct SynthExternal {
 #ifdef SYNTH_EXTERNAL_ENGINES
 int synth_external_count(void);
 SynthExternal* synth_external(int i);
+// loaded engine i's factory preset as text: a fresh instance of the component at that preset,
+// saved (its save_preset) into out[cap]; the length, 0 if not
+uint32_t synth_external_preset_text(int i, int preset, char* out, uint32_t cap);
 #else
 static inline int synth_external_count(void) { return 0; }
 static inline SynthExternal* synth_external(int) { return nullptr; }

@@ -1,6 +1,6 @@
 // The sound presets on the virtual board (src/app/presets.cpp, doc/preset_store.md): the console's
 // J j F x O, the store in the board's flash (RAM here, with the board's rules and power cuts:
-// virtual/board/preset_flash_host.cpp), a settings preset's sound.
+// virtual/board/bank2_flash_host.cpp), a settings preset's sound.
 //
 // A factory preset file of the engines repository, uploaded and opened, gives the engine exactly
 // the values and the sound of its factory voice; a saved voice comes back after a reset; a preset
@@ -294,10 +294,10 @@ TEST_CASE("presets: a power cut at any flash write leaves the store before or af
 		REQUIRE(lines(b.send(upload(2, save("saved")), 60)) == std::vector<std::string>{"F ok 2"});
 		REQUIRE(lines(b.cmd("x" + le16(1), 60)) == std::vector<std::string>{"x ok 1"});
 		// the power fails within the next upload (the first one's flash writes: an erase, then words)
-		sv_test(b.b, SV_TEST_PRESET_CUT, cut);
+		sv_test(b.b, SV_TEST_FLASH_CUT, cut);
 		const std::string r = b.send(upload(1, pad), 60);
 		b.run_ms(1500); // (the restart, if it came)
-		sv_test(b.b, SV_TEST_PRESET_CUT, 0);
+		sv_test(b.b, SV_TEST_FLASH_CUT, 0);
 		const uint16_t got = user_id(b, "va", "pad");
 		CHECK(user_id(b, "va", "saved") == 2);
 		if (r.find("F ok 3") != std::string::npos) {
@@ -310,9 +310,33 @@ TEST_CASE("presets: a power cut at any flash write leaves the store before or af
 		REQUIRE(w.size() == 1);
 		CHECK(w[0].rfind("F ok ", 0) == 0);
 		CHECK(user_id(b, "va", "next") > 2);
+		// every write went to the store's two sectors of bank 2, none to the module slots (2-6)
+		CHECK(sv_test(b.b, SV_TEST_FLASH_ERASES, 0) + sv_test(b.b, SV_TEST_FLASH_WRITES, 0) > 0);
+		for (int s = 2; s < 7; s++) {
+			CAPTURE(s);
+			CHECK(sv_test(b.b, SV_TEST_FLASH_ERASES, s) == 0);
+			CHECK(sv_test(b.b, SV_TEST_FLASH_WRITES, s) == 0);
+		}
 	}
 	CHECK(before > 0);
 	CHECK(after > 0);
+}
+
+TEST_CASE("presets: bank 2 kept across boards (sv_get_bank2 into sv_options.bank2)") {
+	std::vector<uint8_t> bank2(SV_BANK2_SIZE);
+	{
+		vt::Board a;
+		REQUIRE(lines(a.send(upload(2, save("kept")), 60)) == std::vector<std::string>{"F ok 1"});
+		REQUIRE(sv_get_bank2(a.b, bank2.data(), static_cast<int32_t>(bank2.size())) == SV_BANK2_SIZE);
+	}
+	sv_options o{};
+	o.size = sizeof o;
+	o.bank2 = bank2.data();
+	o.bank2_len = static_cast<uint32_t>(bank2.size());
+	vt::Board b(&o);
+	CHECK(user_id(b, "va", "kept") == 1);
+	vt::Board fresh;
+	CHECK(user_id(fresh, "va", "kept") == 0);
 }
 
 TEST_CASE("presets: a settings preset's sound (sound = an id): a user preset, a factory one") {

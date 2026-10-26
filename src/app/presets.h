@@ -1,7 +1,7 @@
 /*
  * The sound presets on the board (presets.cpp, doc/preset_store.md): the factory presets (the
  * voice entries) and the user's, in the preset store (preset_store.hpp; on the board only with the
- * build option STRISO_PRESET_STORE). The console's commands J j F x O (console.hpp; the spec:
+ * build option STRISO_BANK2_WRITES). The console's commands J j F x O (console.hpp; the spec:
  * doc/presets_console.md) and a settings
  * preset's sound. All on the main thread, but presets_request_sound (any thread).
  *

@@ -246,11 +246,13 @@ int32_t fw_test(int32_t what, int32_t arg) {
 	case SV_TEST_FX_INIT: svh_synth_fx_init(); return 0;
 	case SV_TEST_MOTION_OFF: svh_motion_off(); return 0;
 	case SV_TEST_RESET: svh_halt(); return 0;
-	case SV_TEST_PRESET_CUT:
+	case SV_TEST_FLASH_CUT:
 		if (arg < 0) return SV_EINVAL;
-		svh_shared->presets_cut = arg;
+		svh_shared->flash_cut = arg;
 		return 0;
-	case SV_TEST_PRESET_OPS: return static_cast<int32_t>(svh_shared->presets_ops);
+	case SV_TEST_FLASH_OPS: return static_cast<int32_t>(svh_shared->flash_ops);
+	case SV_TEST_FLASH_ERASES: return arg >= 0 && arg < 7 ? static_cast<int32_t>(svh_shared->bank2_erases[arg]) : SV_EINVAL;
+	case SV_TEST_FLASH_WRITES: return arg >= 0 && arg < 7 ? static_cast<int32_t>(svh_shared->bank2_writes[arg]) : SV_EINVAL;
 	default: return SV_EINVAL;
 	}
 }

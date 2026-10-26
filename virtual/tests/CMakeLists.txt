@@ -6,7 +6,7 @@
 #   virtual.midi in: *   MIDI note input through sv_midi_write (sounds, falls silent, no echo)
 include("${PROJECT_SOURCE_DIR}/third_party/doctest/cmake/doctest.cmake")
 
-add_executable(striso_virtual_tests main.cpp test_api.cpp test_message_path.cpp test_protocol.cpp test_midi_in.cpp test_midi_shell.cpp test_state.cpp test_ump_in.cpp test_usb_midi2.cpp test_external_engines.cpp test_presets.cpp)
+add_executable(striso_virtual_tests main.cpp test_api.cpp test_message_path.cpp test_protocol.cpp test_midi_in.cpp test_midi_shell.cpp test_state.cpp test_ump_in.cpp test_usb_midi2.cpp test_external_engines.cpp test_presets.cpp test_presets_loaded.cpp)
 target_include_directories(striso_virtual_tests PRIVATE
   "${PROJECT_SOURCE_DIR}/third_party/doctest"
   "${AWVA_HARNESS_DIR}"
@@ -18,6 +18,17 @@ target_compile_definitions(striso_virtual_tests PRIVATE
   "NSC_COMPONENT_DIR=\"${AWVA_COMPONENT_DIR}\""
   "AWVA_PRESETS_DIR=\"${AWVA_DIR}/presets\"")
 add_dependencies(striso_virtual_tests nsc_components)
+# a loaded engine no compiled-in one shadows, for the preset tests: modal as a component named modal2
+set(_loaded "${CMAKE_CURRENT_BINARY_DIR}/loaded_engines")
+add_library(modal2 SHARED loaded/modal2.cpp "${AWVA_COMPONENT_SOURCE_DIR}/../sdk/src/midi_voices.cpp")
+target_link_libraries(modal2 PRIVATE nsc_options)
+set_target_properties(modal2 PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON
+  LIBRARY_OUTPUT_DIRECTORY "${_loaded}" RUNTIME_OUTPUT_DIRECTORY "${_loaded}")
+if(APPLE)
+  target_link_options(modal2 PRIVATE -Wl,-exported_symbol,_nsc_entry)
+endif()
+add_dependencies(striso_virtual_tests modal2)
+target_compile_definitions(striso_virtual_tests PRIVATE "STRISO_LOADED_DIR=\"${_loaded}\"")
 # Stce's fixtures (test_external_engines.cpp): a library of another engine ABI, one without nsc_entry
 add_library(nsc_fixture_abi99 SHARED fixtures/nsc_abi99.c)
 target_include_directories(nsc_fixture_abi99 PRIVATE "${AWVA_DIR}/component/include")
