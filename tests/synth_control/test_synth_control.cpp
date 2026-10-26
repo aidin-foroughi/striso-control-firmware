@@ -538,6 +538,24 @@ static void t_sc04_toff_stale() {
 	EXPECT(dis.note_offset == 0.0f, "preset 1 (no Toff): note_offset %g (expected 0)", dis.note_offset);
 }
 
+// a released key's velocity still reading positive doesn't reach its voice: no rate above 0 at
+// pressure 0 (awva/controls.h); a release velocity does
+static void t_release_rate() {
+	const int b = K(30);
+	key(b, 0.5f, 0.2f);
+	const int v = voice_playing(dis.buttons[b].note, 1e-3f);
+	EXPECT(v >= 0, "key 30 has no internal voice");
+	if (v < 0) return;
+	key(b, 0.0f, 0.3f);
+	EXPECT(vc[v].pres == 0.0f && vc[v].vpres == 0.0f, "released with velocity +0.3: pres %g vpres %g (expected 0, 0)", vc[v].pres, vc[v].vpres);
+	key(b, 0.5f, 0.2f);
+	const int w = voice_playing(dis.buttons[b].note, 1e-3f);
+	EXPECT(w >= 0, "key 30 again has no internal voice");
+	if (w < 0) return;
+	key(b, 0.0f, -0.25f);
+	EXPECT(vc[w].pres == 0.0f && std::fabs(vc[w].vpres + 0.25f) < 1e-3f, "released with velocity -0.25: pres %g vpres %g", vc[w].pres, vc[w].vpres);
+}
+
 // SC-05: pressure hysteresis (MPE channel pressure)
 static void t_sc05_pres_hyst() {
 	const int b = K(30);
@@ -1871,6 +1889,7 @@ static const Scenario scenarios[] = {
     {"sc02_switch_held", t_sc02_switch_held},
     {"sc03_mono_delay", t_sc03_mono_delay},
     {"sc04_toff_stale", t_sc04_toff_stale},
+    {"release_rate", t_release_rate},
     {"sc05_pres_hyst", t_sc05_pres_hyst},
     {"sc05_pres_hyst_normal", t_sc05_pres_hyst_normal},
     {"sc06_pingpong", t_sc06_pingpong},

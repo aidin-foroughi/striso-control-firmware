@@ -1174,7 +1174,9 @@ class Instrument {
 
         // a key's controls: to its internal voice (if it still has one) its pitch with the x bend,
         // its pressure, velocity and y times their sensitivities (y within -1 .. 1); in MIDI mode
-        // midi2 to the MIDI 2.0 out as they are, and its Note On / Off as its state changes
+        // midi2 to the MIDI 2.0 out as they are, and its Note On / Off as its state changes.
+        // A released key's velocity can stay positive (its last reading): the engines get none
+        // above 0 while the pressure is 0 (awva/controls.h: a released note doesn't strike).
         void update_synth_voice(int but) {
             const Button& b = buttons[but];
             float pb = 0.0f;
@@ -1183,8 +1185,9 @@ class Instrument {
             }
             const bool on = b.state == STATE_ON;
 #ifdef USE_INTERNAL_SYNTH
+            const float pres = b.pres * pres_sensitivity, rate = b.vpres * velo_sensitivity;
             const float y = b.but_y * y_sensitivity;
-            write_synth_voice(but, awva::NoteControls{b.note + pb, b.pres * pres_sensitivity, b.vpres * velo_sensitivity,
+            write_synth_voice(but, awva::NoteControls{b.note + pb, pres, pres > 0.0f ? rate : (rate < 0.0f ? rate : 0.0f),
                                                       y > 1.0f ? 1.0f : (y < -1.0f ? -1.0f : y), 0.0f, 0.0f,
                                                       static_cast<uint8_t>(on ? 1 : 0)});
 #endif
