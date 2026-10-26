@@ -66,6 +66,8 @@ inline constexpr Command<typename H::Out> kCommands[] = {
 	{'K',    1, &H::settings_key,           kNone},        // key id: "K ok|err <id>"
 	{'T',    5, &H::set_dial,               kNone},        // dial, float32 LE: "T <name> <value>" | "T err <dial>"; 255: the list
 	{'X',    0, &H::settings_layout,        kNone},        // the settings-key layout
+	{'A',    3, &H::voice_key_assign,       kNone},        // key, voice entry (LE): "A ok <key> <engine> <preset>" | "A err <why> <key>"
+	{'a',    0, &H::voice_keys,             kNone},        // the voice keys and the config edits that keep them
 	{'Y',    0, &H::state,                  kNone},        // the board's state in one line
 	{'y',    0, &H::state_counter,          kNone},        // "y <n>"
 	{'P',    0, &H::profile,                kNone},        // the synth's profile since the last P

@@ -36,6 +36,7 @@ extern "C" {
 #include "config_table.hpp"
 #include "preset_loader.hpp"
 #include "settings_keys.hpp"
+#include "voice_keys.hpp"
 #include "led_view.hpp"
 #include "striso.h"
 #include "midi_usb.h"
@@ -1606,6 +1607,9 @@ unsigned int aux_button_map = 0;
  * or reboots.
  */
 static bool settings_key_allowed(int id);
+#ifdef USE_INTERNAL_SYNTH
+static void voice_key_apply(int key, int entry);
+#endif
 
 static void settings_key_press(int id) {
     if (!settings_key_allowed(id)) return;
@@ -1764,6 +1768,9 @@ int synth_message(int size, int* msg) {
     if (src == ID_INTERNAL) {  // requests queued for this thread: StcK, MIDI in, its tick
         if (id == IDI_SETTINGS_KEY && size >= 1) settings_key_press(msg[0]);
         if (id == IDI_SET_DIAL && size >= 2) dial_apply(msg[0], msg[1]);
+#ifdef USE_INTERNAL_SYNTH
+        if (id == IDI_VOICE_KEY && size >= 3) voice_key_apply(msg[0], (msg[1] & 0xff) | (msg[2] & 0xff) << 8);
+#endif
         if (id == IDI_MIDI_IN && size >= 3) midi_in_message(msg[0], msg[1], msg[2]);
         if (id == IDI_MIDI_IN_TICK) dis.synth_in.tick(dis);
         if (id == IDI_UMP_OUT_RETRY) (void)dis.ump_offs_flush();
@@ -1956,8 +1963,10 @@ void load_preset(int n) {
  * The settings keys (settings_keys.hpp): one row per key that does something with Settings held
  * (ascending id), its layout entry and its action. The console prints the layout (StcX,
  * synth_settings_keys_print) so the PC shows the board's own instead of a copy; StcK presses the
- * rows flagged kConsole. A voice key is one row: its engine and the indicator colour config_voice
- * shows. A voice key whose engine isn't in this firmware is left out (StcX) and refused (StcK).
+ * rows flagged kConsole. A voice key is a slot (Action::voice): the engine on it is the voice map's
+ * (voice_keys.hpp: an engine's id, resolved against the voice list), shown in that engine's own
+ * colour and short name. A voice key whose engine isn't in the voice list, or that has none, is
+ * left out (StcX) and refused (StcK).
  */
 using settings_keys::Action;
 using settings_keys::kSwitch;
@@ -1977,65 +1986,83 @@ using settings_keys::kDanger;
 #define SK_VOICE_KNOB "step through its presets (the up/down leds show which)"
 #define SK_TUNING_KNOB "fine tuning offset, 1/32 semitone per step"
 static constexpr settings_keys::Key settings_key_table[] = {
-    {0, kSwitch, kMidi, kConsole, -1, nullptr, 0, "MPE", "MPE MIDI mode", "number of MPE voices, 1 to 15", Action::mpe},
-    {2, kSwitch, kMidi, kConsole, -1, nullptr, 0, "Poly", "Normal MIDI mode (all notes on one channel)", "MIDI channel, 1 to 16", Action::normal},
-    {4, kSwitch, kMidi, kConsole, -1, nullptr, 0, "Mono", "Mono (glissando) MIDI mode", "MIDI channel, 1 to 16", Action::mono},
-    {6, kDial, kSens, 0, -1, nullptr, 0, "Bend", "Pitch bend sensitivity (sideways tilt)", "0 to 4, steps of 1/4", Action::bend},
-    {8, kDial, kSens, 0, -1, nullptr, 0, "Tilt", "Tilt (forward/back) sensitivity", "0 to 3, steps of 1/8", Action::tilt},
-    {9, kSwitch, kLayout, kConsole, -1, nullptr, 0, "Legato", "Mono legato: one internal voice, a key pressed while one is held slurs to it, its release returns to the held one (on/off)", "", Action::legato},
-    {11, kActionKind, kLayout, 0, -1, nullptr, 0, "Flip", "Flip the layout 180 degrees (with the glissando button also held: debug mode on/off)", "", Action::flip},
+    {0, kSwitch, kMidi, kConsole, -1, "MPE", "MPE MIDI mode", "number of MPE voices, 1 to 15", Action::mpe},
+    {2, kSwitch, kMidi, kConsole, -1, "Poly", "Normal MIDI mode (all notes on one channel)", "MIDI channel, 1 to 16", Action::normal},
+    {4, kSwitch, kMidi, kConsole, -1, "Mono", "Mono (glissando) MIDI mode", "MIDI channel, 1 to 16", Action::mono},
+    {6, kDial, kSens, 0, -1, "Bend", "Pitch bend sensitivity (sideways tilt)", "0 to 4, steps of 1/4", Action::bend},
+    {8, kDial, kSens, 0, -1, "Tilt", "Tilt (forward/back) sensitivity", "0 to 3, steps of 1/8", Action::tilt},
+    {9, kSwitch, kLayout, kConsole, -1, "Legato", "Mono legato: one internal voice, a key pressed while one is held slurs to it, its release returns to the held one (on/off)", "", Action::legato},
 #ifdef USE_INTERNAL_SYNTH
-    {13, kSwitch, kVoice, kConsole, -1, "brass", 0x402800, "brass", "Voice: brass", SK_VOICE_KNOB, Action::voice},
-    {15, kSwitch, kVoice, kConsole, -1, "trumpet", 0x003030, "tpt", "Voice: trumpet", SK_VOICE_KNOB, Action::voice},
-    {16, kSwitch, kVoice, kConsole, -1, "accordion", 0x401024, "accord", "Voice: accordion", SK_VOICE_KNOB, Action::voice},
+    {10, kSwitch, kVoice, kConsole, -1, "", "", SK_VOICE_KNOB, Action::voice},
 #endif
-    {17, kDial, kSens, 0, -1, nullptr, 0, "Thres", "Note-on threshold", "how light a touch starts a note (led dial 0 to 15)", Action::threshold},
+    {11, kActionKind, kLayout, 0, -1, "Flip", "Flip the layout 180 degrees (with the glissando button also held: debug mode on/off)", "", Action::flip},
 #ifdef USE_INTERNAL_SYNTH
-    {18, kSwitch, kVoice, kConsole, -1, "strisy", 0x282828, "strisy", "Voice: strisy", SK_VOICE_KNOB, Action::voice},
+    {12, kSwitch, kVoice, kConsole, -1, "", "", SK_VOICE_KNOB, Action::voice},
+    {13, kSwitch, kVoice, kConsole, -1, "", "", SK_VOICE_KNOB, Action::voice},
+    {14, kSwitch, kVoice, kConsole, -1, "", "", SK_VOICE_KNOB, Action::voice},
+    {15, kSwitch, kVoice, kConsole, -1, "", "", SK_VOICE_KNOB, Action::voice},
+    {16, kSwitch, kVoice, kConsole, -1, "", "", SK_VOICE_KNOB, Action::voice},
 #endif
-    {19, kDial, kSens, 0, -1, nullptr, 0, "Press", "Pressure sensitivity", "0 to 3, steps of 1/8", Action::pressure},
+    {17, kDial, kSens, 0, -1, "Thres", "Note-on threshold", "how light a touch starts a note (led dial 0 to 15)", Action::threshold},
 #ifdef USE_INTERNAL_SYNTH
-    {20, kSwitch, kVoice, kConsole, -1, "va", 0x401400, "va", "Voice: va", SK_VOICE_KNOB, Action::voice},
+    {18, kSwitch, kVoice, kConsole, -1, "", "", SK_VOICE_KNOB, Action::voice},
 #endif
-    {21, kDial, kSens, 0, -1, nullptr, 0, "Velo", "Velocity sensitivity", "0 to 2, steps of 1/8", Action::velocity},
+    {19, kDial, kSens, 0, -1, "Press", "Pressure sensitivity", "0 to 3, steps of 1/8", Action::pressure},
 #ifdef USE_INTERNAL_SYNTH
-    {22, kSwitch, kVoice, kConsole, -1, "modal", 0x001840, "modal", "Voice: modal", SK_VOICE_KNOB, Action::voice},
+    {20, kSwitch, kVoice, kConsole, -1, "", "", SK_VOICE_KNOB, Action::voice},
 #endif
-    {23, kSwitch, kTuning, kConsole, 3, nullptr, 0, "", "", SK_TUNING_KNOB, Action::tuning},
+    {21, kDial, kSens, 0, -1, "Velo", "Velocity sensitivity", "0 to 2, steps of 1/8", Action::velocity},
 #ifdef USE_INTERNAL_SYNTH
-    {24, kSwitch, kVoice, kConsole, -1, "bowed", 0x400000, "bowed", "Voice: bowed", SK_VOICE_KNOB, Action::voice},
+    {22, kSwitch, kVoice, kConsole, -1, "", "", SK_VOICE_KNOB, Action::voice},
 #endif
-    {25, kSwitch, kTuning, kConsole, 4, nullptr, 0, "", "", SK_TUNING_KNOB, Action::tuning},
+    {23, kSwitch, kTuning, kConsole, 3, "", "", SK_TUNING_KNOB, Action::tuning},
 #ifdef USE_INTERNAL_SYNTH
-    {26, kSwitch, kVoice, kConsole, -1, "wind", 0x004000, "wind", "Voice: wind", SK_VOICE_KNOB, Action::voice},
+    {24, kSwitch, kVoice, kConsole, -1, "", "", SK_VOICE_KNOB, Action::voice},
 #endif
-    {27, kSwitch, kTuning, kConsole, 5, nullptr, 0, "", "", SK_TUNING_KNOB, Action::tuning},
+    {25, kSwitch, kTuning, kConsole, 4, "", "", SK_TUNING_KNOB, Action::tuning},
 #ifdef USE_INTERNAL_SYNTH
-    {28, kSwitch, kVoice, kConsole, -1, "ep", 0x280040, "ep", "Voice: ep", SK_VOICE_KNOB, Action::voice},
+    {26, kSwitch, kVoice, kConsole, -1, "", "", SK_VOICE_KNOB, Action::voice},
 #endif
-    {29, kSwitch, kTuning, kConsole, 6, nullptr, 0, "", "", SK_TUNING_KNOB, Action::tuning},
-    {30, kSwitch, kPreset, kConsole, 7, nullptr, 0, "P7", "Load settings preset 7", "", Action::preset},
-    {31, kSwitch, kTuning, kConsole, 7, nullptr, 0, "", "", SK_TUNING_KNOB, Action::tuning},
-    {32, kSwitch, kPreset, kConsole, 8, nullptr, 0, "P8", "Load settings preset 8", "", Action::preset},
-    {33, kSwitch, kTuning, kConsole, 8, nullptr, 0, "", "", SK_TUNING_KNOB, Action::tuning},
-    {34, kSwitch, kTuning, kConsole, 0, nullptr, 0, "", "", SK_TUNING_KNOB, Action::tuning},
-    {35, kSwitch, kPreset, kConsole, 1, nullptr, 0, "P1", "Load settings preset 1", "", Action::preset},
-    {36, kSwitch, kTuning, kConsole, 1, nullptr, 0, "", "", SK_TUNING_KNOB, Action::tuning},
-    {37, kSwitch, kPreset, kConsole, 2, nullptr, 0, "P2", "Load settings preset 2", "", Action::preset},
-    {38, kSwitch, kTuning, kConsole, 2, nullptr, 0, "", "", SK_TUNING_KNOB, Action::tuning},
-    {39, kSwitch, kPreset, kConsole, 3, nullptr, 0, "P3", "Load settings preset 3", "", Action::preset},
-    {41, kSwitch, kPreset, kConsole, 4, nullptr, 0, "P4", "Load settings preset 4", "", Action::preset},
-    {43, kSwitch, kPreset, kConsole, 5, nullptr, 0, "P5", "Load settings preset 5", "", Action::preset},
-    {45, kSwitch, kPreset, kConsole, 6, nullptr, 0, "P6", "Load settings preset 6", "", Action::preset},
-    {51, kDial, kMidi2, 0, -1, nullptr, 0, "Vol", "Volume (MIDI CC7)", "volume, 0 to 127", Action::volume},
-    {53, kDial, kMidi2, 0, -1, nullptr, 0, "Sust", "Sustain / decay (pedal)", "release length, 0 to 1", Action::sustain},
-    {56, kDial, kMidi2, 0, -1, nullptr, 0, "MPEbd", "MPE pitch bend range", "12, 24, 48 or 96 semitones", Action::bend_range},
-    {58, kDial, kMidi2, 0, -1, nullptr, 0, "Rate", "MIDI message interval", "1 to 15 ms", Action::rate},
-    {63, kSwitch, kSystem, kConsole, -1, nullptr, 0, "Panic", "Panic: all MIDI notes off", "", Action::panic},
-    {65, kActionKind, kSystem, 0, -1, nullptr, 0, "Cfg", "Send the MPE and pitch bend configuration over MIDI", "", Action::send_config},
-    {67, kActionKind, kSystem, kDanger, -1, nullptr, 0, "Reset", "System reset: restarts the Striso", "", Action::reset},
+    {27, kSwitch, kTuning, kConsole, 5, "", "", SK_TUNING_KNOB, Action::tuning},
+#ifdef USE_INTERNAL_SYNTH
+    {28, kSwitch, kVoice, kConsole, -1, "", "", SK_VOICE_KNOB, Action::voice},
+#endif
+    {29, kSwitch, kTuning, kConsole, 6, "", "", SK_TUNING_KNOB, Action::tuning},
+    {30, kSwitch, kPreset, kConsole, 7, "P7", "Load settings preset 7", "", Action::preset},
+    {31, kSwitch, kTuning, kConsole, 7, "", "", SK_TUNING_KNOB, Action::tuning},
+    {32, kSwitch, kPreset, kConsole, 8, "P8", "Load settings preset 8", "", Action::preset},
+    {33, kSwitch, kTuning, kConsole, 8, "", "", SK_TUNING_KNOB, Action::tuning},
+    {34, kSwitch, kTuning, kConsole, 0, "", "", SK_TUNING_KNOB, Action::tuning},
+    {35, kSwitch, kPreset, kConsole, 1, "P1", "Load settings preset 1", "", Action::preset},
+    {36, kSwitch, kTuning, kConsole, 1, "", "", SK_TUNING_KNOB, Action::tuning},
+    {37, kSwitch, kPreset, kConsole, 2, "P2", "Load settings preset 2", "", Action::preset},
+    {38, kSwitch, kTuning, kConsole, 2, "", "", SK_TUNING_KNOB, Action::tuning},
+    {39, kSwitch, kPreset, kConsole, 3, "P3", "Load settings preset 3", "", Action::preset},
+    {41, kSwitch, kPreset, kConsole, 4, "P4", "Load settings preset 4", "", Action::preset},
+    {43, kSwitch, kPreset, kConsole, 5, "P5", "Load settings preset 5", "", Action::preset},
+    {45, kSwitch, kPreset, kConsole, 6, "P6", "Load settings preset 6", "", Action::preset},
+    {51, kDial, kMidi2, 0, -1, "Vol", "Volume (MIDI CC7)", "volume, 0 to 127", Action::volume},
+    {53, kDial, kMidi2, 0, -1, "Sust", "Sustain / decay (pedal)", "release length, 0 to 1", Action::sustain},
+    {56, kDial, kMidi2, 0, -1, "MPEbd", "MPE pitch bend range", "12, 24, 48 or 96 semitones", Action::bend_range},
+    {58, kDial, kMidi2, 0, -1, "Rate", "MIDI message interval", "1 to 15 ms", Action::rate},
+    {63, kSwitch, kSystem, kConsole, -1, "Panic", "Panic: all MIDI notes off", "", Action::panic},
+    {65, kActionKind, kSystem, 0, -1, "Cfg", "Send the MPE and pitch bend configuration over MIDI", "", Action::send_config},
+    {67, kActionKind, kSystem, kDanger, -1, "Reset", "System reset: restarts the Striso", "", Action::reset},
 };
 static_assert(settings_keys::well_formed(settings_key_table));
+#ifdef USE_INTERNAL_SYNTH
+// the voice rows are the voice map's slots, each once
+static constexpr bool voice_rows_are_slots() {
+    int n = 0;
+    for (const settings_keys::Key& k : settings_key_table) {
+        if (k.action != Action::voice) continue;
+        if (voice_keys::slot_of(k.id) < 0) return false;
+        n++;
+    }
+    return n == voice_keys::kSlots;
+}
+static_assert(voice_rows_are_slots(), "settings_key_table's voice rows are voice_keys::kKeys");
+#endif
 
 // the tunings of the settings card (config.h fT<n>..., tuning 0 is built in): their names while the
 // config has the factory values (sT<n>name, fT<n>fifth, fT<n>oct)
@@ -2045,15 +2072,84 @@ static const char* const tuning_names[9][2] = {
 
 static const settings_keys::Key* settings_key_find(int id) { return settings_keys::find(settings_key_table, id); }
 
-// in this firmware: every key but a voice key whose engine isn't built
-static bool settings_key_present(const settings_keys::Key* k) {
 #ifdef USE_INTERNAL_SYNTH
-    if (!k->engine) return true;
-    for (int n = 0; n < synth_num_voices(); n++)
-        if (strcmp(synth_voice_name(n, NULL), k->engine) == 0) return true;
+/*
+ * The voice keys (voice_keys.hpp): the map of which engine is on which key, and per key the preset
+ * it is on while powered. The control thread writes them (StcA's message, a key press) and boot;
+ * the console reads them (StcX, Stca, Stcy).
+ */
+static voice_keys::Map voice_map;
+static int16_t voice_key_at[voice_keys::kSlots]; // the preset each key is on (from its engine's first entry), -1: the one it names
+static int8_t voice_key_last = -1;               // the key whose press selected the voice last (its slot)
+
+// the voice list as voice_keys::find reads it
+struct SynthVoiceList {
+    int count() const { return synth_num_voices(); }
+    const char* engine(int n) const { return synth_voice_name(n, nullptr); }
+    const char* preset(int n) const {
+        const char* p = nullptr;
+        synth_voice_name(n, &p);
+        return p;
+    }
+};
+
+static voice_keys::Found voice_key_find(int slot) { return voice_keys::find(SynthVoiceList{}, voice_map.slot(slot)); }
+
+static bool voice_key_plays(voice_keys::State st) { return st == voice_keys::State::ok || st == voice_keys::State::preset; }
+
+// another key holds the same engine
+static bool voice_key_shared(int slot) {
+    for (int s = 0; s < voice_keys::kSlots; s++)
+        if (s != slot && voice_keys::same(voice_map.slot(s).engine, voice_map.slot(slot).engine)) return true;
     return false;
+}
+
+// the preset key `slot` is on (from its engine's first entry): the voice playing if it is this
+// key's engine and came from this key (or no other key has the engine), else the one it was left
+// on, else the one it names
+static int voice_key_index(int slot, const voice_keys::Found& f) {
+    const int cur = synth_current_voice();
+    int idx;
+    if (cur >= f.first && cur < f.first + f.count && (voice_key_last == slot || !voice_key_shared(slot))) idx = cur - f.first;
+    else idx = voice_key_at[slot] >= 0 ? voice_key_at[slot] : f.preset;
+    return idx < f.count ? idx : 0;
+}
+
+// the voice map at boot: the settings' (the defaults' when the board starts with them)
+__attribute__((noinline)) static void voice_keys_boot(bool with_settings) {
+    for (int16_t& a : voice_key_at) a = -1;
+    voice_key_last = -1;
+    if (with_settings) voice_map.load(settings::board());
+    else voice_map.load(settings::ConfigTable({}, settings::defaults()));
+}
+
+// StcA's change, in the control thread: voice entry `entry`'s engine and preset on key `key`
+// (0xFFFF: none, 0xFFFE: the key's factory engine). The console checked it.
+static void voice_key_apply(int key, int entry) {
+    const int s = voice_keys::slot_of(key);
+    if (s < 0) return;
+    if (entry == 0xFFFF) {
+        voice_map.clear(s);
+    } else if (entry == 0xFFFE) {
+        voice_map.restore(s, settings::ConfigTable({}, settings::defaults()));
+    } else {
+        const char* preset = nullptr;
+        const char* engine = synth_voice_name(entry, &preset);
+        if (!voice_map.set(s, engine, preset)) return;
+    }
+    voice_key_at[s] = -1;
+    if (voice_key_last == s) voice_key_last = -1;
+}
+#endif
+
+// in this firmware: every key but a voice key with no engine of the voice list on it
+static bool settings_key_present(const settings_keys::Key* k) {
+    if (k->action != Action::voice) return true;
+#ifdef USE_INTERNAL_SYNTH
+    const int s = voice_keys::slot_of(k->id);
+    return s >= 0 && voice_key_plays(voice_key_find(s).state);
 #else
-    return k->engine == NULL;
+    return false;
 #endif
 }
 
@@ -2103,7 +2199,7 @@ void synth_settings_keys_print(void* chp) {
         const settings_keys::Key* k = &key;
         if (!settings_key_present(k)) continue;
         char led[8] = "-", flags[4] = "-";
-        if (k->engine) chsnprintf(led, sizeof led, "%06lx", (unsigned long)k->led);
+        const char* engine = nullptr;
         int f = 0;
         if (settings_key_allowed(k->id)) flags[f++] = 'k';
         if (k->flags & kDanger) flags[f++] = 'd';
@@ -2111,6 +2207,17 @@ void synth_settings_keys_print(void* chp) {
         const char* lab = k->label;
         const char* tit = k->title;
         using settings::KeyName;
+#ifdef USE_INTERNAL_SYNTH
+        if (k->action == Action::voice) {
+            // the engine on the key, in its own colour and short name (its descriptor's)
+            engine = voice_map.slot(voice_keys::slot_of(k->id)).engine;
+            chsnprintf(led, sizeof led, "%06lx", (unsigned long)(synth_engine_colour(engine) & 0xffffffu));
+            const char* short_name = synth_engine_short_name(engine);
+            lab = short_name ? short_name : "";
+            chsnprintf(title, sizeof title, "Voice: %s", engine);
+            tit = title;
+        }
+#endif
         if (k->group == kTuning) {
             const int n = k->arg;
             bool factory = n == 0;  // tuning 0 is built in
@@ -2138,50 +2245,143 @@ void synth_settings_keys_print(void* chp) {
             }
         }
         chprintf(out, "X %d %s %s %s %s %s %s|%s|%s\r\n", k->id, kinds[k->kind], groups[k->group],
-                 k->engine ? k->engine : "-", led, flags, lab, tit, k->knob);
+                 engine ? engine : "-", led, flags, lab, tit, k->knob);
     }
     chprintf(out, "X end\r\n");
 }
 
 #ifdef USE_INTERNAL_SYNTH
 /*
- * Synth voice selection with the settings row 4 ("future use" on the v2.2 settings card): each key
- * picks a voice engine, shown by the indicator led colour. On an engine with presets (the VA) the
- * key works like the other value keys: nudge it or circle it to step through the presets, the
- * up/down leds show which one. The last preset of each engine is remembered while powered.
- * Returns the unused part of adjust, like config_but.
+ * A voice key pressed (type 0), nudged (1) or circled (2): the engine on it (the voice map's,
+ * voice_keys.hpp), shown in its colour. On an engine with presets the key works like the other value
+ * keys: nudge it or circle it to step through the presets, the up/down leds show which one. Each key
+ * remembers its preset while powered; it starts on the one it names (else the engine's first). A key
+ * whose engine isn't in the voice list shows kNoEngine and does nothing; a key with none does
+ * nothing (as a key without a function). Returns the unused part of adjust, like config_but.
  */
-static float config_voice(const char* engine, int r, int g, int b, int type, float adjust) {
-    static int8_t remembered[128];  // preset per engine, indexed by the engine's first entry (< 128)
-    int first = -1, count = 0;
-    for (int n = 0; n < synth_num_voices(); n++) {
-        const char* preset;
-        if (strcmp(synth_voice_name(n, &preset), engine) == 0) {
-            if (first < 0) first = n;
-            count++;
-        }
-    }
-    if (count == 0 || first >= 128) {
+static float config_voice(int slot, int type, float adjust) {
+    if (slot < 0) return 0;
+    const voice_keys::Found f = voice_key_find(slot);
+    if (f.state == voice_keys::State::empty) return 0;
+    if (!voice_key_plays(f.state)) {
         led_rgb(led_view::kNoEngine);
         return 0;
     }
-    int cur = synth_current_voice();
-    int idx = (cur >= first && cur < first + count) ? cur - first : remembered[first];
-    if (idx >= count) idx = 0;
+    int idx = voice_key_index(slot, f);
     int a = 0;
     if (type > 0) {
         a = (int)adjust;
         if (type == 2) a = a / 2;
-        idx = clamp(idx + a, 0, count - 1);
+        idx = clamp(idx + a, 0, f.count - 1);
         if (type == 2) a = a * 2;
     }
     if (type == 0 || a != 0) {
-        synth_select_voice(first + idx);
-        remembered[first] = idx;
+        synth_select_voice(f.first + idx);
+        voice_key_at[slot] = (int16_t)idx;
+        voice_key_last = (int8_t)slot;
     }
-    led_rgb3(r, g, b);
-    led_updown_dial(led_view::voice_dial(idx, count));
+    const uint32_t led = synth_engine_colour(voice_map.slot(slot).engine);
+    led_rgb3((int)(led >> 16) & 0xff, (int)(led >> 8) & 0xff, (int)led & 0xff);
+    led_updown_dial(led_view::voice_dial(idx, f.count));
     return type > 0 ? adjust - a : 0;
+}
+
+/*
+ * StcA: voice entry `entry`'s engine and preset on voice key `key` (0xFFFF: none, 0xFFFE: the key's
+ * factory engine), checked here and done by the control thread (voice_key_apply, as StcK's press).
+ * "A ok <key> <engine|-> <preset|->" (what the key holds then), or "A err <why> <key>": key (not a
+ * voice key), entry (no such voice entry), name (its id or preset name doesn't fit a voice key: over 16
+ * characters, or a space), busy
+ * (the queue is full: send it again).
+ */
+void synth_voice_key_assign(int key, int entry, void* chp) {
+    BaseSequentialStream* out = (BaseSequentialStream*)chp;
+    const int s = voice_keys::slot_of(key);
+    // static: the console (the main thread) only, and main's stack is 1 KB
+    static char engine[voice_keys::kText + 1], preset[voice_keys::kText + 1];
+    engine[0] = preset[0] = 0;
+    const char* why = nullptr;
+    if (s < 0) {
+        why = "key";
+    } else if (entry == 0xFFFE) {
+        const settings::ConfigTable defaults({}, settings::defaults());
+        voice_keys::read_text(defaults, voice_keys::config_key(s, 'a'), voice_keys::config_key(s, 'b'), engine);
+        voice_keys::read_text(defaults, voice_keys::config_key(s, 'p'), voice_keys::config_key(s, 'q'), preset);
+    } else if (entry != 0xFFFF) {
+        const char* p = nullptr;
+        const char* e = synth_voice_name(entry, &p);
+        if (!e) {
+            why = "entry";
+        } else if (!voice_keys::fits(e) || !voice_keys::fits(p)) {
+            why = "name";
+        } else {
+            voice_keys::copy_text(engine, e);
+            voice_keys::copy_text(preset, p);
+        }
+    }
+    if (!why && !messaging::send(Source::internal, IDI_VOICE_KEY, key, entry & 0xff, entry >> 8)) why = "busy";
+    if (why) {
+        chprintf(out, "A err %s %d\r\n", why, key);
+        return;
+    }
+    chprintf(out, "A ok %d %s %s\r\n", key, engine[0] ? engine : "-", preset[0] ? preset : "-");
+}
+
+// a config key without its padding
+static void config_key_text(settings::KeyName key, char (&out)[9]) {
+    int n = 0;
+    for (char c : key.chars())
+        if (c != ' ') out[n++] = c;
+    out[n] = 0;
+}
+
+/*
+ * Stca: the voice keys, then the config edits that would keep them (the app writes these records
+ * into the board's settings: Save to Striso):
+ *   a slots <n>
+ *   a <key> <state> <colour|-> <engine|-> <preset|-> <first|-> <count|-> <at|-> <factory|->
+ *   a set <config key> <value> | a blank <config key> | a default <config key>
+ *   a end
+ * state: ok, preset (the preset it names isn't the engine's: it starts on the first), missing (its
+ * engine isn't in the voice list), empty; colour: the engine's; preset: the one it names (-: the
+ * engine's first); first, count: the engine's voice entries (Stcv); at: the entry the key selects
+ * now; factory: the key's engine in the defaults. The edits: set writes the value, blank writes a
+ * blank one (the key cleared), default drops the user's record (back to the factory value).
+ */
+void synth_voice_keys_print(void* chp) {
+    BaseSequentialStream* out = (BaseSequentialStream*)chp;
+    chprintf(out, "a slots %d\r\n", voice_keys::kSlots);
+    // static: the console (the main thread) only, and main's stack is 1 KB
+    static char factory[voice_keys::kText + 1], colour[8], first[8], count[8], at[8], name[9], value[9];
+    const settings::ConfigTable defaults({}, settings::defaults());
+    for (int s = 0; s < voice_keys::kSlots; s++) {
+        const voice_keys::Slot& x = voice_map.slot(s);
+        const voice_keys::Found f = voice_key_find(s);
+        voice_keys::read_text(defaults, voice_keys::config_key(s, 'a'), voice_keys::config_key(s, 'b'), factory);
+        strcpy(colour, "-");
+        strcpy(first, "-");
+        strcpy(count, "-");
+        strcpy(at, "-");
+        if (voice_key_plays(f.state)) {
+            chsnprintf(colour, sizeof colour, "%06lx", (unsigned long)(synth_engine_colour(x.engine) & 0xffffffu));
+            chsnprintf(first, sizeof first, "%d", f.first);
+            chsnprintf(count, sizeof count, "%d", f.count);
+            chsnprintf(at, sizeof at, "%d", f.first + voice_key_index(s, f));
+        }
+        chprintf(out, "a %d %s %s %s %s %s %s %s %s\r\n", (int)voice_keys::kKeys[s], voice_keys::state_name(f.state), colour,
+                 x.engine[0] ? x.engine : "-", x.preset[0] ? x.preset : "-", first, count, at, factory[0] ? factory : "-");
+    }
+    const settings::ConfigTable user(settings::user_page(), {});
+    voice_keys::edits(voice_map, user, defaults, [out](settings::KeyName key, voice_keys::Edit e, std::string_view v) {
+        config_key_text(key, name);
+        const size_t len = v.size() < 8 ? v.size() : 8;
+        memcpy(value, v.data(), len);
+        value[len] = 0;
+        if (e == voice_keys::Edit::set) chprintf(out, "a set %s %s\r\n", name, value);
+        else if (e == voice_keys::Edit::blank) chprintf(out, "a blank %s\r\n", name);
+        else chprintf(out, "a default %s\r\n", name);
+    });
+    chprintf(out, "a end\r\n");
 }
 #endif
 
@@ -2308,12 +2508,11 @@ struct SettingsKeyActions {
         led_rgb3(led_view::tilt_red(dis.y_sensitivity), 0, led_view::tilt_blue(dis.y_sensitivity));
         return rem * 8;
     }
-    // row 4: 18 20 22 24 26 28 13 15 ("future use" on the v2.2 card): the row's synth voice
-    // engine and indicator colour (strisy grey, va orange, modal blue, bowed red, wind green,
-    // ep purple, brass amber, trumpet cyan)
+    // row 4: 18 20 22 24 26 28 13 15 ("future use" on the v2.2 card), and 16 10 12 14 of row 3: the
+    // voice keys, each with the engine the voice map puts on it (voice_keys.hpp)
     float voice(const Key& k, int type, float adjust) {
 #ifdef USE_INTERNAL_SYNTH
-        return config_voice(k.engine, k.led >> 16, (k.led >> 8) & 0xff, k.led & 0xff, type, adjust);
+        return config_voice(voice_keys::slot_of(k.id), type, adjust);
 #else
         (void)k;
         (void)type;
@@ -2876,6 +3075,7 @@ typedef struct {
     int32_t message_interval, alt, portamento, flipdir, debug, legato;
     int32_t led[3];
     uint32_t updown;
+    uint32_t voice_keys;  // the voice map's hash (Stca)
 } observed_state_t;
 
 static uint32_t hash_floats(uint32_t h, float f) {
@@ -2923,6 +3123,9 @@ static void observe(observed_state_t* o) {
     o->legato = dis.legato ? 1 : 0;
     for (int i = 0; i < 3; i++) o->led[i] = last_color[i];
     o->updown = led_updown_get();
+#ifdef USE_INTERNAL_SYNTH
+    o->voice_keys = voice_map.hash();
+#endif
 }
 
 static uint32_t state_counter = 0;
@@ -3032,6 +3235,9 @@ __attribute__((noinline)) static void boot_settings(void) {
 }
 
 void synth_control_init(void) {
+#ifdef USE_INTERNAL_SYNTH
+    voice_keys_boot(palReadLine(LINE_BUTTON_PORT));
+#endif
     // Load general settings. Use default settings when portamento key is pressed on boot
     if (palReadLine(LINE_BUTTON_PORT)) {
         if (const int preset = boot_preset()) {

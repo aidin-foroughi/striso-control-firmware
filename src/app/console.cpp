@@ -179,6 +179,15 @@ struct BoardCommands {
 		synth_dial_set(p[0], v, o.stream());
 	}
 
+	// put an engine on a voice key: the key, the voice entry (16 bit LE; 0xFFFF none, 0xFFFE the
+	// factory engine), synth_voice_key_assign in synth_control.cpp
+	static void voice_key_assign(Reply& o, const Request& r) {
+		synth_voice_key_assign(r.payload[0], r.payload[1] | r.payload[2] << 8, o.stream());
+	}
+
+	// the voice keys and the config edits that would keep them (read only), synth_control.cpp
+	static void voice_keys(Reply& o, const Request& /*r*/) { synth_voice_keys_print(o.stream()); }
+
 	// the settings-key layout (read only): "X keys <n>", a line per key, "X end"
 	static void settings_layout(Reply& o, const Request& /*r*/) { synth_settings_keys_print(o.stream()); }
 

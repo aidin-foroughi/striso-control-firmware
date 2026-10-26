@@ -16,12 +16,12 @@ namespace {
 
 #define KNOB "step through its presets (the up/down leds show which)"
 constexpr Key kTable[] = {
-    {0, settings_keys::kSwitch, settings_keys::kMidi, settings_keys::kConsole, -1, nullptr, 0, "MPE", "MPE MIDI mode", "", Action::mpe},
-    {15, settings_keys::kSwitch, settings_keys::kVoice, settings_keys::kConsole, -1, "trumpet", 0x003030, "tpt", "Voice: trumpet", KNOB, Action::voice},
-    // an engine's key: one row
-    {16, settings_keys::kSwitch, settings_keys::kVoice, settings_keys::kConsole, -1, "accordion", 0x301000, "acc", "Voice: accordion", KNOB, Action::voice},
-    {36, settings_keys::kSwitch, settings_keys::kTuning, settings_keys::kConsole, 1, nullptr, 0, "", "", "", Action::tuning},
-    {37, settings_keys::kSwitch, settings_keys::kPreset, settings_keys::kConsole, 2, nullptr, 0, "P2", "Load settings preset 2", "", Action::preset},
+    {0, settings_keys::kSwitch, settings_keys::kMidi, settings_keys::kConsole, -1, "MPE", "MPE MIDI mode", "", Action::mpe},
+    // voice keys: slots, no engine in the table (voice_keys.hpp holds which)
+    {15, settings_keys::kSwitch, settings_keys::kVoice, settings_keys::kConsole, -1, "", "", KNOB, Action::voice},
+    {16, settings_keys::kSwitch, settings_keys::kVoice, settings_keys::kConsole, -1, "", "", KNOB, Action::voice},
+    {36, settings_keys::kSwitch, settings_keys::kTuning, settings_keys::kConsole, 1, "", "", "", Action::tuning},
+    {37, settings_keys::kSwitch, settings_keys::kPreset, settings_keys::kConsole, 2, "P2", "Load settings preset 2", "", Action::preset},
 };
 static_assert(settings_keys::well_formed(kTable));
 
@@ -54,14 +54,14 @@ struct Recorder {
 	float reset(const Key& k, int t, float a) { return rec("reset", k, t, a); }
 };
 
-constexpr Key row(int id, Action a, const char* engine = nullptr, int group = settings_keys::kVoice, int arg = -1, const char* label = "x") {
-	return {static_cast<uint8_t>(id), settings_keys::kSwitch, static_cast<uint8_t>(group), 0, static_cast<int8_t>(arg), engine, 0, label, "", "", a};
+constexpr Key row(int id, Action a, int group = settings_keys::kVoice, int arg = -1, const char* label = "x") {
+	return {static_cast<uint8_t>(id), settings_keys::kSwitch, static_cast<uint8_t>(group), 0, static_cast<int8_t>(arg), label, "", "", a};
 }
 
 } // namespace
 
 TEST_CASE("settings keys: a key's row by id, its action with its row") {
-	CHECK(settings_keys::find(kTable, 16)->engine == std::string("accordion"));
+	CHECK(settings_keys::find(kTable, 16)->action == Action::voice);
 	CHECK(settings_keys::find(kTable, 17) == nullptr);
 	Recorder r;
 	CHECK(settings_keys::press(*settings_keys::find(kTable, 16), r, 0, 0) == 0);
@@ -71,16 +71,19 @@ TEST_CASE("settings keys: a key's row by id, its action with its row") {
 }
 
 TEST_CASE("settings keys: the table's rules") {
-	const Key ascending[] = {row(13, Action::voice, "brass"), row(15, Action::voice, "trumpet")};
+	const Key ascending[] = {row(13, Action::voice), row(15, Action::voice)};
 	CHECK(settings_keys::well_formed(ascending));
-	const Key twice[] = {row(15, Action::voice, "brass"), row(15, Action::voice, "trumpet")};
+	const Key twice[] = {row(15, Action::voice), row(15, Action::voice)};
 	CHECK_FALSE(settings_keys::well_formed(twice));
-	const Key no_engine[] = {row(13, Action::voice)};
-	CHECK_FALSE(settings_keys::well_formed(no_engine));
-	const Key long_label[] = {row(13, Action::voice, "brass", settings_keys::kVoice, -1, "trumpet")};
+	// a voice key is in the voice group, and only voice keys are
+	const Key voice_elsewhere[] = {row(13, Action::voice, settings_keys::kSens)};
+	CHECK_FALSE(settings_keys::well_formed(voice_elsewhere));
+	const Key other_in_voice[] = {row(13, Action::legato, settings_keys::kVoice)};
+	CHECK_FALSE(settings_keys::well_formed(other_in_voice));
+	const Key long_label[] = {row(13, Action::voice, settings_keys::kVoice, -1, "trumpet")};
 	CHECK_FALSE(settings_keys::well_formed(long_label));
-	const Key tuning_9[] = {row(33, Action::tuning, nullptr, settings_keys::kTuning, 9)};
+	const Key tuning_9[] = {row(33, Action::tuning, settings_keys::kTuning, 9)};
 	CHECK_FALSE(settings_keys::well_formed(tuning_9));
-	const Key preset_0[] = {row(35, Action::preset, nullptr, settings_keys::kPreset, 0)};
+	const Key preset_0[] = {row(35, Action::preset, settings_keys::kPreset, 0)};
 	CHECK_FALSE(settings_keys::well_formed(preset_0));
 }

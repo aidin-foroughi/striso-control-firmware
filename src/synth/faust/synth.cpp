@@ -1100,6 +1100,17 @@ int synth_select_voice(int n) {
 	return n == 0;
 }
 
+// the Faust synth has no engines with a descriptor (its one voice, "faust", is on no voice key)
+uint32_t synth_engine_colour(const char* engine) {
+	(void)engine;
+	return 0;
+}
+
+const char* synth_engine_short_name(const char* engine) {
+	(void)engine;
+	return 0;
+}
+
 void synth_params_print(void *chp, int target) {
 	chprintf((BaseSequentialStream *)chp, "params %d faust 0\r\n", target);
 }

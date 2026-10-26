@@ -12,6 +12,8 @@ struct strisy {
 	using FastMemory = NoMemory;
 	using LargeMemory = NoMemory;
 	static constexpr const char* name = "strisy";
+	static constexpr const char* short_name = "strisy"; // at most 6 characters (narrow displays)
+	static constexpr uint32_t led = 0x282828;            // its colour, 0xrrggbb (required, not 0)
 	static constexpr const char* summary = "the original Striso synth (synth.dsp), hand-ported: wavetable noise oscillator, filters, motion body";
 	// what changes its sound (awva's contract checks each declared input): not tilt x or the
 	// acceleration's direction; the shake (acc_abs) and the rotation do

@@ -1,8 +1,9 @@
 // The settings keys: what every key does with the Settings button held, one row per key in
 // synth_control.cpp's table (ascending id). A row is the key's layout entry, printed by StcX so the PC
 // shows the board's own layout, and its action, which press() dispatches to the firmware's handler
-// (config_but). A voice key is one row: its engine and indicator colour (adding an engine's key is
-// one more row). StcK presses only the rows flagged kConsole.
+// (config_but). A voice key is a row with the action voice: a slot for any engine (voice_keys.hpp
+// holds which, by the engine's id; its colour and short name are the engine's own). StcK presses
+// only the rows flagged kConsole.
 #pragma once
 
 #include <cstdint>
@@ -37,7 +38,7 @@ enum class Action : uint8_t {
 	velocity,    // knob: velocity sensitivity
 	bend,        // knob: pitch bend sensitivity
 	tilt,        // knob: tilt sensitivity
-	voice,       // the row's engine; knob: its presets
+	voice,       // the engine on the key (voice_keys.hpp); knob: its presets
 	tuning,      // tuning arg; knob: fine tuning
 	preset,      // settings preset arg
 	volume,      // knob: volume (CC7)
@@ -51,10 +52,8 @@ enum class Action : uint8_t {
 
 struct Key {
 	uint8_t id, kind, group, flags;
-	int8_t arg;         // tuning keys: the tuning, preset keys: the preset, else -1
-	const char* engine; // voice keys: the engine (as synth_voice_name), else nullptr
-	uint32_t led;       // voice keys: the indicator colour, r g b as 0xrrggbb
-	const char* label;  // at most 6 characters, no spaces
+	int8_t arg;        // tuning keys: the tuning, preset keys: the preset, else -1
+	const char* label; // at most 6 characters, no spaces (voice keys: the engine's short name)
 	const char* title;
 	const char* knob; // what tilting the held key sets ("" when nothing)
 	Action action;
@@ -67,7 +66,7 @@ constexpr const Key* find(std::span<const Key> table, int id) {
 }
 
 // the table's rules (synth_control.cpp static_asserts them): ids ascending, labels of at most 6
-// characters without spaces, a voice row with its engine, a tuning or preset row with its number
+// characters without spaces, a voice row in the voice group, a tuning or preset row with its number
 constexpr bool well_formed(std::span<const Key> table) {
 	int last = -1;
 	for (const Key& k : table) {
@@ -75,8 +74,7 @@ constexpr bool well_formed(std::span<const Key> table) {
 		last = k.id;
 		const std::string_view label(k.label);
 		if (label.size() > 6 || label.find(' ') != std::string_view::npos) return false;
-		if ((k.action == Action::voice) != (k.engine != nullptr)) return false;
-		if (k.action == Action::voice && k.group != kVoice) return false;
+		if ((k.action == Action::voice) != (k.group == kVoice)) return false;
 		if (k.action == Action::tuning && (k.group != kTuning || k.arg < 0 || k.arg > 8)) return false;
 		if (k.action == Action::preset && (k.group != kPreset || k.arg < 1 || k.arg > 8)) return false;
 	}

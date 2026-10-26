@@ -78,6 +78,11 @@ int synth_current_voice(void);
 void synth_ump_out_stats(uint32_t* drops, uint32_t* held_back, uint32_t* offs_retried, int* offs_pending);
 // switch to voice n at the next audio block; returns 0 if n is out of range
 int synth_select_voice(int n);
+// The engine with this id in the voice list (linked in or loaded, alike): its colour (0xrrggbb)
+// and its short name (at most 6 characters), from its descriptor; 0 and NULL when the voice list
+// has no such engine.
+uint32_t synth_engine_colour(const char* engine);
+const char* synth_engine_short_name(const char* engine);
 
 // Live parameters. target 0: the current voice's engine, target 1: the master effects.
 // Print the list as lines "index name group min max value kind", min/max/value as the 8 hex digits
@@ -113,6 +118,12 @@ int synth_settings_key(int id);
 // handling thread, and answered with the value set ("T <name> <value>", the StcY name), or
 // "T err <dial>" for no such dial or no number. Dial 255 lists the dials with their ranges.
 void synth_dial_set(int dial, float value, void *chp);
+// The voice keys (src/synth/voice_keys.hpp), from the USB console. StcA: put voice entry `entry`'s
+// engine and preset on voice key `key` (0xFFFF: clear it, 0xFFFE: its factory engine), queued for
+// the key handling thread; the reply "A ok <key> <engine|-> <preset|->" or "A err <why> <key>".
+// Stca: every voice key, then the config edits that would keep the map ("a ..." lines, "a end").
+void synth_voice_key_assign(int key, int entry, void *chp);
+void synth_voice_keys_print(void *chp);
 // The settings-key layout (console command StcX, read only): what every key does with Settings
 // held, one line per key, format in synth_control.cpp (settings_key_table, settings_keys.hpp).
 void synth_settings_keys_print(void *chp);

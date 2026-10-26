@@ -51,6 +51,8 @@ struct TestCommands {
 	static void settings_key(Out& o, const Req& r) { o.add("settings_key", r); }
 	static void set_dial(Out& o, const Req& r) { o.add("set_dial", r); }
 	static void settings_layout(Out& o, const Req& r) { o.add("settings_layout", r); }
+	static void voice_key_assign(Out& o, const Req& r) { o.add("voice_key_assign", r); }
+	static void voice_keys(Out& o, const Req& r) { o.add("voice_keys", r); }
 	static void state(Out& o, const Req& r) { o.add("state", r); }
 	static void state_counter(Out& o, const Req& r) { o.add("state_counter", r); }
 	static void heroes(Out& o, const Req& r) { o.add("heroes", r); }
@@ -111,13 +113,13 @@ const console::Command<Recorder>* entry(uint8_t c) {
 
 TEST_CASE("console table: every command of the protocol, its payload length") {
 	// the protocol as Striso Live and tools/striso.py use it (README, protocol.dart)
-	const std::string no_payload = "DBSsMmVINXYyPpfHgkvLUuCEZq";
+	const std::string no_payload = "DBSsMmVINXaYyPpfHgkvLUuCEZq";
 	for (const char c : no_payload) {
 		CAPTURE(c);
 		REQUIRE(entry(static_cast<uint8_t>(c)) != nullptr);
 		CHECK(entry(static_cast<uint8_t>(c))->payload_len == 0);
 	}
-	const std::pair<char, int> with_payload[] = {{'K', 1}, {'Q', 6}, {'t', 3}, {'l', 1}, {'R', 2}, {'W', 2}, {'T', 5}};
+	const std::pair<char, int> with_payload[] = {{'K', 1}, {'Q', 6}, {'t', 3}, {'l', 1}, {'R', 2}, {'W', 2}, {'T', 5}, {'A', 3}};
 	for (const auto& cn : with_payload) {
 		const char c = cn.first;
 		const int n = cn.second;
@@ -128,7 +130,7 @@ TEST_CASE("console table: every command of the protocol, its payload length") {
 	CHECK(std::size(console::kCommands<TestCommands>) == no_payload.size() + std::size(with_payload) + 1);
 	for (int c = 0x80; c <= 0xFF; c++) CHECK(entry(static_cast<uint8_t>(c)) == entry(0x80));
 	for (int c = 0; c < 0x80; c++) {
-		if (no_payload.find(static_cast<char>(c)) == std::string::npos && std::string("KQtlRWT").find(static_cast<char>(c)) == std::string::npos) {
+		if (no_payload.find(static_cast<char>(c)) == std::string::npos && std::string("KQtlRWTA").find(static_cast<char>(c)) == std::string::npos) {
 			CAPTURE(c);
 			CHECK(entry(static_cast<uint8_t>(c)) == nullptr);
 		}
