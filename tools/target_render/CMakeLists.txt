@@ -79,6 +79,9 @@ set_target_properties(target_switch_block PROPERTIES LINKER_LANGUAGE CXX SUFFIX 
   LINK_DEPENDS "${_dir}/target.ld" EXCLUDE_FROM_ALL ON)
 list(APPEND _targets target_switch_block)
 
+# the awva engines as board modules, and their loader (modules.cmake)
+include("${_dir}/modules.cmake")
+
 # not part of the firmware build: cmake --build --preset firmware --target target_renders
 add_custom_target(target_renders DEPENDS ${_targets})
 
@@ -161,3 +164,5 @@ foreach(v IN LISTS AWVA_ENGINES)
     set_tests_properties(${name} PROPERTIES LABELS target_render)
   endforeach()
 endforeach()
+# the same goldens through the module path (modules.cmake)
+striso_module_tests()

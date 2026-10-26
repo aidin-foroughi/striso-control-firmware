@@ -1,12 +1,17 @@
-# One target render on QEMU (ctest target.*): cmake -DQEMU=<qemu-system-arm> -DELF=<elf>
-#   -DOUT=<out.f32> -DPRESET=<n or -1> -DNAME=<test name> -DEXPECT=<hash or missing> -P run.cmake
+# One target render on QEMU (ctest target.*, module.*): cmake -DQEMU=<qemu-system-arm> -DELF=<elf>
+#   -DOUT=<out.f32> -DPRESET=<n or -1> -DNAME=<test name> -DEXPECT=<hash or missing>
+#   [-DPACKAGE=<engine.nsc>: ELF is render_module, which loads it] -P run.cmake
 # Fails on non-finite output, a peak over 8 or a hash other than EXPECT. With the environment
 # variable AWVA_GOLDEN_OUT=<dir> it writes <dir>/<NAME>.hash instead of comparing.
 get_filename_component(dir "${OUT}" DIRECTORY)
 file(MAKE_DIRECTORY "${dir}")
+set(args "arg=render_target,arg=${OUT},arg=${PRESET},arg=10")
+if(PACKAGE)
+  set(args "arg=render_module,arg=${OUT},arg=${PRESET},arg=10,arg=${PACKAGE}")
+endif()
 execute_process(
   COMMAND "${QEMU}" -M mps2-an500 -nographic -monitor none -serial none
-          -semihosting-config "enable=on,target=native,arg=render_target,arg=${OUT},arg=${PRESET},arg=10"
+          -semihosting-config "enable=on,target=native,${args}"
           -kernel "${ELF}"
   OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 900)
 if(NOT rc EQUAL 0 OR NOT out MATCHES "hash ([0-9a-f]+) peak ([0-9.]+) nonfinite ([0-9]+)")
