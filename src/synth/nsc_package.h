@@ -1,4 +1,4 @@
-// An engine package (.nsc) and its board module image: the format, its checks and the relocator,
+// An engine package (.awvapkg) and its board module image: the format, its checks and the relocator,
 // shared by the board, the virtual board and the QEMU module renderer (tools/target_render), so
 // all three refuse the same things with the same words (research/board_engine_modules.md §4).
 // Freestanding: no allocation, no I/O, no exceptions; every function works on bytes.

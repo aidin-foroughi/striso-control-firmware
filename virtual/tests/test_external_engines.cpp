@@ -1,7 +1,7 @@
-// Engines loaded from their component libraries (sv_options.engine_dir: the engines repository's
-// components) on the virtual board, next to the compiled-in ones: they are listed after them, and
-// the accordion and the trumpet loaded render as compiled in (in 24-bit PCM), through the board's
-// synth thread (its voice controls, their gates), over every preset and the scripted
+// Engines loaded on the virtual board from engine packages installed into its slots (the one way
+// a loaded engine reaches it: test_packages.h), next to the compiled-in ones: they are listed after
+// them, and the accordion and the trumpet loaded render as compiled in (in 24-bit PCM), through the
+// board's synth thread (its voice controls, their gates), over every preset and the scripted
 // performances, and the key takes.
 #include <algorithm>
 #include <cmath>
@@ -19,6 +19,7 @@
 #include "nsc/load.h"
 #include "nsc/nsc.h"
 #include "striso_virtual.h"
+#include "test_packages.h"
 
 namespace {
 
@@ -61,10 +62,10 @@ std::vector<int> entries_of(sv_board* b, const std::string& engine) {
 
 struct Board {
 	sv_board* b;
-	explicit Board(const char* dir) {
-		sv_options o{};
-		o.size = sizeof o;
-		o.engine_dir = dir;
+	// store: the slots it boots with (nullptr: none)
+	explicit Board(const test_packages::Store* store) {
+		const test_packages::Store none{};
+		const sv_options o = (store ? store : &none)->options();
 		b = sv_create(&o);
 		REQUIRE(b != nullptr);
 		sv_test(b, SV_TEST_MOTION_OFF, 0);
@@ -120,8 +121,9 @@ void render_pair(Board& a, int ea, Board& x, int ex, sdk::Player& player, double
 
 } // namespace
 
-TEST_CASE("external engines: the components in engine_dir are listed after the compiled-in engines") {
-	Board none(nullptr), with(NSC_COMPONENT_DIR);
+TEST_CASE("external engines: the engines installed in slots are listed after the compiled-in engines") {
+	const test_packages::Store st{"accordion", "trumpet"};
+	Board none(nullptr), with(&st);
 	const std::vector<int> a = entries_of(none.b, "accordion"), b = entries_of(with.b, "accordion");
 	REQUIRE(!a.empty());
 	REQUIRE(b.size() == 2 * a.size()); // compiled in, then loaded
@@ -136,7 +138,8 @@ TEST_CASE("external engines: the components in engine_dir are listed after the c
 }
 
 TEST_CASE("external engines: accordion and trumpet loaded render as compiled in, in 24-bit PCM, through the board") {
-	Board a(NSC_COMPONENT_DIR), x(NSC_COMPONENT_DIR);
+	const test_packages::Store st{"accordion", "trumpet"};
+	Board a(&st), x(&st);
 	for (const char* id : {"accordion", "trumpet"}) {
 		const std::vector<int> e = entries_of(a.b, id);
 		REQUIRE(!e.empty());
@@ -172,8 +175,8 @@ std::string lib_ext() {
 #endif
 }
 
-// the report, the same on every OS: the library extension as ".lib", the OS's own message for a
-// library it would not load as "<os message>" (it must be there)
+// the report, the same on every OS: the OS's own message for a library it would not load as
+// "<os message>" (it must be there)
 std::string normalised(const std::string& report) {
 	std::string out;
 	size_t p = 0;
@@ -182,7 +185,6 @@ std::string normalised(const std::string& report) {
 		if (e == std::string::npos) e = report.size();
 		std::string line = report.substr(p, e - p);
 		p = e + 2;
-		for (size_t at; (at = line.find(lib_ext())) != std::string::npos;) line.replace(at, lib_ext().size(), ".lib");
 		if (line.rfind("e err library ", 0) == 0) {
 			const size_t bar = line.find('|');
 			CHECK(bar != std::string::npos);
@@ -196,22 +198,13 @@ std::string normalised(const std::string& report) {
 
 } // namespace
 
-TEST_CASE("external engines: Stce reports every library file, loaded or refused, in load order") {
-	namespace fs = std::filesystem;
-	const fs::path dir = fs::temp_directory_path() / ("stce_" + std::to_string(std::rand()));
-	fs::create_directories(dir);
-	const std::string x = lib_ext();
-	fs::copy_file(fs::path(NSC_COMPONENT_DIR) / ("accordion" + x), dir / ("accordion" + x));
-	fs::copy_file(fs::path(NSC_COMPONENT_DIR) / ("trumpet" + x), dir / ("trumpet" + x));
-	fs::copy_file(fs::path(STCE_FIXTURES) / ("nsc_fixture_abi99" + x), dir / ("abi99" + x));
-	fs::copy_file(fs::path(STCE_FIXTURES) / ("nsc_fixture_noentry" + x), dir / ("noentry" + x));
-	{
-		std::ofstream(dir / ("junk" + x), std::ios::binary) << "not a library";
-		std::ofstream(dir / "notes.txt") << "(not a library file: not listed)";
-	}
+TEST_CASE("external engines: Stce reports every slot's module, loaded or refused, in slot order") {
+	// a library of another engine ABI, the accordion, bytes that are no library, a library without
+	// nsc_entry, the trumpet: in slots 2..6
+	const test_packages::Store st{"abi99", "accordion", "junk", "noentry", "trumpet"};
 	std::string text;
 	{
-		Board b(dir.string().c_str());
+		Board b(&st);
 		const std::vector<int> acc = entries_of(b.b, "accordion");
 		REQUIRE(acc.size() % 2 == 0);
 		text = normalised(console(b.b, "e"));
@@ -221,8 +214,6 @@ TEST_CASE("external engines: Stce reports every library file, loaded or refused,
 	}
 	Board none(nullptr);
 	CHECK(normalised(console(none.b, "e")) == "e engines " + std::to_string(NSC_ABI) + " 0\ne end\n");
-	std::error_code ec;
-	fs::remove_all(dir, ec);
 	const std::string path = std::string(STRISO_TRANSCRIPTS) + "/engines_report.txt";
 	const char* upd = std::getenv("SV_UPDATE_TRANSCRIPTS");
 	if (upd && *upd == '1') {

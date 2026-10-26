@@ -1,6 +1,6 @@
 # One target render on QEMU (ctest target.*, module.*): cmake -DQEMU=<qemu-system-arm> -DELF=<elf>
 #   -DOUT=<out.f32> -DPRESET=<n or -1> -DNAME=<test name> -DEXPECT=<hash or missing>
-#   [-DPACKAGE=<engine.nsc>: ELF is render_module, which loads it] -P run.cmake
+#   [-DPACKAGE=<engine.awvapkg>: ELF is render_module, which loads it] -P run.cmake
 # Fails on non-finite output, a peak over 8 or a hash other than EXPECT. With the environment
 # variable AWVA_GOLDEN_OUT=<dir> it writes <dir>/<NAME>.hash instead of comparing.
 get_filename_component(dir "${OUT}" DIRECTORY)

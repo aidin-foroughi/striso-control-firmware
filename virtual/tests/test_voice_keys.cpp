@@ -14,6 +14,7 @@
 
 #include "board.h"
 #include "doctest/doctest.h"
+#include "test_packages.h"
 
 using vt::Board;
 using vt::lines;
@@ -148,13 +149,6 @@ void save(Board& bd) {
 	REQUIRE(sv_usb_state(bd.b) == SV_USB_ATTACHED);
 }
 
-sv_options with_engines(const char* dir) {
-	sv_options o{};
-	o.size = sizeof o;
-	o.engine_dir = dir;
-	return o;
-}
-
 } // namespace
 
 TEST_CASE("voice keys: the factory layout, StcA's answers and errors, Stca's edits") {
@@ -211,7 +205,9 @@ TEST_CASE("voice keys: Stcy goes up when the map changes") {
 }
 
 TEST_CASE("voice keys: a loaded engine on a key, played from it, nudged through its presets, kept after a restart") {
-	sv_options o = with_engines(VOICE_KEY_ENGINES);
+	// two engines that are only loaded: a va under another id and the reed, in slots 2 and 3
+	const test_packages::Store st{"loadedva", "reed"};
+	const sv_options o = st.options();
 	Board bd(&o);
 	const std::vector<int> ld = entries_of(bd, "loadedva"), reed = entries_of(bd, "reed");
 	REQUIRE(ld.size() > 3);
@@ -298,7 +294,7 @@ TEST_CASE("voice keys: a loaded engine on a key, played from it, nudged through 
 	CHECK(bare.cmd("K\x0c") == "K err 12\r\n"); // StcK refuses it
 	// the engine loaded again: the key works, nothing reassigned
 	sv_options o3 = o2;
-	o3.engine_dir = VOICE_KEY_ENGINES;
+	o3.module_store = st.file.c_str();
 	Board back(&o3);
 	settings_press(back, 12);
 	CHECK(state(back).voice == ld[1]);

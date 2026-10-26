@@ -1,0 +1,89 @@
+// Engine packages for the virtual board's tests: a slot store (sv_options.module_store) with
+// packages installed into it as Striso Live installs them (Stci over the console of a board booted
+// on the store); a board made on the store afterwards lists their engines after the compiled-in
+// ones. The packages are virtual/tests/CMakeLists.txt's (NSC_PACKAGE_DIR/<name>.awvapkg).
+#pragma once
+
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <initializer_list>
+#include <iterator>
+#include <string>
+#include <vector>
+
+#include "doctest/doctest.h"
+#include "striso_virtual.h"
+
+namespace test_packages {
+
+// a test package by its name, or a package file given by its path (a name ending in .awvapkg)
+inline std::string path(const std::string& name) {
+	if (name.size() > 8 && name.compare(name.size() - 8, 8, ".awvapkg") == 0) return name;
+	return std::string(NSC_PACKAGE_DIR) + "/" + name + ".awvapkg";
+}
+
+inline std::vector<uint8_t> bytes(const std::string& file) {
+	std::ifstream f(file, std::ios::binary);
+	REQUIRE_MESSAGE(f.good(), file);
+	return std::vector<uint8_t>(std::istreambuf_iterator<char>(f), {});
+}
+
+// Stci with a package's bytes: the replies, once its last line came ("m ok", "m err")
+inline std::string install(sv_board* b, const std::vector<uint8_t>& pkg) {
+	uint8_t buf[8192];
+	while (sv_console_read(b, buf, sizeof buf) > 0) {
+	}
+	std::string cmd = "Stcis";
+	for (int i = 0; i < 4; i++) cmd += static_cast<char>((pkg.size() >> (8 * i)) & 0xff);
+	sv_console_write(b, reinterpret_cast<const uint8_t*>(cmd.data()), static_cast<int32_t>(cmd.size()));
+	sv_console_write(b, pkg.data(), static_cast<int32_t>(pkg.size()));
+	std::string out;
+	// (the console takes about 64 KB/s)
+	for (int ms = 0; ms < 2000 + static_cast<int>(pkg.size() / 16); ms += 20) {
+		sv_advance_ms(b, 20);
+		int32_t n;
+		while ((n = sv_console_read(b, buf, sizeof buf)) > 0) out.append(reinterpret_cast<char*>(buf), static_cast<size_t>(n));
+		if (out.find("m ok ") != std::string::npos || out.find("m err ") != std::string::npos) break;
+	}
+	return out;
+}
+
+// a slot store with these packages installed, in this order (slots 2, 3, ...); the file goes
+// with it
+struct Store {
+	std::string file;
+	explicit Store(std::initializer_list<std::string> packages) {
+		static int n = 0;
+		std::error_code ec;
+		const auto t = std::chrono::steady_clock::now().time_since_epoch().count();
+		file = (std::filesystem::temp_directory_path(ec) / ("striso_test_store_" + std::to_string(t) + "_" + std::to_string(++n) + ".bin")).string();
+		if (packages.size() == 0) return;
+		sv_options o{};
+		o.size = sizeof o;
+		o.module_store = file.c_str();
+		sv_board* b = sv_create(&o);
+		REQUIRE(b != nullptr);
+		for (const std::string& p : packages) {
+			const std::string r = install(b, bytes(path(p)));
+			INFO(p << ": " << r);
+			REQUIRE(r.find("m ok ") != std::string::npos);
+		}
+		sv_destroy(b);
+	}
+	~Store() {
+		std::error_code ec;
+		std::filesystem::remove(file, ec);
+	}
+	Store(const Store&) = delete;
+	Store& operator=(const Store&) = delete;
+	// options for a board on this store
+	sv_options options() const {
+		sv_options o{};
+		o.size = sizeof o;
+		o.module_store = file.c_str();
+		return o;
+	}
+};
+
+} // namespace test_packages

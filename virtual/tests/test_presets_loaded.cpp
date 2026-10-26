@@ -1,8 +1,8 @@
-// The sound presets of a loaded engine (a component from sv_options.engine_dir): the same commands,
+// The sound presets of a loaded engine (a package's, installed into a slot): the same commands,
 // the same store, the engine reached through its component (load_preset, save_preset; a factory
 // preset's text from a fresh instance of it). modal2 (loaded/modal2.cpp) is the modal engine as a
 // component under its own id, so a loaded engine's results compare with the compiled-in modal's.
-// With STRISO_SAX_DIR set (a folder with the sax package's library), the same for the sax.
+// With STRISO_SAX_PACKAGE set (the sax's engine package, a .awvapkg file), the same for the sax.
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -12,6 +12,7 @@
 
 #include "board.h"
 #include "doctest/doctest.h"
+#include "test_packages.h"
 
 namespace {
 
@@ -90,10 +91,8 @@ std::vector<float> play(vt::Board& b) {
 	return e;
 }
 
-vt::Board loaded(const char* dir) {
-	sv_options o{};
-	o.size = sizeof o;
-	o.engine_dir = dir;
+vt::Board loaded(const test_packages::Store& st) {
+	const sv_options o = st.options();
 	return vt::Board(&o);
 }
 
@@ -106,7 +105,8 @@ std::string replace(std::string s, const std::string& a, const std::string& b) {
 } // namespace
 
 TEST_CASE("presets of a loaded engine: listed from its descriptor, its texts from the component") {
-	vt::Board b = loaded(STRISO_LOADED_DIR);
+	const test_packages::Store st{"modal2"};
+	vt::Board b = loaded(st);
 	vt::Board plain;
 	// modal2's factory presets after the compiled-in ones, as modal's
 	for (const char* t : {"vibraphone", "marimba", "glockenspiel", "bell", "kalimba", "wine glass"}) {
@@ -123,7 +123,8 @@ TEST_CASE("presets of a loaded engine: listed from its descriptor, its texts fro
 }
 
 TEST_CASE("presets of a loaded engine: opened, saved, loaded back, bit for bit as through the component") {
-	vt::Board b = loaded(STRISO_LOADED_DIR);
+	const test_packages::Store st{"modal2"};
+	vt::Board b = loaded(st);
 	const uint16_t fid = id_of(b, "modal2", "kalimba");
 	REQUIRE(fid != 0);
 	// the factory text installed and opened: the factory voice, values and sound
@@ -133,7 +134,7 @@ TEST_CASE("presets of a loaded engine: opened, saved, loaded back, bit for bit a
 	REQUIRE(o.size() == 1);
 	CHECK(o[0].rfind("O ok 1 voice ", 0) == 0);
 	CHECK(o[0].substr(o[0].size() - 6) == " exact");
-	vt::Board f = loaded(STRISO_LOADED_DIR);
+	vt::Board f = loaded(st);
 	REQUIRE(lines(f.cmd("O" + le16(fid), 60)).size() == 1);
 	CHECK(values(b) == values(f));
 	CHECK(play(b) == play(f));
@@ -157,7 +158,8 @@ TEST_CASE("presets of a loaded engine: opened, saved, loaded back, bit for bit a
 }
 
 TEST_CASE("presets of a loaded engine: another version's preset by name, the report as for a compiled-in one") {
-	vt::Board b = loaded(STRISO_LOADED_DIR);
+	const test_packages::Store st{"modal2"};
+	vt::Board b = loaded(st);
 	std::string t = text_of(b, id_of(b, "modal2", "bell"));
 	t = replace(t, "\"level\": ", "\"retired\": 1,\n    \"level\": ");
 	t = replace(t, "\"decay\": 1", "\"decay\": 99");
@@ -170,7 +172,8 @@ TEST_CASE("presets of a loaded engine: another version's preset by name, the rep
 }
 
 TEST_CASE("presets keep their heroes: a preset's own heroes on StcH and in a save, compiled-in and loaded") {
-	vt::Board b = loaded(STRISO_LOADED_DIR);
+	const test_packages::Store st{"modal2"};
+	vt::Board b = loaded(st);
 	for (const char* engine : {"modal", "modal2"}) {
 		CAPTURE(engine);
 		std::string t = text_of(b, id_of(b, engine, "vibraphone"));
@@ -190,13 +193,14 @@ TEST_CASE("presets keep their heroes: a preset's own heroes on StcH and in a sav
 	}
 }
 
-TEST_CASE("presets of the sax package (STRISO_SAX_DIR): listed, its texts, opened exact") {
-	const char* dir = std::getenv("STRISO_SAX_DIR");
-	if (dir == nullptr || *dir == 0) {
-		MESSAGE("STRISO_SAX_DIR not set: skipped");
+TEST_CASE("presets of the sax package (STRISO_SAX_PACKAGE): listed, its texts, opened exact") {
+	const char* pkg = std::getenv("STRISO_SAX_PACKAGE");
+	if (pkg == nullptr || *pkg == 0) {
+		MESSAGE("STRISO_SAX_PACKAGE not set: skipped");
 		return;
 	}
-	vt::Board b = loaded(dir);
+	const test_packages::Store st{pkg};
+	vt::Board b = loaded(st);
 	for (const char* t : {"soprano sax", "alto sax", "tenor sax", "baritone sax"}) {
 		CAPTURE(t);
 		const uint16_t fid = id_of(b, "sax", t);

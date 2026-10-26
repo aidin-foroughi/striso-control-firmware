@@ -1,4 +1,4 @@
-// Module renderer (the M1 gate of research/board_engine_modules.md): an engine *package* (.nsc)
+// Module renderer (the M1 gate of research/board_engine_modules.md): an engine *package* (.awvapkg)
 // loaded on QEMU's mps2-an500 the way the board loads one, and played through the same scripted
 // performance as render_target.cpp. No engine is compiled in here: the package is read through
 // semihosting, checked by the firmware's own checks (src/synth/nsc_package.h: the package, the
@@ -7,7 +7,7 @@
 // nsc_entry() called there. The engine then runs through its component (nsc.h): init(), set_preset()
 // and process_voices() with the controls render_target.cpp gives the engine directly, so the
 // samples, and the hash, must be render_target's bit for bit (tests/golden/target_renders.txt).
-// Usage (QEMU semihosting arguments): render_module <out.f32> <preset> <voices> <package.nsc>
+// Usage (QEMU semihosting arguments): render_module <out.f32> <preset> <voices> <package.awvapkg>
 // Prints what render_target prints ("hash <FNV-1a 64> peak <p> nonfinite <n>"), after a line
 // "module <id> <version> image <bytes> relocs <n> at 0x<slot>".
 #include <cmath>
@@ -48,7 +48,7 @@ int fail(const char* what, const char* why) {
 
 int main(int argc, char** argv) {
 	if (argc < 5) {
-		std::fprintf(stderr, "usage: render_module out.f32 preset voices package.nsc\n");
+		std::fprintf(stderr, "usage: render_module out.f32 preset voices package.awvapkg\n");
 		return 2;
 	}
 	const int preset = std::atoi(argv[2]);

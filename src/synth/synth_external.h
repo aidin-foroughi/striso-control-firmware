@@ -1,6 +1,7 @@
 // Engines loaded at run time (the engine component ABI, awva/component/include/nsc/nsc.h), next to
-// the compiled-in ones: the virtual board loads them from a folder (sv_options.engine_dir). Only a
-// build that defines SYNTH_EXTERNAL_ENGINES has them (the board doesn't yet). synth_strisy.cpp
+// the compiled-in ones: the engine-module slots' (module_store.hpp; the virtual board loads each
+// slot's library, the board will run its image in place). Only a build that defines
+// SYNTH_EXTERNAL_ENGINES has them (the board doesn't yet). synth_strisy.cpp
 // lists them after the compiled-in engines (engine numbers Engines::count and up) and plays them
 // through process_voices() with the board's own voice controls, so a loaded engine gets exactly
 // what the compiled-in one would.

@@ -12,14 +12,20 @@
   nsc_pack.py host <library> <manifest.json> <tag> <toolchain> <out.nscm>
       A PC image (the component's DLL / dylib / so, no relocations) with its module header from the
       library's manifest (nsc_manifest's JSON: its own sizes, not the board's).
-  nsc_pack.py package <out.nsc> --image <tag>=<x.nscm>... [--manifest <id.json>] [--preset <stem>=<file>]...
-      The package: header, section table, the manifest (one is written from the first image's
-      header when none is given), the images, the preset files.
-  nsc_pack.py show <x.nsc | x.nscm>
+  nsc_pack.py package <out.awvapkg> [--image <tag>=<x.nscm>]... [--manifest <id.json>] [--engine <id>]
+                     [--label <text>] [--awva <commit>] [--presets <dir>] [--preset <stem>=<file>]...
+      The engine package, the one format every host loads (research/package_format.md): header,
+      section table, the manifest, an image per target (the board's Cortex-M7 module, the PCs'
+      libraries: each host takes its own), the preset files (awva-preset/1, in name order). The
+      manifest is the engine's (nsc_manifest's JSON when given, else its images' headers) with the
+      package's own fields: "format": "awva-package/2", "label", "awva" (the commit it is built
+      on), "images" (the targets). With no image it is a presets-only package for --engine.
+  nsc_pack.py show <x.awvapkg | x.nscm>
       What a package or an image payload holds.
 """
 import argparse
 import json
+import os
 import re
 import struct
 import subprocess
@@ -301,6 +307,9 @@ def cmd_host(a):
     print(f"{f['id']}: {a.tag} image {len(lib)} bytes")
 
 
+PACKAGE_FORMAT = "awva-package/2"
+
+
 def cmd_package(a):
     images = []
     for spec in a.image:
@@ -311,21 +320,52 @@ def cmd_package(a):
         if tag != want:
             die(f"{path}: an {h['arch']} image under the tag {tag}")
         images.append((tag, b, h))
-    if not images:
-        die("no image")
-    first = images[0][2]
-    for tag, _, h in images:
-        if (h["id"], h["schema_hash"], h["abi"], h["version"]) != (first["id"], first["schema_hash"], first["abi"], first["version"]):
-            die(f"the {tag} image is another engine, schema, ABI or version than the {images[0][0]} image")
-    if a.manifest:
-        manifest = Path(a.manifest).read_bytes()
+    tags = [t for t, _, _ in images]
+    if len(set(tags)) != len(tags):
+        die("two images for one target")
+    if images:
+        first = images[0][2]
+        for tag, _, h in images:
+            if (h["id"], h["schema_hash"], h["abi"], h["version"]) != (first["id"], first["schema_hash"], first["abi"], first["version"]):
+                die(f"the {tag} image is another engine, schema, ABI or version than the {images[0][0]} image")
+        if a.engine and a.engine != first["id"]:
+            die(f"--engine {a.engine}, but the images are {first['id']}")
+    elif not a.engine:
+        die("no image: a presets-only package names its engine (--engine)")
     else:
-        manifest = (json.dumps({"id": first["id"], "uid": first["uid"], "abi": first["abi"], "version": first["version"],
-                                "schema_hash": f"{first['schema_hash']:08x}"}, indent=2) + "\n").encode()
+        first = dict(id=a.engine, abi=NSC_ABI, schema_hash=0, version="")
+    if a.manifest:
+        m = json.loads(Path(a.manifest).read_text(encoding="utf-8"))
+        if m.get("id") != first["id"]:
+            die(f"{a.manifest} is {m.get('id')}, the package {first['id']}")
+    elif images:
+        m = {"id": first["id"], "uid": first["uid"], "abi": first["abi"], "version": first["version"],
+             "schema_hash": f"{first['schema_hash']:08x}"}
+    else:
+        m = {"id": first["id"]}
+    if a.awva and not re.fullmatch(r"[0-9a-f]{7,40}", a.awva):
+        die(f"--awva {a.awva}: a commit, at least 7 hex digits")
+    m = {"format": PACKAGE_FORMAT, "label": a.label or first["id"], **({"awva": a.awva} if a.awva else {}), **m,
+         "images": tags}
+    m["format"] = PACKAGE_FORMAT
+    manifest = (json.dumps(m, indent=2) + "\n").encode()
     sections = [(KIND_MANIFEST, "manifest", manifest)] + [(KIND_IMAGE, t, b) for t, b, _ in images]
+    presets = []
+    if a.presets:
+        for f in sorted(Path(a.presets).glob("*.preset.json")):
+            presets.append((f.name[:-len(".preset.json")], f))
     for spec in a.preset or []:
         stem, _, path = spec.partition("=")
-        sections.append((KIND_PRESET, stem, Path(path).read_bytes()))
+        presets.append((stem, Path(path)))
+    for stem, f in sorted(presets):
+        text = f.read_bytes()
+        try:
+            pj = json.loads(text)
+        except ValueError:
+            die(f"{f}: not JSON")
+        if pj.get("format") not in (None, "awva-preset/1"):
+            die(f"{f}: not an awva-preset/1 file")
+        sections.append((KIND_PRESET, stem, text))
     if len(sections) > 32:
         die("more than 32 sections")
     at = 64 + 48 * len(sections)
@@ -339,8 +379,12 @@ def cmd_package(a):
         at += len(data)
     head = struct.pack("<IHHIIIIII", PACKAGE_MAGIC, FORMAT, 64, first["abi"], first["schema_hash"], len(sections), 64, at,
                        zlib.crc32(table)) + b"\0" * 28
-    Path(a.out).write_bytes(head + struct.pack("<I", zlib.crc32(head)) + table + body)
-    print(f"{a.out}: {first['id']} {first['version']}, {len(sections)} sections, {at} bytes")
+    # written as <out>.tmp, then renamed: a host watching the folder never sees half a package
+    tmp = Path(str(a.out) + ".tmp")
+    tmp.write_bytes(head + struct.pack("<I", zlib.crc32(head)) + table + body)
+    os.replace(tmp, a.out)
+    print(f"{a.out}: {first['id']} {first['version']}, {len(images)} images ({', '.join(tags) or 'presets only'}), "
+          f"{len(presets)} presets, {at} bytes")
 
 
 def cmd_show(a):
@@ -379,6 +423,10 @@ def main():
     p.add_argument("out")
     p.add_argument("--image", action="append", default=[])
     p.add_argument("--manifest")
+    p.add_argument("--engine", help="the engine's id (needed for a presets-only package)")
+    p.add_argument("--label", help="the name hosts list the package by (default: the engine's id)")
+    p.add_argument("--awva", help="the awva commit the images are built on")
+    p.add_argument("--presets", help="a folder of <stem>.preset.json files")
     p.add_argument("--preset", action="append")
     p = sub.add_parser("show")
     p.add_argument("file")

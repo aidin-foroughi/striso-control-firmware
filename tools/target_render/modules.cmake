@@ -5,7 +5,7 @@
 # render must be the compiled-in engine's (tests/golden/target_renders.txt), bit for bit.
 # Included by tools/target_render/CMakeLists.txt (preset firmware). strisy is not a module: it
 # stays compiled into the firmware.
-#   nsc_module_<v>         build/firmware/modules/<v>.elf, <v>.nscm (the board image), <v>.nsc
+#   nsc_module_<v>         build/firmware/modules/<v>.elf, <v>.nscm (the board image), <v>.awvapkg
 #   target_render_module   the QEMU loader and renderer
 #   target_modules         all of them (also part of target_renders)
 
@@ -91,8 +91,8 @@ NSC_DEFINE_ENTRY(awva::engines::${v})
     COMMAND "${Python3_EXECUTABLE}" "${_mdir}/nsc_pack.py" module "$<TARGET_FILE:nsc_module_${v}>" "${_mout}/${v}.nscm"
             --objdump "${CMAKE_OBJDUMP}" --stackcheck "${STRISO_STACKCHECK}" --nsc-h "${AWVA_DIR}/component/include/nsc/nsc.h"
             --limits "${PROJECT_SOURCE_DIR}/src/synth/module_host.hpp"
-    COMMAND "${Python3_EXECUTABLE}" "${_mdir}/nsc_pack.py" package "${_mout}/${v}.nsc" --image "armv7em-fpv5-d16-softfp=${_mout}/${v}.nscm"
-    BYPRODUCTS "${_mout}/${v}.nscm" "${_mout}/${v}.nsc" VERBATIM)
+    COMMAND "${Python3_EXECUTABLE}" "${_mdir}/nsc_pack.py" package "${_mout}/${v}.awvapkg" --image "armv7em-fpv5-d16-softfp=${_mout}/${v}.nscm"
+    BYPRODUCTS "${_mout}/${v}.nscm" "${_mout}/${v}.awvapkg" VERBATIM)
   # (a change of the board's limits packs every module again)
   set_property(TARGET nsc_module_${v} APPEND PROPERTY LINK_DEPENDS "${PROJECT_SOURCE_DIR}/src/synth/module_host.hpp")
   list(APPEND _modules nsc_module_${v})
@@ -137,7 +137,7 @@ function(striso_module_tests)
         set(expect "${_tgolden_${golden}}")
       endif()
       add_test(NAME ${name} COMMAND "${CMAKE_COMMAND}" "-DQEMU=${QEMU_SYSTEM_ARM}"
-        "-DELF=$<TARGET_FILE:target_render_module>" "-DPACKAGE=${_mout}/${v}.nsc"
+        "-DELF=$<TARGET_FILE:target_render_module>" "-DPACKAGE=${_mout}/${v}.awvapkg"
         "-DOUT=${CMAKE_BINARY_DIR}/target_renders/${name}.f32" "-DPRESET=${p}" "-DNAME=${name}"
         "-DEXPECT=${expect}" -P "${_dir}/run.cmake")
       # (not target_render: update_goldens.sh writes that label's hashes; these only compare)

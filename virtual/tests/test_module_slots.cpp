@@ -1,5 +1,5 @@
 // The engine-module slots on the virtual board (M3 of research/board_engine_modules.md): a package
-// (.nsc) installed over the console (Stci, its raw bytes), listed (Stco), erased (Stcz), kept in the
+// (.awvapkg) installed over the console (Stci, its raw bytes), listed (Stco), erased (Stcz), kept in the
 // slot file across boards (sv_options.module_store), loaded at boot after the compiled-in engines
 // and rendering bit for bit as the same engine compiled in; and every refusal, with the firmware's
 // own words, before anything is erased. The packages are the components' libraries as this PC's
@@ -128,7 +128,7 @@ struct Package {
 	}
 };
 
-std::string pkg_path(const char* id) { return std::string(NSC_PACKAGE_DIR) + "/" + id + ".nsc"; }
+std::string pkg_path(const char* id) { return std::string(NSC_PACKAGE_DIR) + "/" + id + ".awvapkg"; }
 
 struct Store {
 	fs::path path;
@@ -487,4 +487,29 @@ TEST_CASE("module slots: an 80 KB package installs within 2 s of board time and 
 	CHECK(has(out, "m ok 2 accordion "));
 	CHECK(ms <= 2000);
 	CHECK(wall < 4.0);
+}
+
+TEST_CASE("module slots: one package for every target: this PC's image installed, the board's and the presets skipped") {
+	Store s;
+	{
+		Board a(s);
+		const std::string r = install(a.b, read_file(pkg_path("accordion_all")));
+		INFO(r);
+		CHECK(has(r, std::string("m begin ok ") + NSC_PACKAGE_TAG));
+		CHECK(has(r, "m ok 2 accordion "));
+	}
+	// it plays as the accordion's own package does: its entries after the compiled-in ones
+	Board a(s);
+	Store empty;
+	Board plain(empty);
+	CHECK(entries_of(a.b, "accordion").size() == 2 * entries_of(plain.b, "accordion").size());
+}
+
+TEST_CASE("module slots: a presets-only package has nothing for a slot, and is refused before an erase") {
+	Store s;
+	Board a(s);
+	const std::string r = install(a.b, read_file(pkg_path("bowed_presets")));
+	INFO(r);
+	CHECK(has(r, std::string("m err no image for ") + NSC_PACKAGE_TAG));
+	CHECK(console(a.b, "o") == kEmpty);
 }
