@@ -2,6 +2,8 @@
 // Terminal Block, and what goes out and comes in on it per MIDI mode. MPE and normal are what they
 // were on alt 0, and the same bytes as MIDI 1.0 in UMP on alt 1; mode midi2 is MPE on alt 0 and
 // the keys as standard MIDI 2.0 (ump_out.h) on alt 1. USB MIDI 2.0 in plays as sv_ump_write does.
+#include <array>
+#include <cmath>
 #include <cstdint>
 #include <initializer_list>
 #include <ios>
@@ -256,4 +258,55 @@ TEST_CASE("usb midi2: a full USB queue drops MIDI 2.0 messages but never a Note 
 	INFO(q);
 	CHECK(q.find("note_offs_waiting 0") != std::string::npos);
 	CHECK(q.find("q ump_out drops 0 ") == std::string::npos); // (the test did fill the queue)
+}
+
+namespace {
+
+sv_state get_state(sv_board* b) {
+	sv_state s{};
+	s.size = sizeof s;
+	REQUIRE(sv_get_state(b, &s) == 0);
+	return s;
+}
+int sounding_voice(const sv_state& s) {
+	for (int v = 0; v < static_cast<int>(std::size(s.controls)); v++)
+		if (s.controls[v][1] > 0) return v;
+	return -1;
+}
+
+} // namespace
+
+TEST_CASE("usb midi2: the board's MIDI 2.0 into another board gives each note the board's own x and y") {
+	// the receiver as it boots (no user config), and in MPE and Normal mode; the note pressed with
+	// its x and y in one go (the Note On and every controller at once), then moved while held
+	for (const char* to : {"", "mpe", "normal"}) {
+		INFO("into a board in mode '" << to << "'");
+		MidiBoard a("midi2");
+		const std::string flash = *to ? config(to) : std::string();
+		const sv_options o = MidiBoard::opts(flash);
+		Board b(*to ? &o : nullptr);
+		b.run_ms(300);
+		REQUIRE(a.set_alt(1) == 0);
+		a.read();
+		for (const auto& [pres, velo, x, y] : {std::array{3000, 2500, 400, -300}, std::array{4000, 200, -700, 900}}) {
+			INFO("key x " << x << " y " << y);
+			sv_inject_key(a.bd.b, 0, 30, pres, velo, x, y);
+			a.bd.run_ms(30);
+			const sv_state own = get_state(a.bd.b);
+			const std::vector<uint32_t> w = words(a.read());
+			REQUIRE(!w.empty());
+			REQUIRE(sv_ump_write(b.b, w.data(), static_cast<int32_t>(w.size())) == static_cast<int32_t>(w.size()));
+			b.run_ms(30);
+			const sv_state got = get_state(b.b);
+			const int va = sounding_voice(own), vb = sounding_voice(got);
+			REQUIRE(va >= 0);
+			REQUIRE(vb >= 0);
+			CHECK(own.controls[va][3] != 0.0f); // (the key's x and y are not 0)
+			CHECK(own.controls[va][4] != 0.0f);
+			for (int c : {3, 4}) { // x, y: the 32-bit values carry the board's floats to 1e-6
+				INFO("control " << c << ": the board's " << own.controls[va][c] << ", through MIDI 2.0 " << got.controls[vb][c]);
+				CHECK(std::fabs(got.controls[vb][c] - own.controls[va][c]) < 1e-6f);
+			}
+		}
+	}
 }
