@@ -56,14 +56,14 @@ j <id> <bytes>
 j end
 ```
 
-This works for **factory presets** too. Their texts are the engines repository's files, compiled into the firmware, so any preset can be shared or copied. A user preset's text is exactly what was stored.
+This works for **factory presets** too. Their texts are the engines repository's files, compiled into the firmware, so any preset can be shared or copied. For an engine loaded at run time (a component from the virtual board's `engine_dir`), the text is the component's own: a fresh instance of it at that preset, saved. A user preset's text is exactly what was stored.
 
 `\n` is sent as `\r\n`. A host gets the original bytes back by joining the lines with `\n`, plus a final `\n` when the text had one (`<bytes>` tells you).
 
 Errors:
 
 - `j err no preset <id>`
-- `j err no text <id>`: a factory voice of an engine without presets (strisy), or of an engine loaded at run time.
+- `j err no text <id>`: a factory voice of an engine without presets (strisy).
 - `j err store off`
 - `j err unreadable`: this comes after a partial text, in place of `j end`.
 
@@ -135,9 +135,20 @@ Errors:
 - `O err unreadable <id>`
 - `O err store off`
 
-**After an `O`, the change counter `Stcy` goes up.** The voice and its parameters are in `StcY`'s signature, and the synth takes the open at its next block, so the next `Stcy` after that shows the change. `Stcv`, `Stcp` and `StcH` show the new voice, whose number is in the reply. A settings preset's sound (below) bumps the counter the same way.
+**After an `O`, the change counter `Stcy` goes up.** The voice and its parameters are in `StcY`'s signature, and the synth takes the open at its next block, so the next `Stcy` after that shows the change. `Stcv`, `Stcp` and `StcH` show the new voice, whose number is in the reply. A voice opened from a user preset keeps **that preset's heroes**: `StcH` shows them, and a save (`StcF` kind 2) writes them, until the next voice switch. A settings preset's sound (below) bumps the counter the same way.
 
 `StcF` and `Stcx` don't change the sound and don't bump `Stcy`. The app made those changes itself, so it re-reads `StcJ` afterwards.
+
+## Loaded engines
+
+An engine loaded at run time (a component, the virtual board's `engine_dir`) gets every command here as a compiled-in one does, with the component doing the engine's part:
+
+- `J` lists its factory presets from its descriptor;
+- `j` gives a factory preset's text from the component;
+- `O` loads a user preset through the component's `load_preset`, with the same report;
+- `StcF` kind 2 saves through its `save_preset`.
+
+The component's own `output` parameter is not part of a preset.
 
 ## Settings presets bring a sound
 
