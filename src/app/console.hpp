@@ -30,7 +30,8 @@ enum Flags : uint8_t {
 	// The binary stream is turned off and its unsent output dropped before the reply (V: a host
 	// that connects asks for the version first, and must not get a stream left on before it).
 	kStopsStream = 1u << 1,
-	// The command is every byte 0x80..0xFF, its code included in the request (voice 0x80 + n).
+	// The command is every byte 0x80..0xFF, its code included in the request (voice 0x80 + n:
+	// entries 0..127; W selects any entry).
 	kHighBytes = 1u << 2,
 };
 
@@ -74,7 +75,8 @@ inline constexpr Command<typename H::Out> kCommands[] = {
 	{'k',    0, &H::key_params,             kNone},        // the key factors (target 3)
 	{'Q',    6, &H::set_param,              kNone},        // target, index, float32 LE: "Q err" or none
 	{'v',    0, &H::voices,                 kNone},        // the voices, '*' the current one
-	{0x80,   0, &H::select_voice,           kHighBytes},   // "voice <n> ..." or "no voice <n>"
+	{0x80,   0, &H::select_voice,           kHighBytes},   // "voice <n> ..." or "no voice <n>" (n < 128)
+	{'W',    2, &H::select_voice_n,         kNone},        // n, 16 bit LE: the same reply, any entry
 	{'L',    0, &H::load,                   kNone},        // the synth's load since the last L
 	{'U',    0, &H::audio_status,           kNone},        // USB audio statistics
 	{'t',    3, &H::audio_target,           kNone},        // 3 digits: "usb audio target ..."

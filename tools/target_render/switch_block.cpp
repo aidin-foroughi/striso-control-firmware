@@ -11,6 +11,7 @@
 #include <cstdio>
 
 #include "awva/engine_set.h"
+#include "awva/engines/accordion.h"
 #include "awva/engines/bowed.h"
 #include "awva/engines/brass.h"
 #include "awva/engines/ep.h"
@@ -28,10 +29,10 @@ namespace {
 
 namespace E = awva::engines;
 // synth_strisy.cpp's SYNTH_ENGINES_ALL
-using Engines = awva::EngineSet<E::strisy, E::va, E::modal, E::bowed, E::wind, E::ep, E::brass, E::trumpet>;
+using Engines = awva::EngineSet<E::strisy, E::va, E::modal, E::bowed, E::wind, E::ep, E::brass, E::trumpet, E::accordion>;
 constexpr int NV = 10, SR = 48000;
 
-Engines::States engines;
+Engines::State engines;
 Engines::Fast fast;
 Engines::Large large;
 awva::VoiceControls vc[NV];

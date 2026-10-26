@@ -61,6 +61,7 @@ struct TestCommands {
 	static void set_param(Out& o, const Req& r) { o.add("set_param", r); }
 	static void voices(Out& o, const Req& r) { o.add("voices", r); }
 	static void select_voice(Out& o, const Req& r) { o.add("select_voice", r); }
+	static void select_voice_n(Out& o, const Req& r) { o.add("select_voice_n", r); }
 	static void load(Out& o, const Req& r) { o.add("load", r); }
 	static void audio_status(Out& o, const Req& r) { o.add("audio_status", r); }
 	static void audio_target(Out& o, const Req& r) { o.add("audio_target", r); }
@@ -115,7 +116,7 @@ TEST_CASE("console table: every command of the protocol, its payload length") {
 		REQUIRE(entry(static_cast<uint8_t>(c)) != nullptr);
 		CHECK(entry(static_cast<uint8_t>(c))->payload_len == 0);
 	}
-	const std::pair<char, int> with_payload[] = {{'K', 1}, {'Q', 6}, {'t', 3}, {'l', 1}, {'R', 2}};
+	const std::pair<char, int> with_payload[] = {{'K', 1}, {'Q', 6}, {'t', 3}, {'l', 1}, {'R', 2}, {'W', 2}};
 	for (const auto& cn : with_payload) {
 		const char c = cn.first;
 		const int n = cn.second;
@@ -126,7 +127,7 @@ TEST_CASE("console table: every command of the protocol, its payload length") {
 	CHECK(std::size(console::kCommands<TestCommands>) == no_payload.size() + std::size(with_payload) + 1);
 	for (int c = 0x80; c <= 0xFF; c++) CHECK(entry(static_cast<uint8_t>(c)) == entry(0x80));
 	for (int c = 0; c < 0x80; c++) {
-		if (no_payload.find(static_cast<char>(c)) == std::string::npos && std::string("KQtlR").find(static_cast<char>(c)) == std::string::npos) {
+		if (no_payload.find(static_cast<char>(c)) == std::string::npos && std::string("KQtlRW").find(static_cast<char>(c)) == std::string::npos) {
 			CAPTURE(c);
 			CHECK(entry(static_cast<uint8_t>(c)) == nullptr);
 		}
@@ -189,7 +190,7 @@ TEST_CASE("console: V stops the stream before its reply, nothing else does") {
 
 TEST_CASE("console: unknown codes and bytes outside a prefix do nothing") {
 	Fixture f;
-	f.send("hello Stc! St c S t c StcW Stc\r\n V K Q");
+	f.send("hello Stc! St c S t c StcJ Stc\r\n V K Q");
 	CHECK(f.out.calls.empty());
 	CHECK(f.con.idle());
 }
@@ -446,4 +447,18 @@ TEST_CASE("midi in fuzz: every event passed is a valid one, every valid one is p
 			CHECK(e.port <= 16);
 		}
 	}
+}
+
+TEST_CASE("console: StcW and two bytes selects any voice entry, its payload bytes are never commands") {
+	Fixture f;
+	f.send("StcW" + bytes({0x2c, 0x01}));                   // entry 300
+	f.send("StcW" + bytes({0x85, 0x80}) + "StcV");          // high bytes in the payload: still W's
+	f.send("StcW" + bytes({3, 0}) + "Stc" + bytes({0x83})); // the two ways to entry 3
+	REQUIRE(f.out.calls.size() == 5);
+	CHECK(f.out.calls[0] == Call{"select_voice_n", 'W', {0x2c, 0x01}});
+	CHECK(f.out.calls[1] == Call{"select_voice_n", 'W', {0x85, 0x80}});
+	CHECK(f.out.calls[2] == Call{"version", 'V', {}});
+	CHECK(f.out.calls[3] == Call{"select_voice_n", 'W', {3, 0}});
+	CHECK(f.out.calls[4] == Call{"select_voice", 0x83, {}});
+	CHECK(f.con.idle());
 }

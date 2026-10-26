@@ -75,6 +75,26 @@ check(refused(striso.check_uf2, block(striso.APP_START, b"x", family=0x12345678)
 check(refused(striso.check_uf2, app[:100]), "a truncated file is refused")
 check(striso.uf2_version(app) == "2026-10-23_v2.2.4-69-gd9d7b7c_all", "uf2_version reads the version")
 
+# --- voice: StcW, and the one-byte select when a board on older firmware doesn't answer W ----------
+def _fake_console(answers_w, sent):
+    def console(cmd, wait=0.3):
+        sent.append(cmd)
+        if cmd == "v":
+            return "* 0 strisy\r\n  1 va:classic\r\n  2 va:pad\r\n"
+        if cmd[:1] == b"W":
+            return "voice %d va:pad\r\n" % (cmd[1] | cmd[2] << 8) if answers_w else ""
+        return "voice %d va:pad\r\n" % (cmd[0] - 0x80)
+    return console
+
+
+_real_console = striso.console
+for answers_w, want in ((True, [b"W\x02\x00"]), (False, [b"W\x02\x00", b"\x82"])):
+    sent = []
+    striso.console = _fake_console(answers_w, sent)
+    check(striso.select_voice("pad") == "voice 2 va:pad", f"voice pad (W answered: {answers_w}): the reply")
+    check(sent[1:] == want, f"voice pad (W answered: {answers_w}): sent {sent[1:]}, expected {want}")
+striso.console = _real_console
+
 # --- the firmware as built -------------------------------------------------------------------------
 if len(sys.argv) > 2:
     fw = Path(sys.argv[1]).read_bytes()

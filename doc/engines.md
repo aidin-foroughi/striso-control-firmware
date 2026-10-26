@@ -85,7 +85,7 @@ What each engine needs:
 | fx | | delay and pre-delay, 80 KB | reverb ring, 64 KB |
 | trumpet | | bores of voices 0-7, 64 KB | bores of voices 8-9, 16 KB |
 
-On the board only one engine runs at a time, so the engines share one arena per region class (`EngineSet::Fast`, `EngineSet::Large`, `engine_set.h`), each as large as the largest engine's region: in VOICE=all, 100 KB of FastMemory (bowed's strings) and 120 KB of LargeMemory. A switch zeroes the new engine's share of both arenas and runs its `init()`, so an engine always starts from the state it has at power on. An engine whose `init()` writes every byte of its regions itself declares `static constexpr bool init_writes_memory = true;` in its traits (`engines/<name>.h`), and the switch skips the zeroing: the same state, without writing the bytes twice in the switch block (bowed, brass, wind, reed and trumpet do). A new engine with regions that declares it adds its subcase to `sdk/tests/test_engine_memory.cpp`, which checks that `init()` over arbitrary bytes leaves the same regions and renders the same as over zeros. A new engine adds RAM only if its region is larger than the arena: check `tools/build.sh VOICE=all`'s memory report. The engine objects (DTCM) stay one per engine. If a region doesn't fit an arena of a fixed size, the build names the engine (`Fits<arena, engine, region>`).
+On the board only one engine runs at a time, so the engines share one arena per class (`EngineSet::State` for the engine objects, `EngineSet::Fast`, `EngineSet::Large`, `engine_set.h`), each as large as the largest engine's: in VOICE=all, 19 KB of objects in DTCM (strisy's), 100 KB of FastMemory (bowed's strings) and 120 KB of LargeMemory. A switch zeroes the new engine's object and its share of the region arenas and runs its `init()`, so an engine always starts from the state it has at power on; nothing of an engine is kept while another one runs (its `init()` sets its preset's parameters anyway). An engine whose `init()` writes every byte of its regions itself declares `static constexpr bool init_writes_memory = true;` in its traits (`engines/<name>.h`), and the switch skips the zeroing: the same state, without writing the bytes twice in the switch block (bowed, brass, wind, reed and trumpet do). A new engine with regions that declares it adds its subcase to `sdk/tests/test_engine_memory.cpp`, which checks that `init()` over arbitrary bytes leaves the same regions and renders the same as over zeros. A new engine adds RAM only if its object or a region is larger than its arena: check `tools/build.sh VOICE=all`'s memory report. If a region doesn't fit an arena of a fixed size, the build names the engine (`Fits<arena, engine, region>`).
 
 ## Writing an engine
 
@@ -128,7 +128,7 @@ Then measure:
 ### On the board
 
 `synth_strisy.cpp` is the board's host:
-- **Placement.** `Engines::States` sits in DTCM, `Engines::Fast` in `.ram1_clear` and `Engines::Large` in `.bss`; the master effects are placed the same way.
+- **Placement.** `Engines::State` sits in DTCM, `Engines::Fast` in `.ram1_clear` and `Engines::Large` in `.bss`; the master effects are placed the same way.
 - **Controls.** The keys' signals go to the engines' controls in one place: synth_interface points into `controls_vc` and `controls_g`, and `track_key` runs every block.
 - **Dispatch.** `Engines::visit(k, ...)` is a chain of compares the compiler inlines. There are no function pointers, so the build's stack check follows every call.
 - **Presets.** Every preset of every engine is one entry of the voice list.

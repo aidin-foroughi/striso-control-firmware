@@ -3,7 +3,8 @@
 // - init_writes_memory (engine.h): for each engine that declares it, init() over arbitrary data
 //   gives the same region bytes and the same output as over zeros, so the host may skip zeroing.
 // - EngineSet::start: for every engine of the board's VOICE=all set, a switch after another
-//   engine played renders bit for bit what the engine renders from power on.
+//   engine played (in the same object arena and region arenas) renders bit for bit what the
+//   engine renders from power on.
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -127,7 +128,7 @@ TEST_CASE("engine memory: the engines with regions say their init writes them al
 
 TEST_CASE("engine memory: a switch starts every VOICE=all engine from its power-on state, after another") {
 	using Set = dsp::EngineSet<E::strisy, E::va, E::modal, E::bowed, E::wind, E::ep, E::brass, E::trumpet, E::accordion>;
-	static Set::States states, fresh_states;
+	static Set::State states, fresh_states;
 	static Set::Fast fast, fresh_fast;
 	static Set::Large large, fresh_large;
 	const auto init = [](auto& e, auto& f, auto& l, auto) { e.init(f, l, SR, NV); };

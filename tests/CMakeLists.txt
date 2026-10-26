@@ -275,6 +275,11 @@ set_tests_properties(stackcheck PROPERTIES LABELS unit)
 add_test(NAME check_scan_board COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_check_scan_board.py")
 set_tests_properties(check_scan_board PROPERTIES LABELS unit)
 
+# tools/board_smoke.py (the board smoke test: version, state, layout, heroes, StcW and back, the
+# idle scan, --switch-all's load peaks) against a fake board
+add_test(NAME board_smoke COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_board_smoke.py")
+set_tests_properties(board_smoke PROPERTIES LABELS unit)
+
 # button_read.c source checks (the ADC interrupt can't run on the PC): S12 cache invalidate size
 add_test(NAME button_read_src COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_button_read_src.py")
 set_tests_properties(button_read_src PROPERTIES LABELS unit)

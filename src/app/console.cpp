@@ -243,9 +243,13 @@ struct BoardCommands {
 		}
 	}
 
-	// select voice code - 0x80
-	static void select_voice(Reply& o, const Request& r) {
-		const int n = r.code - 0x80;
+	// select voice code - 0x80 (entries 0..127)
+	static void select_voice(Reply& o, const Request& r) { select(o, r.code - 0x80); }
+
+	// select voice n, two bytes little endian (any entry: the voice list outgrew 0x80 + n)
+	static void select_voice_n(Reply& o, const Request& r) { select(o, r.payload[0] | r.payload[1] << 8); }
+
+	static void select(Reply& o, int n) {
 		if (synth_select_voice(n)) {
 			const char* preset;
 			const char* name = synth_voice_name(n, &preset);
