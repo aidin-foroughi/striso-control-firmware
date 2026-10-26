@@ -673,7 +673,8 @@ static void t_sc10_normal_internal() {
 		if (v < 0) continue;
 		seen |= 1 << v;
 		EXPECT(std::fabs(vc[v].pres - lrintf(p[i] * 0x1fff) / 8191.0f) < 1e-5f, "key %d pres %g", i, vc[v].pres);
-		EXPECT(std::fabs(vc[v].but_y - ys) < 1e-5f, "key %d y %g", i, vc[v].but_y);
+		const float ya = std::fmax(std::fabs(ys) - 0.35f, 0.0f) / 0.65f; // (the tilt crosstalk removed)
+		EXPECT(std::fabs(vc[v].but_y - (ys < 0 ? -ya : ya)) < 1e-5f, "key %d y %g", i, vc[v].but_y);
 		EXPECT(vc[v].vpres == 0.0f, "key %d vpres %g", i, vc[v].vpres);
 	}
 	EXPECT(__builtin_popcount(seen) == 3, "the keys share voices");

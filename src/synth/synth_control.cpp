@@ -68,6 +68,17 @@ extern "C" {
 #define MAX_PORTAMENTO_BUTTONS 8
 static constexpr uint8_t MIDI_C_ALL_SOUND_OFF = 0x78;  // (midi.h has All Notes Off, 0x7b)
 
+// The keys' tilt crosstalk, which the host removes (awva's engines take the timbre as it comes):
+// pressing fast tilts a key forward by itself, up to ~0.5 in recordings of staccato playing. A
+// tilt up to KEY_TILT_DEAD reads as none, and the rest is rescaled to reach 1 again. (This was
+// bowed's tilt_dead, 0.35 in every preset; it now applies to every engine.)
+static constexpr float KEY_TILT_DEAD = 0.35f;
+static float key_timbre(float y) {
+    const float yin = y > 1.0f ? 1.0f : (y < -1.0f ? -1.0f : y);
+    const float ya = fmaxf(fabsf(yin) - KEY_TILT_DEAD, 0.0f) / (1.0f - KEY_TILT_DEAD);
+    return yin < 0.0f ? -ya : ya;
+}
+
 // the estimated volume's decay per tick (the MIDI voices'; the internal synth's: voice_allocator.h)
 #define VOL_TICK (awva::voices::LEVEL_STEP)
 #define VOL_TICK_FACT (awva::voices::LEVEL_DECAY)
@@ -1173,8 +1184,9 @@ class Instrument {
         void hand_over_synth_voice(int but, int to) { synth_alloc.hand_over(but, to); }
 
         // a key's controls: to its internal voice (if it still has one) its pitch with the x bend,
-        // its pressure, velocity and y times their sensitivities (y within -1 .. 1); in MIDI mode
-        // midi2 to the MIDI 2.0 out as they are, and its Note On / Off as its state changes.
+        // its pressure, velocity and y times their sensitivities (y within -1 .. 1, its tilt
+        // crosstalk removed: key_timbre); in MIDI mode midi2 to the MIDI 2.0 out as they are, and
+        // its Note On / Off as its state changes.
         // A released key's velocity can stay positive (its last reading): the engines get none
         // above 0 while the pressure is 0 (awva/controls.h: a released note doesn't strike).
         void update_synth_voice(int but) {
@@ -1186,9 +1198,8 @@ class Instrument {
             const bool on = b.state == STATE_ON;
 #ifdef USE_INTERNAL_SYNTH
             const float pres = b.pres * pres_sensitivity, rate = b.vpres * velo_sensitivity;
-            const float y = b.but_y * y_sensitivity;
             write_synth_voice(but, awva::NoteControls{b.note + pb, pres, pres > 0.0f ? rate : (rate < 0.0f ? rate : 0.0f),
-                                                      y > 1.0f ? 1.0f : (y < -1.0f ? -1.0f : y), 0.0f, 0.0f,
+                                                      key_timbre(b.but_y * y_sensitivity), 0.0f, 0.0f,
                                                       static_cast<uint8_t>(on ? 1 : 0)});
 #endif
             if (config.midi2) {
