@@ -25,8 +25,10 @@ static int semihost(int op, void* arg) {
 	return r0;
 }
 
-static void c_start(void) __attribute__((noreturn, used));
-static void c_start(void) {
+// (not static: Reset_Handler's asm names it, and under LTO the two can land in different
+// partitions, where a static c_start is not found)
+void c_start(void) __attribute__((noreturn, used));
+void c_start(void) {
 	for (uint32_t* p = &__bss_start__; p < &__bss_end__; p++) *p = 0;
 	initialise_monitor_handles();
 	__libc_init_array();

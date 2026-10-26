@@ -54,8 +54,8 @@ target_link_options(target_scan_seq PRIVATE ${_mcflags} ${_opt} --specs=rdimon.s
 set_target_properties(target_scan_seq PROPERTIES LINKER_LANGUAGE CXX SUFFIX ".elf"
   LINK_DEPENDS "${_dir}/target.ld" EXCLUDE_FROM_ALL ON)
 list(APPEND _targets target_scan_seq)
-# the key path's instructions per block, before and after the UMP profile (key_path.cpp), with
-# synth_control.cpp's flags; ctest target.key_path checks both give the same controls
+# the key path's instructions per block and the MIDI 2.0 out's (key_path.cpp), with synth_control.cpp's
+# flags
 add_executable(target_key_path "${_dir}/key_path.cpp" "${_dir}/startup.c")
 target_include_directories(target_key_path PRIVATE ${STRISO_DSP_INCLUDE_DIRS} "${AWVA_HARNESS_DIR}" "${PROJECT_SOURCE_DIR}/tools/harness")
 target_compile_options(target_key_path PRIVATE ${_mcflags} ${_opt}
@@ -117,7 +117,7 @@ set_tests_properties(target.scanseq PROPERTIES LABELS target_render TIMEOUT 900
 add_test(NAME target.key_path COMMAND "${QEMU_SYSTEM_ARM}" -M mps2-an500 -nographic -monitor none -serial none
   -icount shift=0 -semihosting-config "enable=on,target=native,arg=key_path" -kernel "$<TARGET_FILE:target_key_path>")
 set_tests_properties(target.key_path PROPERTIES LABELS target_render TIMEOUT 900
-  PASS_REGULAR_EXPRESSION "before [0-9]+ after [0-9]+ differences 0")
+  PASS_REGULAR_EXPRESSION "keys [0-9]+ midi2 [0-9]+ [(][0-9]+ words[)]")
 
 add_test(NAME target.switch_block COMMAND "${QEMU_SYSTEM_ARM}" -M mps2-an500 -nographic -monitor none -serial none
   -icount shift=0 -semihosting-config "enable=on,target=native,arg=switch_block" -kernel "$<TARGET_FILE:target_switch_block>")

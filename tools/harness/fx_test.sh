@@ -22,8 +22,8 @@ for a in "$@"; do
 done
 RUNS="$RUNS $CUR"
 in_docker bash -c "set -e
-cmake --preset host -B build/render-$KEY -DSTRISO_RENDER_VOICE=${VOICE:-strisy} -DSTRISO_RENDER_PERF=${PERF:-performance.h} \
-  -DSTRISO_RENDER_PERF_DIR=/perf '-DSTRISO_RENDER_FLAGS=${CXXFLAGS:-}' > /tmp/configure.log 2>&1 || { cat /tmp/configure.log; exit 1; }
+cmake --preset host -B build/render-$KEY -DAWVA_RENDER_VOICE=${VOICE:-strisy} -DAWVA_RENDER_PERF=${PERF:-performance.h} \
+  -DAWVA_RENDER_PERF_DIR=/perf '-DAWVA_RENDER_FLAGS=${CXXFLAGS:-}' > /tmp/configure.log 2>&1 || { cat /tmp/configure.log; exit 1; }
 cmake --build build/render-$KEY --target fx_custom > /tmp/build.log 2>&1 || { cat /tmp/build.log; exit 1; }
 $RUNS
 "

@@ -115,8 +115,8 @@ struct Engine {
 	real vdacc_env;
 	SvfState hp_s;
 	int nvoices;
-	GlobalControls g;
-	VoiceControls vc[MAX_VOICES];
+	awva::InstrumentControls g;
+	awva::NoteControls vc[MAX_VOICES];
 	VoiceState vs[MAX_VOICES];
 	real vdacc[BLOCK]; // shared accelerometer shake signal for the current block
 	real mix[BLOCK];
@@ -159,9 +159,9 @@ static inline void init(Engine& e, int sample_rate, int nvoices) {
 	e.acc_s[0] = e.acc_s[1] = e.hp_s = SvfState();
 	e.vdacc_env = 0;
 	e.nvoices = nvoices < MAX_VOICES ? nvoices : MAX_VOICES;
-	e.g = {1.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 3.0f / 16};
+	e.g = awva::instrument_at_rest;
 	for (int v = 0; v < e.nvoices; v++) {
-		e.vc[v] = {69.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+		e.vc[v] = awva::note_at_rest;
 		e.vs[v] = VoiceState();
 #ifdef STRISY_TEST_INIT_PHASE
 		e.vs[v].phase = STRISY_TEST_INIT_PHASE; // harness: same sound, different noise realization
@@ -176,7 +176,7 @@ static inline void init(Engine& e, int sample_rate, int nvoices) {
 
 // accelerometer shake signal shared by all voices: acc_abs -> 2 lowpasses -> min(.,2) -> envdecay
 static inline void process_global(Engine& e) {
-	const real x = e.g.acc_abs;
+	const real x = e.g.motion.accel_g;
 	const SvfCoef c1 = e.acc1, c2 = e.acc2;
 	real a1 = e.acc_s[0].ic1, a2 = e.acc_s[0].ic2, b1 = e.acc_s[1].ic1, b2 = e.acc_s[1].ic2;
 	real env = e.vdacc_env;
@@ -200,21 +200,21 @@ static inline void process_global(Engine& e) {
 // one voice over a block, added into e.mix
 static inline void process_voice(Engine& e, int v) {
 	VoiceState& s = e.vs[v];
-	const VoiceControls c = e.vc[v];
+	const awva::NoteControls c = e.vc[v];
 
-	const real vpres1 = c.vpres - 0.02f > 0.0f ? c.vpres - 0.02f : 0.0f;
+	const real vpres1 = c.pressure_rate - 0.02f > 0.0f ? c.pressure_rate - 0.02f : 0.0f;
 	const real vplev = vpres1 / (0.5f + vpres1);
 	if constexpr (GATING) {
 		if (!s.active) {
-			if (c.pres <= 0.0f && vplev <= 0.0f) {
-				s.note_prev = c.note;
+			if (c.pressure <= 0.0f && vplev <= 0.0f) {
+				s.note_prev = c.pitch;
 				return;
 			}
 			s.active = 1;
 		}
 	}
 	// block-rate values
-	const real p2 = fastpow2(0.083333333333333329f * c.note);
+	const real p2 = fastpow2(0.083333333333333329f * c.pitch);
 	const real periodf = e.c_period / p2;
 	// (at least 1: above about note 138, the highest key bent up, the period is under a sample)
 	const real period_top = periodf < (real)TABLESIZE ? periodf : (real)TABLESIZE;
@@ -223,14 +223,14 @@ static inline void process_voice(Engine& e, int v) {
 	const real inc = e.c_inc * (p2 * fperiod);
 	const real freq = 8.1757989159999997f * p2;
 	const real fbase = freq > minFreq ? freq : minFreq;
-	const real pres = c.pres;
+	const real pres = c.pressure;
 	const real pres2 = pres * pres;
 	const real dmin = 16.0f * pres < 0.5f * (pres + 1.0f) ? 16.0f * pres : 0.5f * (pres + 1.0f);
-	const real dped = 0.2f * e.g.pedal + 0.01f;
-	const real env_fac = 1.0f - e.half_fac * (c.note / (dmin > dped ? dmin : dped));
-	const real env_fac0 = fabsf(c.note - s.note_prev) < 1.0f ? env_fac : 0.0f; // resetni on note jump
-	const real by_in = c.but_y;
-	const real rot[3] = {e.g.rot_y, e.g.rot_x, e.g.rot_z};
+	const real dped = 0.2f * e.g.sustain + 0.01f;
+	const real env_fac = 1.0f - e.half_fac * (c.pitch / (dmin > dped ? dmin : dped));
+	const real env_fac0 = fabsf(c.pitch - s.note_prev) < 1.0f ? env_fac : 0.0f; // resetni on note jump
+	const real by_in = c.timbre;
+	const real rot[3] = {e.g.motion.spin[1], e.g.motion.spin[0], e.g.motion.spin[2]};
 	// body filters: fast.lib BPF(K, Q) as transposed direct form II, 4 operations per sample
 	// (b1 = 0, b2 = -b0). They are fixed per block and between 300 and 2600 Hz, where float
 	// precision is not an issue (unlike the 20-100 Hz smoothers, which stay SVFs).
@@ -471,7 +471,7 @@ static inline void process_voice(Engine& e, int v) {
 		s.ctrl_prev[8] = lv;
 	}
 	STRISY_PROF_MARK(5); // 2c body filters
-	s.note_prev = c.note;
+	s.note_prev = c.pitch;
 	s.env = env;
 	if constexpr (GATING) {
 		const real level = w.ctrl[NCTRL - 1][8];

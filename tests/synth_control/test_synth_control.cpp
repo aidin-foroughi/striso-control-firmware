@@ -194,7 +194,7 @@ static void set_cfg(const char* k, const char* v) {
 
 // the internal synth's control block (synth_strisy.cpp)
 struct VC {
-	float note, pres, vpres, but_x, but_y;
+	float note, pres, vpres, but_y;
 };
 static VC vc[VOICECOUNT];
 static float dump_f, pedal_f = 3.0f / 16, acc[7];
@@ -212,10 +212,9 @@ static void init_synth_interface() {
 		synth_interface.note[v] = used ? &vc[v].note : &dump_f;
 		synth_interface.pres[v] = used ? &vc[v].pres : &dump_f;
 		synth_interface.vpres[v] = used ? &vc[v].vpres : &dump_f;
-		synth_interface.but_x[v] = used ? &vc[v].but_x : &dump_f;
 		synth_interface.but_y[v] = used ? &vc[v].but_y : &dump_f;
 	}
-	for (auto& c : vc) c = {69.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+	for (auto& c : vc) c = {69.0f, 0.0f, 0.0f, 0.0f};
 }
 
 // --------------------------------------------------------------------------------------- checks
@@ -539,6 +538,24 @@ static void t_sc04_toff_stale() {
 	EXPECT(dis.note_offset == 0.0f, "preset 1 (no Toff): note_offset %g (expected 0)", dis.note_offset);
 }
 
+// a released key's velocity still reading positive doesn't reach its voice: no rate above 0 at
+// pressure 0 (awva/controls.h); a release velocity does
+static void t_release_rate() {
+	const int b = K(30);
+	key(b, 0.5f, 0.2f);
+	const int v = voice_playing(dis.buttons[b].note, 1e-3f);
+	EXPECT(v >= 0, "key 30 has no internal voice");
+	if (v < 0) return;
+	key(b, 0.0f, 0.3f);
+	EXPECT(vc[v].pres == 0.0f && vc[v].vpres == 0.0f, "released with velocity +0.3: pres %g vpres %g (expected 0, 0)", vc[v].pres, vc[v].vpres);
+	key(b, 0.5f, 0.2f);
+	const int w = voice_playing(dis.buttons[b].note, 1e-3f);
+	EXPECT(w >= 0, "key 30 again has no internal voice");
+	if (w < 0) return;
+	key(b, 0.0f, -0.25f);
+	EXPECT(vc[w].pres == 0.0f && std::fabs(vc[w].vpres + 0.25f) < 1e-3f, "released with velocity -0.25: pres %g vpres %g", vc[w].pres, vc[w].vpres);
+}
+
 // SC-05: pressure hysteresis (MPE channel pressure)
 static void t_sc05_pres_hyst() {
 	const int b = K(30);
@@ -656,8 +673,8 @@ static void t_sc10_normal_internal() {
 		if (v < 0) continue;
 		seen |= 1 << v;
 		EXPECT(std::fabs(vc[v].pres - lrintf(p[i] * 0x1fff) / 8191.0f) < 1e-5f, "key %d pres %g", i, vc[v].pres);
-		EXPECT(std::fabs(vc[v].but_x - xs) < 1e-5f, "key %d x %g", i, vc[v].but_x);
-		EXPECT(std::fabs(vc[v].but_y - ys) < 1e-5f, "key %d y %g", i, vc[v].but_y);
+		const float ya = std::fmax(std::fabs(ys) - 0.35f, 0.0f) / 0.65f; // (the tilt crosstalk removed)
+		EXPECT(std::fabs(vc[v].but_y - (ys < 0 ? -ya : ya)) < 1e-5f, "key %d y %g", i, vc[v].but_y);
 		EXPECT(vc[v].vpres == 0.0f, "key %d vpres %g", i, vc[v].vpres);
 	}
 	EXPECT(__builtin_popcount(seen) == 3, "the keys share voices");
@@ -1188,7 +1205,7 @@ static void t_mi_mpe_note() {
 	EXPECT(v >= 0, "MIDI note 60 doesn't sound");
 	if (v < 0) return;
 	EXPECT(near(vc[v].pres, 100 / 127.0f) && near(vc[v].vpres, 100 / 127.0f), "note-on: pres %g vpres %g (velocity 100: 0.787)", vc[v].pres, vc[v].vpres);
-	EXPECT(vc[v].but_x == 0.0f && vc[v].but_y == 0.0f, "x %g y %g", vc[v].but_x, vc[v].but_y);
+	EXPECT(vc[v].but_y == 0.0f, "y %g", vc[v].but_y);
 	chan_pres(1, 64);
 	EXPECT(near(vc[v].pres, 64 / 127.0f), "channel pressure 64: pres %g", vc[v].pres);
 	ticks(10);
@@ -1326,8 +1343,8 @@ static void t_mi_render() {
 	auto run = [&](int blocks) {
 		float peak = 0;
 		for (int k = 0; k < blocks; k++) {
-			for (int v = 0; v < VOICECOUNT; v++) e.vc[v] = {vc[v].note, vc[v].pres, vc[v].vpres, vc[v].but_x, vc[v].but_y};
-			e.g = {1.0f, 0, 0, 0, 0, 0, 0, pedal_f};
+			for (int v = 0; v < VOICECOUNT; v++) e.vc[v] = {vc[v].note, vc[v].pres, vc[v].vpres, vc[v].but_y, 0.0f, 0.0f, static_cast<uint8_t>(vc[v].pres > 0.0f)};
+			e.g = {pedal_f, {1.0f, {0, 0, 0}}};
 			float out[strisy::BLOCK];
 			strisy::process(e, out);
 			for (float x : out) peak = std::fabs(x) > peak ? std::fabs(x) : peak;
@@ -1409,7 +1426,7 @@ static int replay(int argc, char** argv) {
 		}
 		for (int v = 0; v < VOICECOUNT; v++)
 			if (memcmp(&vc[v], &last[v], sizeof(VC)) != 0) {
-				snprintf(buf, sizeof buf, "S %.4f k%d v%d %.6g %.6g %.6g %.6g %.6g\n", t, id, v, vc[v].note, vc[v].pres, vc[v].vpres, vc[v].but_x, vc[v].but_y);
+				snprintf(buf, sizeof buf, "S %.4f k%d v%d %.6g %.6g %.6g %.6g\n", t, id, v, vc[v].note, vc[v].pres, vc[v].vpres, vc[v].but_y);
 				out(buf);
 				last[v] = vc[v];
 			}
@@ -1873,6 +1890,7 @@ static const Scenario scenarios[] = {
     {"sc02_switch_held", t_sc02_switch_held},
     {"sc03_mono_delay", t_sc03_mono_delay},
     {"sc04_toff_stale", t_sc04_toff_stale},
+    {"release_rate", t_release_rate},
     {"sc05_pres_hyst", t_sc05_pres_hyst},
     {"sc05_pres_hyst_normal", t_sc05_pres_hyst_normal},
     {"sc06_pingpong", t_sc06_pingpong},

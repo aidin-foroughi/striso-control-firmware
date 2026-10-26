@@ -9,9 +9,8 @@
 #   striso_py   tools/striso.py's UF2 and config record handling (no board needed)
 #   config_schema   tools/config_schema.py against the schema and tests/golden/firmware_bytes.txt
 #   render.<voice>[.p<preset>].<performance>   every engine and preset renders the default
-#               performance, the stale-vpres performance and the recorded key streams
-#               (tools/harness/rec) through the SDK's renderer (sdk/: awva_render, the engines'
-#               contract): finite, peak <= 8, a silent idle tail after the stale release, and the
+#               performance and the recorded key streams (tools/harness/rec) through the SDK's
+#               renderer (sdk/: awva_render, the engines' contract): finite, peak <= 8, and the
 #               golden checksum (tests/golden/renders.txt) so any change of the DSP's output is
 #               caught. After an intended change: tools/update_goldens.sh
 
@@ -35,7 +34,6 @@ add_executable(striso_tests
   test_preset_loader.cpp
   test_settings_keys.cpp
   test_voice_keys.cpp
-  test_legato.cpp
   test_led_view.cpp
   test_ump_stream.cpp
   test_tuning.cpp
@@ -311,10 +309,6 @@ endforeach()
 file(GLOB _recordings "${AWVA_HARNESS_DIR}/rec/*.csv")
 list(SORT _recordings)
 
-# a released voice's stale positive vpres must not keep it sounding (synth_control leaves it):
-# silent and idle 12 s after the release at 1 s (the longest preset release, va pad, ends ~9.5 s)
-set(STRISO_STALE_SILENT_AFTER 12)
-
 function(_render_test name)
   set(args --nv 10 --check --golden-name ${name} ${ARGN})
   if(STRISO_GOLDEN)
@@ -348,7 +342,6 @@ foreach(v IN LISTS AWVA_ENGINES)
       set(parg --preset ${p})
     endif()
     _render_test(render.${tag}.default --engine ${v} --perf default ${parg})
-    _render_test(render.${tag}.stale --engine ${v} --perf stale ${parg} --silent-after ${STRISO_STALE_SILENT_AFTER})
     foreach(rec IN LISTS _recordings)
       get_filename_component(rn "${rec}" NAME_WE)
       string(REGEX REPLACE "^play_" "" rn "${rn}")
@@ -363,10 +356,6 @@ endforeach()
 _render_test(render.strisy.fx --engine strisy --perf default --fx)
 _render_test(render.va.p5.fx --engine va --perf default --preset 5 --fx)
 
-# Known: strisy (the port of the original synth.dsp) keeps sounding a released voice whose last
-# vpres stayed positive, at a constant level (0.25 for vpres 0.25), as synth.dsp does. The voice
-# engines ignore positive vpres while pres == 0; strisy is kept bit-identical to synth.dsp.
-set_tests_properties(render.strisy.stale PROPERTIES DISABLED TRUE)
 
 # synth_control.cpp on the PC: review scenarios and recorded key streams through the message path
 add_subdirectory(synth_control)

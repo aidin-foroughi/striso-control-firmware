@@ -1,7 +1,7 @@
 // Engines loaded from their component libraries (sv_options.engine_dir: the engines repository's
 // components) on the virtual board, next to the compiled-in ones: they are listed after them, and
 // the accordion and the trumpet loaded render as compiled in (in 24-bit PCM), through the board's
-// synth thread (its voice controls, its track_key), over every preset and the scripted
+// synth thread (its voice controls, their gates), over every preset and the scripted
 // performances, and the key takes.
 #include <algorithm>
 #include <cmath>
@@ -89,18 +89,18 @@ void render_pair(Board& a, int ea, Board& x, int ex, sdk::Player& player, double
 	x.to_block();
 	sv_select_voice(a.b, ea);
 	sv_select_voice(x.b, ex);
-	std::vector<dsp::VoiceControls> vc(NV, dsp::voice_at_rest);
-	dsp::GlobalControls g = dsp::globals_at_rest;
+	std::vector<dsp::NoteControls> vc(NV, dsp::note_at_rest);
+	dsp::InstrumentControls g = dsp::instrument_at_rest;
 	const int blocks = static_cast<int>(seconds * SR / BLK);
 	std::vector<float> oa(static_cast<size_t>(blocks) * BLK), ox(oa.size());
 	for (int k = 0; k < blocks; k++) {
 		player.block(k, vc.data(), g);
 		for (int v = 0; v < NV; v++) {
-			const float c[5] = {vc[v].note, vc[v].pres, vc[v].vpres, vc[v].but_x, vc[v].but_y};
+			const float c[5] = {vc[v].pitch, vc[v].pressure, vc[v].pressure_rate, 0.0f, vc[v].timbre};
 			sv_set_engine_controls(a.b, v, c);
 			sv_set_engine_controls(x.b, v, c);
 		}
-		const float gv[8] = {g.acc_abs, g.acc_x, g.acc_y, g.acc_z, g.rot_x, g.rot_y, g.rot_z, g.pedal};
+		const float gv[8] = {g.motion.accel_g, 0.0f, 0.0f, -1.0f, g.motion.spin[0], g.motion.spin[1], g.motion.spin[2], g.sustain};
 		sv_set_engine_controls(a.b, -1, gv);
 		sv_set_engine_controls(x.b, -1, gv);
 		REQUIRE(sv_render_taps(a.b, BLK, nullptr, &oa[static_cast<size_t>(k) * BLK], nullptr) == BLK);
@@ -143,7 +143,7 @@ TEST_CASE("external engines: accordion and trumpet loaded render as compiled in,
 		REQUIRE(e.size() % 2 == 0);
 		const size_t presets = e.size() / 2;
 		for (size_t p = 0; p < presets; p++) {
-			for (const char* perf : {"default", "stale", id}) {
+			for (const char* perf : {"default", id}) {
 				std::string err;
 				auto pl = sdk::scripted_player(perf, NV, SR, &err);
 				if (!pl) continue;

@@ -105,7 +105,7 @@ int main(int argc, char** argv) {
 	std::vector<Ramp> ramps;
 	static Fx fxa;
 	static awva::Memory<Fx> fxmem;
-	fxa.init(fxmem.fast, fxmem.large, SAMPLERATE);
+	fxa.init(fxmem.stream, fxmem.bulk, SAMPLERATE);
 	fx::Engine& fe = fxa.e; // (its internals: the parameters at time 0 apply without a fade)
 	for (int a = 2; a < argc; a++) {
 		std::string s = argv[a];
@@ -145,11 +145,11 @@ int main(int argc, char** argv) {
 	static Engine e;
 	static awva::Memory<Engine> mem;
 	const int nv = 6;
-	e.init(mem.fast, mem.large, SAMPLERATE, nv);
+	e.init(mem.stream, mem.bulk, SAMPLERATE, nv);
 	if (preset >= 0) e.set_preset(preset);
-	awva::VoiceControls vc[NVOICES_MAX];
-	for (int i = 0; i < nv; i++) vc[i] = awva::voice_at_rest;
-	awva::GlobalControls gc = awva::globals_at_rest;
+	awva::NoteControls vc[NVOICES_MAX];
+	for (int i = 0; i < nv; i++) vc[i] = awva::note_at_rest;
+	awva::InstrumentControls gc = awva::instrument_at_rest;
 	const int nin = (int)(seconds * SAMPLERATE / BLOCK);
 	const int nblocks = nin + (int)(tail * SAMPLERATE / BLOCK);
 	std::vector<float> dry((size_t)nblocks * BLOCK), wet((size_t)nblocks * BLOCK * 2);
@@ -167,20 +167,19 @@ int main(int argc, char** argv) {
 			if (b < nin) {
 				block_controls(b % perf_blocks, v, nv, g);
 				for (int i = 0; i < nv; i++) {
-					vc[i].note = v[i].note;
-					vc[i].pres = v[i].pres;
-					vc[i].vpres = v[i].vpres;
-					vc[i].but_x = v[i].but_x;
-					vc[i].but_y = v[i].but_y;
+					vc[i].pitch = v[i].note;
+					vc[i].pressure = v[i].pres;
+					vc[i].pressure_rate = v[i].vpres;
+					vc[i].timbre = v[i].but_y;
 				}
-				gc = {g[0], g[1], g[2], g[3], g[4], g[5], g[6], g[7]};
+				gc = {g[7], {g[0], {g[4], g[5], g[6]}}};
 			} else {
 				for (int i = 0; i < nv; i++) {
-					vc[i].pres = 0;
-					vc[i].vpres = 0;
+					vc[i].pressure = 0;
+					vc[i].pressure_rate = 0;
 				}
 			}
-			for (int i = 0; i < nv; i++) awva::track_key(vc[i]);
+			for (int i = 0; i < nv; i++) vc[i].gate = vc[i].pressure > 0.0f;
 			float* const eo[1] = {in};
 			e.process(vc, gc, eo);
 			for (int n = 0; n < BLOCK; n++) in[n] *= (float)gain;

@@ -1,7 +1,7 @@
 // One MIDI file through the firmware's path (USB MIDI in on the virtual board: PExReceive ->
 // MidiInMsgHandler -> the control thread -> synth_control's MIDI note input -> the synth thread's
 // controls) and through the SDK's shell (sdk::Shell, its MidiVoices): both run the one mapping,
-// awva/midi_in.h (the notes, the instrument's messages) and voice_allocator.h (the voices),
+// awva/ump.h (the decoder: the notes, the instrument's messages) and voice_allocator.h (the voices),
 // so the engine controls are the same, bit for bit, every time the notes have settled after an
 // event (the strikes faded). The expressive performance: MPE notes with their bend, pressure and
 // timbre, the master channel's notes with the mod wheel and poly pressure, the instrument's bend,
@@ -120,20 +120,24 @@ void compare(std::span<const sdk::MidiEvent> performance, const char* path) {
 	shell.process(l.data(), r.data(), static_cast<int>(l.size()));
 
 	int moment = 0, compared = 0, sounding = 0;
+	bool pedal = false; // a CC64 came (before it, the board's pedal input reads its own resting value)
 	for (const auto& [t, msgs] : groups) {
 		CAPTURE(t);
 		const std::vector<uint8_t> p = packets(msgs);
 		REQUIRE(sv_midi_write(bd.b, p.data(), static_cast<int32_t>(p.size())) == static_cast<int32_t>(p.size()));
 		bd.run_ms(SETTLE_MS);
-		for (const sdk::MidiEvent& m : msgs) shell.midi(m.bytes, m.len);
+		for (const sdk::MidiEvent& m : msgs) {
+			shell.midi(m.bytes, m.len);
+			pedal |= m.len == 3 && (m.bytes[0] & 0xf0) == 0xb0 && m.bytes[1] == 64;
+		}
 		shell.process(l.data(), r.data(), static_cast<int>(l.size()));
 
 		sv_state st{};
 		st.size = sizeof st;
 		REQUIRE(sv_get_state(bd.b, &st) >= 0);
 		for (int v = 0; v < NV; v++) {
-			const awva::VoiceControls& c = shell.controls()[v];
-			const float mine[5] = {c.note, c.pres, c.vpres, c.but_x, c.but_y};
+			const awva::NoteControls& c = shell.controls()[v];
+			const float mine[5] = {c.pitch, c.pressure, c.pressure_rate, 0.0f, c.timbre};
 			CAPTURE(moment);
 			CAPTURE(v);
 			CAPTURE(st.controls[v][0]);
@@ -144,7 +148,7 @@ void compare(std::span<const sdk::MidiEvent> performance, const char* path) {
 			sounding += mine[1] > 0.0f;
 			compared++;
 		}
-		CHECK(std::memcmp(&st.globals[7], &shell.globals().pedal, sizeof(float)) == 0);
+		if (pedal) CHECK(std::memcmp(&st.globals[7], &shell.globals().sustain, sizeof(float)) == 0);
 		moment++;
 	}
 	CHECK(compared == NV * static_cast<int>(groups.size()));

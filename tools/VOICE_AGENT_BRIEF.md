@@ -118,8 +118,8 @@ The tools are in that checkout's `tools/`; the worktrees are next to it in `../w
   A preset change overwrites the parameters with the preset's values.
 - **Stereo:** after the voice engine the master effects (`fx.h`, mono in, stereo out) run;
   voice engines stay mono.
-- **Release behaviour:** after a key release the firmware leaves the voice's last `vpres` in place;
-  ignore positive vpres while pres == 0 (test with tools/harness/perf_stale.h).
+- **Release behaviour:** a released voice's `pressure_rate` is never above 0 while its `pressure` is 0
+  (the host keeps it so: awva's `controls.h`); an engine reads the rate as it comes.
 - `tools/harness/compare.py --wav` now writes WAVs scaled x0.25 like the board.
 - The build's stack guard follows the call graph (tools/stackcheck.py).
 

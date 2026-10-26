@@ -46,7 +46,7 @@ extern "C" {
 #include "tuning.h"
 #include "chprintf.h"
 #include "messaging.hpp"
-#include "awva/midi_in.h"
+#include "awva/ump.h"
 #include "striso_dsp/ump_out.h"
 #include "ump_stream.hpp"
 #include "awva/voice_allocator.h"
@@ -62,11 +62,22 @@ extern "C" {
 #endif
 
 #define BUTTONCOUNT 68
-// notes from MIDI in: Button slots BUTTONCOUNT.. (they share the internal synth voices with the keys)
+// notes from MIDI in: Button slots BUTTONCOUNT.., the MIDI decoder's note slots (they share the
+// internal synth voices with the keys)
 #define MIDI_IN_NOTES 16
-static_assert(MIDI_IN_NOTES == awva::midi::NOTES, "a Button slot per MIDI in note");
 #define MAX_PORTAMENTO_BUTTONS 8
 static constexpr uint8_t MIDI_C_ALL_SOUND_OFF = 0x78;  // (midi.h has All Notes Off, 0x7b)
+
+// The keys' tilt crosstalk, which the host removes (awva's engines take the timbre as it comes):
+// pressing fast tilts a key forward by itself, up to ~0.5 in recordings of staccato playing. A
+// tilt up to KEY_TILT_DEAD reads as none, and the rest is rescaled to reach 1 again. (This was
+// bowed's tilt_dead, 0.35 in every preset; it now applies to every engine.)
+static constexpr float KEY_TILT_DEAD = 0.35f;
+static float key_timbre(float y) {
+    const float yin = y > 1.0f ? 1.0f : (y < -1.0f ? -1.0f : y);
+    const float ya = fmaxf(fabsf(yin) - KEY_TILT_DEAD, 0.0f) / (1.0f - KEY_TILT_DEAD);
+    return yin < 0.0f ? -ya : ya;
+}
 
 // the estimated volume's decay per tick (the MIDI voices'; the internal synth's: voice_allocator.h)
 #define VOL_TICK (awva::voices::LEVEL_STEP)
@@ -469,70 +480,62 @@ class Instrument {
             }
             synth_interface = si;
             set_volume(volume_linear);
-            midi_in.set_id_base(BUTTONCOUNT);  // a MIDI note's id: its Button after the keys
         }
 
         /*
-         * The internal synth is played in MIDI 2.0: the Striso UMP profile (awva/ump.h).
-         * The keys (update_synth_voice) and MIDI in (awva/midi_in.h: MIDI 1.0, MPE, the
-         * up-converter shared with the SDK's hosts) send it; one decoder (synth_in) gives the
-         * engines their controls. A note's id is its Button: a key 0 .. BUTTONCOUNT-1, a MIDI in
-         * note BUTTONCOUNT + its slot. MIDI notes take an internal voice from the same pool as the
-         * keys (get_synth_voice), so keys and MIDI notes steal from each other by the same rule;
-         * nothing of them goes out as MIDI. The Instrument is the decoder's host (the note_*
-         * calls below) and midi_in's (ump, echoed, bend_range); the instrument's bend, the bend
-         * range (RPN 0), the zone (MCM) and the other CCs are midi_in_message's. Sustain (CC64)
-         * is the pedal, as before.
+         * The internal synth's notes. A key writes its voice's controls itself (update_synth_voice:
+         * its pitch with the x bend; its pressure, velocity and y times the sensitivities). MIDI in
+         * (MIDI 1.0, MPE and MIDI 2.0, as UMP) goes through awva's decoder (awva/ump.h: midi_in),
+         * whose MIDI_IN_NOTES note slots are the Buttons BUTTONCOUNT.. : a MIDI note's id is its
+         * Button. MIDI notes take an internal voice from the same pool as the keys
+         * (get_synth_voice), so keys and MIDI notes steal from each other by the same rule; nothing
+         * of them goes out as MIDI. The decoder's host is MidiInHost (below): its notes' calls are
+         * MidiNotes' (here), its instrument messages (the bend range, the MPE zone, the
+         * instrument's bend, CC64: the pedal) MidiInHost's own; the other CCs are
+         * midi_in_message's.
          */
-        awva::midi::NoteInput midi_in;
-        awva::ump::Decoder<BUTTONCOUNT + MIDI_IN_NOTES> synth_in;
-        awva::ump::StandardOut<BUTTONCOUNT> ump_out;  // MIDI mode midi2: the keys as MIDI 2.0 (ump_out.h)
-        bool key_out[BUTTONCOUNT] = {};                   // a key's Note On went out on MIDI 2.0
-        bool key_sounding[BUTTONCOUNT] = {};  // a key's Note On went out (its Note Off not yet)
+        awva::ump::Decoder<MIDI_IN_NOTES> midi_in;
+        striso::StandardOut<BUTTONCOUNT> ump_out;  // MIDI mode midi2: the keys as MIDI 2.0 (ump_out.h)
+        bool key_out[BUTTONCOUNT] = {};            // a key's Note On went out on MIDI 2.0
 
-        // the decoder's host: the touch factors are the keys' sensitivities, a MIDI note's 1
-        awva::ump::Touch touch(int id) const {
-            return id < BUTTONCOUNT ? awva::ump::Touch{pres_sensitivity, velo_sensitivity, y_sensitivity}
-                                    : awva::ump::Touch{1.0f, 1.0f, 1.0f};
-        }
+        // the decoder's calls for its notes: slot n is Button BUTTONCOUNT + n
+        struct MidiNotes {
+            Instrument& d;
+            void note_started(int id, const awva::NoteControls& c) { d.midi_note_started(BUTTONCOUNT + id, c); }
+            void note_changed(int id, const awva::NoteControls& c) { d.midi_note_changed(BUTTONCOUNT + id, c); }
+            void note_silenced(int id) { d.silence_synth_voice(BUTTONCOUNT + id); }
+            void note_dropped(int id) { d.midi_note_dropped(BUTTONCOUNT + id); }
+        };
 
-        // a MIDI note starts: its Button, its level, a voice (a key's voice is the key logic's)
-        void note_started(int id, const awva::ump::NoteSignals& n) {
-            if (id < BUTTONCOUNT) return;
+        // a MIDI note starts: its Button, its level, a voice
+        void midi_note_started(int id, const awva::NoteControls& c) {
             Button& b = buttons[id];
             b.state = STATE_ON;
-            b.vpres = n.vpres;
-            b.pres = n.pres;
-            b.but_x = n.but_x;
+            b.vpres = c.pressure_rate;
+            b.pres = c.pressure;
+            b.but_x = 0.0f;
             synth_alloc.set_level(id, b.pres + b.vpres);  // a new note: no old estimate
             get_synth_voice(id);  // (-1: every voice plays a louder held note)
         }
 
-        void note_changed(int id, const awva::ump::NoteSignals& n) {
-            if (id >= BUTTONCOUNT) {
-                Button& b = buttons[id];
-                b.state = n.on ? STATE_ON : STATE_OFF;
-                b.note = n.note;
-                b.pres = n.pres;
-                b.vpres = n.vpres;
-                b.but_x = n.but_x;
-                b.but_y = n.but_y;
-                b.vol0 = b.state == STATE_ON ? b.pres + b.vpres : -1.0f;
-                synth_alloc.raise_level(id, b.vol0);
-            }
-            write_synth_voice(id, n);
+        void midi_note_changed(int id, const awva::NoteControls& c) {
+            Button& b = buttons[id];
+            b.state = c.gate ? STATE_ON : STATE_OFF;
+            b.note = c.pitch;
+            b.pres = c.pressure;
+            b.vpres = c.pressure_rate;
+            b.but_x = 0.0f;
+            b.but_y = c.timbre;
+            b.vol0 = b.state == STATE_ON ? b.pres + b.vpres : -1.0f;
+            synth_alloc.raise_level(id, b.vol0);
+            write_synth_voice(id, c);
         }
 
-        void note_silenced(int id) { silence_synth_voice(id); }
-
-        void note_dropped(int id) {
+        void midi_note_dropped(int id) {
             silence_synth_voice(id);
             buttons[id].state = STATE_OFF;
             buttons[id].vol0 = -1.0f;
         }
-
-        // midi_in's host: its packets go to the decoder (flushed after each message)
-        void ump(const awva::ump::Packet& p) { synth_in.packet(p); }
 
         bool echoed(int channel) const { return note_out_recently(channel); }  // (SC-16)
 
@@ -601,8 +604,8 @@ class Instrument {
         // the panic key: every note and sound off, MIDI and internal
         void panic(void) {
             end_all_notes();
-            midi_in.all_off(*this);
-            synth_in.flush(*this);
+            MidiNotes h{*this};
+            midi_in.all_off(h);
 #ifdef USE_MIDI_OUT
             // the MPE master channel, and every channel of the mode
             int first = config.midi_mode == MIDI_MODE_MPE && midi_channel_offset >= 1 ? -1 : 0;
@@ -1180,9 +1183,12 @@ class Instrument {
         // the note of but goes on with key to (portamento and free transpose hand-overs)
         void hand_over_synth_voice(int but, int to) { synth_alloc.hand_over(but, to); }
 
-        // a key's controls in the Striso UMP profile: pitch (with the tilt's bend), pres, vpres,
-        // x, y, and its Note On / Off as its state changes; through the decoder to its internal
-        // voice (if it still has one), and in MIDI mode midi2 to the MIDI 2.0 out
+        // a key's controls: to its internal voice (if it still has one) its pitch with the x bend,
+        // its pressure, velocity and y times their sensitivities (y within -1 .. 1, its tilt
+        // crosstalk removed: key_timbre); in MIDI mode midi2 to the MIDI 2.0 out as they are, and
+        // its Note On / Off as its state changes.
+        // A released key's velocity can stay positive (its last reading): the engines get none
+        // above 0 while the pressure is 0 (awva/controls.h: a released note doesn't strike).
         void update_synth_voice(int but) {
             const Button& b = buttons[but];
             float pb = 0.0f;
@@ -1190,26 +1196,16 @@ class Instrument {
                 pb = bend_sensitivity * pow3(b.but_x);
             }
             const bool on = b.state == STATE_ON;
-            awva::ump::Packet p[6] = {
-                awva::ump::pitch_packet(but, b.note + pb),
-                awva::ump::pres_packet(but, b.pres),
-                awva::ump::signed_packet(but, awva::ump::ctl_vpres, b.vpres),
-                awva::ump::signed_packet(but, awva::ump::ctl_x, b.but_x),
-                awva::ump::signed_packet(but, awva::ump::ctl_y, b.but_y),
-                {0, 0}};
-            int n = 5;
-            if (on != key_sounding[but]) {
-                p[n++] = on ? awva::ump::note_on_packet(but, b.vpres, false) : awva::ump::note_off_packet(but);
-                key_sounding[but] = on;
-            }
 #ifdef USE_INTERNAL_SYNTH
-            for (int k = 0; k < n; k++) synth_in.packet(p[k]);
-            synth_in.flush(*this);
+            const float pres = b.pres * pres_sensitivity, rate = b.vpres * velo_sensitivity;
+            write_synth_voice(but, awva::NoteControls{b.note + pb, pres, pres > 0.0f ? rate : (rate < 0.0f ? rate : 0.0f),
+                                                      key_timbre(b.but_y * y_sensitivity), 0.0f, 0.0f,
+                                                      static_cast<uint8_t>(on ? 1 : 0)});
 #endif
             if (config.midi2) {
-                for (int k = 0; k < 5; k++) ump_out.packet(p[k]);
+                ump_out.controls(but, {b.note + pb, b.pres, b.vpres, b.but_x, b.but_y});
                 if (on != key_out[but]) {
-                    ump_out.packet(on ? awva::ump::note_on_packet(but, b.vpres, false) : awva::ump::note_off_packet(but));
+                    ump_out.set_on(but, on, b.vpres);
                     key_out[but] = on;
                 }
                 ump_out.flush(*this);
@@ -1226,7 +1222,7 @@ class Instrument {
             for (int but = 0; but < BUTTONCOUNT; but++) {
                 const bool on = buttons[but].state == STATE_ON;
                 if (on == key_out[but] || (on && !config.midi2)) continue;
-                ump_out.packet(on ? awva::ump::note_on_packet(but, buttons[but].vpres, false) : awva::ump::note_off_packet(but));
+                ump_out.set_on(but, on, buttons[but].vpres);
                 key_out[but] = on;
                 any = true;
             }
@@ -1275,8 +1271,8 @@ class Instrument {
             return n;
         }
 
-        // the decoded controls of note id to its voice (if it still has one)
-        void write_synth_voice(int id, const awva::ump::NoteSignals& n) {
+        // note id's controls to its voice (if it still has one)
+        void write_synth_voice(int id, const awva::NoteControls& n) {
 #ifdef USE_INTERNAL_SYNTH
             if (legato) {
                 write_legato_voice(id, n);
@@ -1286,11 +1282,10 @@ class Instrument {
             if (voice < 0 || !synth_interface) {
                 return;
             }
-            *(synth_interface->note[voice])  = n.note;
-            *(synth_interface->pres[voice])  = n.pres;
-            *(synth_interface->vpres[voice]) = n.vpres;
-            *(synth_interface->but_x[voice]) = n.but_x;
-            *(synth_interface->but_y[voice]) = n.but_y;
+            *(synth_interface->note[voice])  = n.pitch;
+            *(synth_interface->pres[voice])  = n.pressure;
+            *(synth_interface->vpres[voice]) = n.pressure_rate;
+            *(synth_interface->but_y[voice]) = n.timbre;
 #else
             (void)id;
             (void)n;
@@ -1300,11 +1295,11 @@ class Instrument {
         // mono legato: the one voice plays the newest held note, at the strongest held note's
         // pressure; a release returns to the newest still held (no new attack); the last
         // note's release is the voice's
-        void write_legato_voice(int id, const awva::ump::NoteSignals& n) {
+        void write_legato_voice(int id, const awva::NoteControls& n) {
 #ifdef USE_INTERNAL_SYNTH
             legato_notes.note(id, n);
             if (!synth_interface) return;
-            awva::ump::NoteSignals s = n;
+            awva::NoteControls s = n;
             if (legato_notes.empty()) {
                 if (synth_alloc.voice(id) < 0) return;  // (a note the voice had left: nothing)
             } else {
@@ -1312,11 +1307,10 @@ class Instrument {
                 if (synth_alloc.voice(top) < 0) synth_alloc.take(top, 0);
                 s = legato_notes.signals();
             }
-            *(synth_interface->note[0])  = s.note;
-            *(synth_interface->pres[0])  = s.pres;
-            *(synth_interface->vpres[0]) = s.vpres;
-            *(synth_interface->but_x[0]) = s.but_x;
-            *(synth_interface->but_y[0]) = s.but_y;
+            *(synth_interface->note[0])  = s.pitch;
+            *(synth_interface->pres[0])  = s.pressure;
+            *(synth_interface->vpres[0]) = s.pressure_rate;
+            *(synth_interface->but_y[0]) = s.timbre;
 #else
             (void)id;
             (void)n;
@@ -1340,20 +1334,13 @@ class Instrument {
 #endif
         }
 
-        // end the internal sound of key but's note (its key is still held): through the decoder
-        void silence_key(int but) {
-#ifdef USE_INTERNAL_SYNTH
-            synth_in.packet(awva::ump::management_packet(but, awva::ump::PNM_SILENCE));
-            synth_in.flush(*this);
-#else
-            (void)but;
-#endif
-        }
+        // end the internal sound of key but's note (its key is still held)
+        void silence_key(int but) { silence_synth_voice(but); }
 
-        // the decoder's: the internal sound of note id's voice ends
+        // the internal sound of note id's voice ends
         void silence_synth_voice(int but) {
 #ifdef USE_INTERNAL_SYNTH
-            if (legato) legato_notes.note(but, awva::ump::NoteSignals{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, false});
+            if (legato) legato_notes.note(but, awva::NoteControls{});
             const int voice = synth_alloc.voice(but);
             if (voice >= 0 && synth_interface) {
                 *(synth_interface->pres[voice])  = 0.0f;
@@ -1764,7 +1751,10 @@ int synth_message(int size, int* msg) {
         if (id == IDI_VOICE_KEY && size >= 3) voice_key_apply(msg[0], (msg[1] & 0xff) | (msg[2] & 0xff) << 8);
 #endif
         if (id == IDI_MIDI_IN && size >= 3) midi_in_message(msg[0], msg[1], msg[2]);
-        if (id == IDI_MIDI_IN_TICK) dis.synth_in.tick(dis);
+        if (id == IDI_MIDI_IN_TICK) {
+            Instrument::MidiNotes h{dis};
+            dis.midi_in.tick(h);
+        }
         if (id == IDI_UMP_OUT_RETRY) (void)dis.ump_offs_flush();
         if (id == IDI_UMP_IN && size >= 4) {
             const auto word = [](int hi, int lo) { return (uint32_t)(uint16_t)hi << 16 | (uint16_t)lo; };
@@ -2686,14 +2676,11 @@ int UmpInMsgHandler(midi_device_t dev, const uint32_t* words, int n) {
 }
 
 /*
- * The host of MIDI in's instrument messages (awva::midi::InstrumentInput: the RPN select, the
- * bend range, the MCM, the instrument's bend, the pedal): what follows from them on the board.
- * (The notes' messages: dis is NoteInput's host.)
+ * The MIDI decoder's host (awva/ump.h): its notes are the Instrument's (MidiNotes), its instrument
+ * messages (the bend range, the MCM, the instrument's bend, the pedal) what follows from them on
+ * the board.
  */
-struct MidiInInstrument {
-    Instrument& d;
-    // NoteInput's host: the Instrument's
-    void ump(const awva::ump::Packet& p) { d.ump(p); }
+struct MidiInHost : Instrument::MidiNotes {
     bool echoed(int channel) const { return d.echoed(channel); }
     float bend_range() const { return d.bend_range(); }
     // the MPE master channel's own range (2) is not the notes'
@@ -2712,16 +2699,56 @@ struct MidiInInstrument {
             d.channels_changed();
         }
     }
-    void set_pedal(float p) { *d.synth_pedal() = p; }
+    void set_sustain(float p) { *d.synth_pedal() = p; }
     // the channels the Striso sends its notes' bends on: their bend is an echo (SC-16)
     bool bends_out_on(int channel) const { return note_channel(channel); }
     // the instrument's bend is on top of the tuning's offset, the preset's and the fine tune (it
     // replaced them all, SC-15)
     void bend_moved(float delta) { d.note_offset += delta; }
+    // motion from MIDI in: none (the board's motion is its own sensors')
+    void set_accel(float) {}
+    void set_spin(int, float) {}
 };
 
-// the bend range, the MCM, the instrument's bend, the pedal (and the RPN select per channel)
-static awva::midi::InstrumentInput instrument_in;
+// a MIDI 1.0 message the decoder reads: the notes' messages, the pitch bend, CC1 and CC74 (the
+// notes' timbre), the RPN select and data entry (the bend range, the MCM), CC64
+static bool decoder_reads(uint8_t status, uint8_t cc) {
+    switch (status) {
+    case MIDI_NOTE_OFF:
+    case MIDI_NOTE_ON:
+    case MIDI_POLY_PRESSURE:
+    case MIDI_CHANNEL_PRESSURE:
+    case MIDI_PITCH_BEND: return true;
+    case MIDI_CONTROL_CHANGE: return cc == 1 || cc == 74 || cc == 6 || cc == 64 || (cc >= 0x62 && cc <= 0x65);
+    default: return false;
+    }
+}
+
+// a MIDI 2.0 message the decoder reads: the same, the per-note controllers and the registered and
+// assignable controllers (MIDI 2.0's RPN and NRPN)
+static bool decoder_reads2(uint8_t op, uint8_t cc) {
+    using namespace awva::ump;
+    switch (op) {
+    case op_note_off:
+    case op_note_on:
+    case op_poly_pressure:
+    case op_channel_pressure:
+    case op_pitch_bend:
+    case op_registered_pnc:
+    case op_assignable_pnc:
+    case op_registered_controller:
+    case op_assignable_controller: return true;
+    case op_control_change: return cc == 1 || cc == 74 || cc == 64;
+    default: return false;
+    }
+}
+
+// one UMP packet to the decoder, then its calls
+static void midi_in_packet(const uint32_t* w) {
+    MidiInHost h{{dis}};
+    dis.midi_in.packet(h, w);
+    dis.midi_in.flush(h);
+}
 
 static void mode_message(uint8_t channel, uint8_t cc, uint8_t value);
 
@@ -2743,17 +2770,13 @@ static void midi_in_message(uint8_t status, uint8_t data1, uint8_t data2) {
         (void)messaging::send(Source::midi, channel, status >> 4, data1, data2);
     }
 
-    if (status != 0xf0 && dis.midi_in.message(dis, channel, status, data1, data2)) {
-        dis.synth_in.flush(dis);
+    // (CC1 and CC74 are the notes': the decoder knows their echo by its channel)
+    if (status == MIDI_CONTROL_CHANGE && data1 != 1 && data1 != 74 && echoed_cc(channel, data1)) {
         return;
     }
-    if (status == MIDI_CONTROL_CHANGE && echoed_cc(channel, data1)) {
-        return;
-    }
-
-    MidiInInstrument host{dis};
-    if (status != 0xf0 && instrument_in.message(host, dis.midi_in, channel, status, data1, data2)) {
-        dis.synth_in.flush(dis);  // (the instrument's bend moved the MIDI notes)
+    if (decoder_reads(status, data1)) {
+        const uint32_t w = 0x20000000u | (uint32_t)(status | channel) << 16 | (uint32_t)data1 << 8 | data2;
+        midi_in_packet(&w);
         return;
     }
 
@@ -2764,7 +2787,7 @@ static void midi_in_message(uint8_t status, uint8_t data1, uint8_t data2) {
 
 /*
  * A MIDI 2.0 channel voice message (UMP type 4, any group), on the thread that handles the keys:
- * the notes and the instrument as MIDI 1.0's in their resolution (midi_in.h, message2), the
+ * the notes and the instrument in their resolution (the decoder, awva/ump.h), the
  * board's own CCs and the echo filter with the value's top 7 bits (MIDI 2.0's down-scaling).
  */
 // UMP Stream (ump_stream.hpp): the endpoint as a MIDI 2.0 host discovers it, on USB MIDI 2.0
@@ -2815,17 +2838,12 @@ static void midi_in_message2(uint32_t w0, uint32_t w1) {
         (void)messaging::send(Source::midi, channel, status >> 4, d1, d2);
     }
 
-    if (dis.midi_in.message2(dis, w0, w1)) {
-        dis.synth_in.flush(dis);
+    if (status == MIDI_CONTROL_CHANGE && index != 1 && index != 74 && echoed_cc(channel, index)) {
         return;
     }
-    if (status == MIDI_CONTROL_CHANGE && echoed_cc(channel, index)) {
-        return;
-    }
-
-    MidiInInstrument host{dis};
-    if (instrument_in.message2(host, dis.midi_in, w0, w1)) {
-        dis.synth_in.flush(dis);
+    if (decoder_reads2(status >> 4, index)) {
+        const uint32_t w[2] = {w0, w1};
+        midi_in_packet(w);
         return;
     }
 
@@ -3207,7 +3225,7 @@ void synth_control_init(void) {
 
 void synth_tick(void) {
     dis.tick();
-    if (dis.synth_in.fading()) {
+    if (dis.midi_in.fading()) {
         (void)messaging::send(Source::internal, IDI_MIDI_IN_TICK);  // (a full queue: the next tick)
     }
     if (dis.ump_offs_waiting) {

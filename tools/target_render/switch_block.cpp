@@ -32,28 +32,28 @@ namespace E = awva::engines;
 using Engines = awva::EngineSet<E::strisy, E::va, E::modal, E::bowed, E::wind, E::ep, E::brass, E::trumpet, E::accordion>;
 constexpr int NV = 10, SR = 48000;
 
-Engines::State engines;
-Engines::Fast fast;
-Engines::Large large;
-awva::VoiceControls vc[NV];
-awva::GlobalControls g;
+Engines::Hot engines;
+Engines::Stream fast;
+Engines::Bulk large;
+awva::NoteControls vc[NV];
+awva::InstrumentControls g;
 float out[awva::BLOCK];
 
 void init(int k) {
 	Engines::start(k, engines, fast, large, [](auto& e, auto& f, auto& l, auto) { e.init(f, l, SR, NV); });
 }
 void process(int k) {
-	for (int v = 0; v < NV; v++) awva::track_key(vc[v]);
+	for (int v = 0; v < NV; v++) vc[v].gate = vc[v].pressure > 0.0f;
 	float* const outs[1] = {out};
 	Engines::visit(k, engines, [&outs](auto& e, auto) { e.process(vc, g, outs); });
 }
 // a chord of every voice, held
 void chord() {
 	for (int v = 0; v < NV; v++) {
-		vc[v] = awva::voice_at_rest;
-		vc[v].note = 48.0f + 3.0f * static_cast<float>(v);
-		vc[v].pres = 0.6f;
-		vc[v].vpres = 0.5f;
+		vc[v] = awva::note_at_rest;
+		vc[v].pitch = 48.0f + 3.0f * static_cast<float>(v);
+		vc[v].pressure = 0.6f;
+		vc[v].pressure_rate = 0.5f;
 	}
 }
 uint32_t ticks_since(uint32_t t0) { return (t0 - SYST_CVR) & 0xffffffu; }
@@ -64,7 +64,8 @@ int main(int /*argc*/, char** /*argv*/) {
 	SYST_RVR = 0xffffffu;
 	SYST_CVR = 0;
 	SYST_CSR = 5; // enabled, CPU clock, no interrupt
-	g = awva::globals_at_rest;
+	g = awva::instrument_at_rest;
+	g.sustain = 3.0f / 16;
 	for (int k = 0; k < Engines::count; k++) {
 		const int before = (k + Engines::count - 1) % Engines::count;
 		chord();

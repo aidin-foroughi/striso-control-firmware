@@ -133,40 +133,13 @@ Then measure:
 - **Dispatch.** `Engines::visit(k, ...)` is a chain of compares the compiler inlines. There are no function pointers, so the build's stack check follows every call.
 - **Presets.** Every preset of every engine is one entry of the voice list.
 
-### MIDI 2.0: the Striso UMP profile
+### MIDI in and the keys
 
-Everything that plays the internal synth reaches the engines as MIDI 2.0 Universal MIDI Packets, through one decoder (`awva/ump.h`, `ump::Decoder`):
-- **the keys:** `synth_control.cpp`'s `update_synth_voice` sends each key's controls as packets, in the same key message, block and order as before;
-- **MIDI 1.0 and MPE in:** `NoteInput` (`midi_in.h`) up-converts them;
-- **MIDI 2.0 in:** `UmpInMsgHandler` (the virtual board's `sv_ump_write`; USB MIDI 2.0 next) gives MIDI 2.0 channel voice messages to `NoteInput::message2` and `InstrumentInput::message2`, and MIDI 1.0 ones in UMP (types 1, 2) to `MidiInMsgHandler`.
+What plays the internal synth reaches the engines as their controls (`awva::NoteControls`) two ways:
+- **the keys:** `synth_control.cpp`'s `update_synth_voice` writes each key's controls to its voice, in the same key message, block and order as always: its pitch with the x bend, `pres × pres_sensitivity`, `vpres × velo_sensitivity`, `clamp(y × y_sensitivity, −1, 1)`. The board's engine controls from its keys are bit for bit what they were before MIDI went through a decoder at all (`target.key_path` measures the cost: no packets, no decoder).
+- **MIDI in:** awva's decoder (`awva/ump.h`, `ump::Decoder<16>`, `Instrument::midi_in`) reads MIDI 1.0 and MPE (MIDI 1.0 in UMP, from `MidiInMsgHandler`) and standard MIDI 2.0 (`UmpInMsgHandler`: the virtual board's `sv_ump_write`, USB MIDI 2.0), each at its own resolution. Its 16 note slots are the Buttons 68..83; its host is `MidiInHost` (the notes' calls, and the bend range, the MCM, the instrument's bend and CC64 as the board takes them). The decoder's table of messages is awva's `docs/midi.md`.
 
-The engines and their controls did not change. The board's engine controls are bit for bit what they were: every control_replay golden, synth_control scenario, virtual transcript and render, and both board-vs-shell tests are unchanged.
-
-**1. Inside and the edges.** Inside the instrument the packets are standard MIDI 2.0 channel voice messages (type 4, group 0, channel 0) with the Striso scale. The note number is the host's note id (on the board: a key 0..67, a MIDI in note 68..83), not a pitch.
-
-| engine control | message | Striso scale (inside) |
-|---|---|---|
-| note on / off | Note On 0x9 / Note Off 0x8 | velocity 16; attribute type 0x02 (the profile), data bit 0 = a strike |
-| note (pitch) | Assignable Per-Note Controller 0x1, index 1 | signed 9.23 semitones (−256..256) |
-| pres | Poly Pressure 0xA | pres × 8191 × 2^17 (the board's code << 17), unsigned |
-| vpres | Assignable Per-Note Controller 0x1, index 2 | vpres × 8191 × 2^16 (code << 16), signed |
-| but_x | Assignable Per-Note Controller 0x1, index 3 | as vpres |
-| but_y | Assignable Per-Note Controller 0x1, index 4 | as vpres |
-| its sound ends (a newer note takes the id) | Per-Note Management 0xF, flag D (2) | |
-| it ends silently (all notes off) | Per-Note Management 0xF, flag S (1) | |
-| an exact value | Assignable Per-Note Controller 0x1, index 0x11..0x15 (pitch, pres, vpres, x, y) | the float32's bits |
-
-A value decodes as `(float)(word / scale)` in double, one rounding. The board's codes (int16, `code / 8191`), MIDI 1.0's values (`v × (1/127)`, CC74, the release) and MPE's pitches all come back exactly. A value made from several keys (the portamento and free-transpose merges are weighted averages) can need more bits than 32: the encoder sends it as an **exact value** instead, so the engines get the same float. `sdk/tests/test_ump.cpp` checks every int16 code.
-
-At every external edge (`sv_ump_write` now; USB MIDI 2.0 in and out next) the messages are converted to and from the standard MIDI 2.0 meaning.
-
-**2. Standard input.**
-- Full-scale pressure (2^32 − 1) is the Striso's calibrated full press: 1.0, code 8191 (not the 4.0 the inside scale has room for). The same holds for CC1.
-- Note velocity is 16 bits: `v / 65535`, a release with a negative vpres.
-- Bipolar controllers (pitch bend, CC74) follow the spec: the centre 0x80000000 is exactly 0, and each side is scaled to its own end.
-- Registered Per-Note Controller 3 (Pitch 7.25) sets a note's own pitch. Inside it becomes 9.23.
-- Registered Controller 0 is the bend range (semitones and cents), Registered Controller 6 is the MCM, and CC64 is the pedal.
-- The board's remote-control CCs and its echo filter take the value's top 7 bits.
+The board's remote-control CCs and its echo filter take a MIDI 2.0 value's top 7 bits. MIDI 2.0's motion controllers (Assignable Controllers 0x10, 0x14..0x16) do nothing on the board: its motion is its own sensors'.
 
 `virtual.ump in: ...` sends one performance three ways: as MPE bytes, as standard MIDI 2.0, and as MIDI 1.0 in UMP. Where MPE can say a value, the engine controls are the same, bit for bit: pressures, CC1, CC74, bends, the bend range, the pedal, velocity 127, the releases. Where MPE can't, they follow the finer value: 16-bit velocities, 32-bit pressures, a bend finer than 14 bits, a note's own pitch.
 
@@ -174,28 +147,23 @@ Two things MIDI 1.0 says differently from its closest MIDI 2.0 value:
 - **Velocities.** v/127 has no exact 16-bit word, so it is up to 7.6·10^−6 away.
 - **Eight 7-bit values** (9, 13, 18, 26, 36, 52, 72, 104). Here MIDI 1.0's float `v × (1/127)` is one float step off v/127. The 32-bit value gives the correctly rounded v/127, and the MIDI 1.0 path keeps its own product.
 
-**3. Touch factors.** The decoder applies them per note, in the board's float expressions: `pres × pres_sensitivity`, `vpres × velo_sensitivity`, `clamp(y × y_sensitivity, −1, 1)` for a key, and × 1 for a MIDI in note. The packets carry the untouched values.
-
-**4. Out-of-range pitch.** MPE pitches outside 0..127 (−48..175 with a 48-semitone bend) are exact inside under 9.23. They are clamped only at the MIDI 2.0 output edge, to Pitch 7.25's 0..128.
-
-**The strike.** A Note On with the strike bit gets its vpres faded by the decoder: ×0.6 every 2 ms (`tick()`) while above 0.01, then 0. This is what MIDI in always did. The keys send their measured vpres and no strike bit.
+**The strike.** A MIDI note's velocity is its rate at the Note On, faded ×0.6 every 2 ms (`tick()`, from `synth_tick`) while above 0.01, then 0.
 
 **MIDI 2.0 out.** The MIDI mode setting (`Mmode`) has four values: `mpe`, `normal`, `mono` and `midi2`.
 - **mpe, normal, mono.** These are the same bytes as before on DIN and on USB (every MIDI-out test and control_replay golden is unchanged).
 - **midi2.** It is MPE on MIDI 1.0, plus the keys as standard MIDI 2.0 (`striso_dsp/ump_out.h`, `StandardOut`) on USB MIDI 2.0.
-- **The MIDI 1.0 out is not a down-conversion of the internal UMP.** The MIDI out has its own logic: channels per voice, `message_interval`, change detection on 7/14-bit values, the configurable CCs, continuous velocity. The internal packets don't carry any of it, so a down-conversion would be a second copy of the MIDI out. The MIDI out stays as it was.
+- **The MIDI 1.0 out has its own logic:** channels per voice, `message_interval`, change detection on 7/14-bit values, the configurable CCs, continuous velocity.
 
 The MIDI 2.0 messages of a key (group 1, channel 1):
 - Note On: velocity 16, with attribute 3 (Pitch 7.9).
 - Registered Per-Note Controller 3 (Pitch 7.25), right after the Note On.
 - Poly Pressure (1.0 = 0xffffffff).
 - Registered Per-Note Controller 74 (brightness: MPE's CC74, from y).
-- Assignable Per-Note Controllers 3 (x) and 2 (vpres).
+- Assignable Per-Note Controllers 3 (x) and 1 (vpres: a sensor's rate, as awva's decoder reads it).
 - Note Off with the release velocity.
 
 How the output edge converts:
 - Values are clamped to the standard ranges: pres and the velocities 0..1, the bipolar ones −1..1, the pitch to 0..128.
-- The exact values are converted too.
 - Only a changed 32-bit value is sent again.
 - A note's number is the nearest free one to its pitch. The Striso's C♯ and D♭ are two keys of one 12-TET note; the real pitch is the per-note pitch.
 
@@ -230,9 +198,7 @@ A SET_INTERFACE that changes the alt setting drops the IN data of the old format
 - `synth_tick` retries every 2 ms.
 - `Stcq`'s last line counts them: `q ump_out drops <n> held_back <n> note_offs_waited <n> note_offs_waiting <n>`.
 
-`virtual.usb midi2: ...` covers the rule, the descriptors, discovery, the input, and ten keys at once overfilling the queue. `target.key_path` measures the MIDI 2.0 out: 3594 extra instructions per block for 10 moving keys.
-
-**Not in it yet.** The globals have numbers (the pedal CC64; the accelerometer and gyroscope, Assignable Controllers 0x10..0x16), but the board still writes them directly.
+`virtual.usb midi2: ...` covers the rule, the descriptors, discovery, the input, and ten keys at once overfilling the queue. `target.key_path` measures the key path and the MIDI 2.0 out for 10 moving keys: 443 and 1500 instructions per block.
 
 ### On the PC (`sdk/`)
 
@@ -241,8 +207,8 @@ A SET_INTERFACE that changes the alt setting drops the IN data of the old format
 | `awva_engine_<name>` | One engine as a table of functions (`sdk::EngineEntry`). `sdk::Engine` is an instance with its memory. |
 | `awva_engines` | Every engine by name: `sdk::engines()`, `find_engine()`, `find_preset()`. |
 | `awva_effect_fx` | The master effects: `sdk::fx_effect()`, `sdk::Effect`. |
-| `awva_performances` | The scripted performances of `tools/harness`: `performance.h` is "default", `perf_stale.h` is "stale" and `perf_<x>.h` is "<x>". |
-| `awva_sdk` | MIDI in (`midi_voices.h`, on the board's mapping `awva/midi_in.h`), Standard MIDI Files (`smf.h`), the players (`performance.h`: scripted, key CSV, MIDI file) and the shell (`shell.h`). |
+| `awva_performances` | The scripted performances of `tools/harness`: `performance.h` is "default" and `perf_<x>.h` is "<x>". |
+| `awva_sdk` | MIDI in (`midi_voices.h`, on the board's mapping `awva/ump.h`), Standard MIDI Files (`smf.h`), the players (`performance.h`: scripted, key CSV, MIDI file) and the shell (`shell.h`). |
 | `awva_render` | The renderer (below). |
 
 The SDK builds on its own, without the firmware tree or ChibiOS: `cmake -S sdk -B build/sdk && cmake --build build/sdk && ctest --test-dir build/sdk`. It needs `dsp/`, `tools/harness/` (the performances, the key-stream replay, the recordings) and `third_party/doctest`. On the firmware repository's host presets it is part of the build.
@@ -277,22 +243,15 @@ The engines run 32-sample blocks, and a MIDI event takes effect at the next bloc
 
 #### MIDI in and the voices
 
-Three pure units (no HAL, no heap), with the profile's decoder (`ump.h`), are the one copy of how MIDI in plays the internal synth. The board's `synth_control.cpp` runs them, and so does the SDK (`sdk::MidiVoices`, used by the shell and the renderer's MIDI files).
+Two pure units (no HAL, no heap) are the one copy of how MIDI in plays the internal synth. The board's `synth_control.cpp` runs them, and so does the SDK (`sdk::MidiVoices`, used by the shell and the renderer's MIDI files).
 
-**`awva/midi_in.h`, `NoteInput`: the notes.**
+**`awva/ump.h`, `ump::Decoder`: the notes and the instrument's messages.**
 - The MPE lower zone: per member channel, its bend times the bend range, pressure and CC74.
 - The other channels' notes, with poly and channel pressure, CC1 and CC74.
 - Velocity becomes a strike that fades ×0.6 every 2 ms; note-off velocity becomes the release.
 - With 16 notes held, a new one takes the oldest.
-- It is the up-converter into the Striso UMP profile (above): the host gets packets (`ump`) for its decoder, which then calls `note_started`, `note_changed`, `note_silenced`, `note_dropped`. The host also says which channels its own MIDI out used lately (`echoed`) and gives the bend range.
-- `message2` takes standard MIDI 2.0 the same way, at its resolution.
-
-**`awva/midi_in.h`, `InstrumentInput`: the instrument's messages.** It does:
-- the RPN select;
-- the notes' bend range (RPN 0: at least 1, not the zone master channel's);
-- the MCM (RPN 6 on channel 1: the zone's members, at most 15);
-- the instrument's bend (pitch bend outside the zone, ±2 semitones);
-- the pedal (CC64).
+- The RPN select, the notes' bend range (RPN 0: at least 1, not the zone master channel's), the MCM (RPN 6 on channel 1: the zone's members, at most 15), the instrument's bend (pitch bend outside the zone, ±2 semitones), the pedal (CC64).
+- Its host gets `note_started`, `note_changed`, `note_silenced`, `note_dropped`, and the instrument's messages. The host also says which channels its own MIDI out used lately (`echoed`) and gives the bend range.
 
 The rules are the unit's. What follows from them is the host's: the board reconfigures its MIDI out on an MCM, moves its keys' `note_offset` with the bend, and knows which channels carry its own bends (echoes). The board's remote-control CCs (volume, modes, intervals) stay in `synth_control.cpp`.
 
@@ -304,7 +263,7 @@ The rules are the unit's. What follows from them is the host's: the board reconf
   4. else the quietest held voice, if it is quieter than the new note;
   5. else none.
 - **The level estimate:** set at the note-on (pressure + strike), raised to its floor, and decaying ×0.998 − 0.0005 per 2 ms tick.
-- **What a note is:** a number. It knows no MIDI channels: on the board it is a key or a MIDI in note's slot, the UMP profile's note id.
+- **What a note is:** a number. It knows no MIDI channels: on the board it is a key or a MIDI in note's slot (its Button).
 - **The host's part:** it says which notes are held and gives their level floor. Voices below `first` are the host's (the board's Mono mode).
 
 MIDI is taken in 2 ms steps, as on the board: the voices' level decay and the strike fade first, then the step's messages.

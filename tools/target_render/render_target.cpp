@@ -56,10 +56,10 @@ int main(int argc, char** argv) {
 	const int preset = argc > 2 ? std::atoi(argv[2]) : -1;
 	const int nv = argc > 3 ? std::atoi(argv[3]) : 10;
 	const double seconds = argc > 4 ? std::atof(argv[4]) : 17.5;
-	e.init(mem.fast, mem.large, SAMPLERATE, nv);
+	e.init(mem.stream, mem.bulk, SAMPLERATE, nv);
 #ifdef TARGET_FX
 	const int fx_mode = argc > 5 ? std::atoi(argv[5]) : 1;
-	fxe.init(fxmem.fast, fxmem.large, SAMPLERATE);
+	fxe.init(fxmem.stream, fxmem.bulk, SAMPLERATE);
 	if (fx_mode == 2) {
 		fx_set("drive", 0.3f);
 		fx_set("phmix", 0.6f);
@@ -92,19 +92,18 @@ int main(int argc, char** argv) {
 	const int nblocks = static_cast<int>(seconds * SAMPLERATE / BLOCK);
 	Ctl v[NVOICES_MAX];
 	float g[8];
-	static awva::VoiceControls vc[NVOICES_MAX];
-	for (int i = 0; i < nv; i++) vc[i] = awva::voice_at_rest;
+	static awva::NoteControls vc[NVOICES_MAX];
+	for (int i = 0; i < nv; i++) vc[i] = awva::note_at_rest;
 	for (int b = 0; b < nblocks; b++) {
 		block_controls(b, v, nv, g);
 		for (int i = 0; i < nv; i++) {
-			vc[i].note = v[i].note;
-			vc[i].pres = v[i].pres;
-			vc[i].vpres = v[i].vpres;
-			vc[i].but_x = v[i].but_x;
-			vc[i].but_y = v[i].but_y;
-			awva::track_key(vc[i]);
+			vc[i].pitch = v[i].note;
+			vc[i].pressure = v[i].pres;
+			vc[i].pressure_rate = v[i].vpres;
+			vc[i].timbre = v[i].but_y;
+			vc[i].gate = vc[i].pressure > 0.0f;
 		}
-		const awva::GlobalControls gc = {g[0], g[1], g[2], g[3], g[4], g[5], g[6], g[7]};
+		const awva::InstrumentControls gc = {g[7], {g[0], {g[4], g[5], g[6]}}};
 		float buf[BLOCK];
 		float* const outs[1] = {buf};
 #ifdef TARGET_PROFILE
