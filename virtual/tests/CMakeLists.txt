@@ -130,7 +130,7 @@ foreach(sw "strisy;-1;1" "va;0;2" "va;3;1" "modal;0;10" "modal;2;33" "bowed;0;16
 endforeach()
 
 # --- engine packages: how every loaded engine reaches the virtual board -------------------------
-# A package (tools/module/nsc_pack.py, research/package_format.md) with this PC's image, installed
+# A package (awva's component/tools/nsc_pack.py, docs/packages.md there) with this PC's image, installed
 # into a slot (Stci) as Striso Live installs it, under the tag the virtual board takes
 # (board/module_store_host.cpp). The libraries are built with the board's MIDI sizes, as the
 # board's modules are (tools/target_render/modules.cmake), so they fit the board's arenas the
@@ -150,7 +150,7 @@ else()
   set(_ptag "x86_64-${_os}")
 endif()
 set(_pkgdir "${CMAKE_CURRENT_BINARY_DIR}/packages")
-set(_pack "${PROJECT_SOURCE_DIR}/tools/module/nsc_pack.py")
+set(_pack "${AWVA_DIR}/component/tools/nsc_pack.py")
 set(_pkgs "")
 set(_board_midi AWVA_MIDI_QUEUE=256 AWVA_NOTE_IDS=16 AWVA_MIDI_STEP_QUEUE=256)
 # a component library as the board builds it: awva_add_component with the board's MIDI sizes

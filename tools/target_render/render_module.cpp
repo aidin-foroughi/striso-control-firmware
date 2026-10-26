@@ -1,7 +1,7 @@
 // Module renderer (the M1 gate of research/board_engine_modules.md): an engine *package* (.awvapkg)
 // loaded on QEMU's mps2-an500 the way the board loads one, and played through the same scripted
 // performance as render_target.cpp. No engine is compiled in here: the package is read through
-// semihosting, checked by the firmware's own checks (src/synth/nsc_package.h: the package, the
+// semihosting, checked by the firmware's own checks (awva's nsc/package.h: the package, the
 // board's image section, the module header against the board's limits, the relocation list),
 // streamed through the relocator 32 bytes at a time into a "slot" at a non-zero address, and its
 // nsc_entry() called there. The engine then runs through its component (nsc.h): init(), set_preset()
@@ -19,7 +19,7 @@
 #include "awva/controls.h" // (the host's controls: NoteControls, InstrumentControls; no engine)
 #include "nsc/nsc.h"
 #include "module_host.hpp"
-#include "nsc_package.h"
+#include "nsc/package.h"
 #ifndef PERF_HEADER
 #define PERF_HEADER "performance.h"
 #endif

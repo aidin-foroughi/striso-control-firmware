@@ -1,6 +1,6 @@
 # Engine modules for the board (research/board_engine_modules.md §1.4, M1), and their gate: every
 # awva engine built as a board module (tools/module/module.ld: non-PIC, linked at 0, R_ARM_ABS32
-# only, no writable data) with the synth DSP's exact flags, packaged (tools/module/nsc_pack.py),
+# only, no writable data) with the synth DSP's exact flags, packaged (awva's component/tools/nsc_pack.py),
 # then loaded, relocated and rendered on QEMU by render_module.cpp. ctest -L target_module: each
 # render must be the compiled-in engine's (tests/golden/target_renders.txt), bit for bit.
 # Included by tools/target_render/CMakeLists.txt (preset firmware). strisy is not a module: it
@@ -11,6 +11,7 @@
 
 include(ExternalProject)
 set(_mdir "${PROJECT_SOURCE_DIR}/tools/module")
+set(_pack "${AWVA_DIR}/component/tools/nsc_pack.py") # (the package format's, awva's)
 set(_mout "${CMAKE_BINARY_DIR}/modules")
 file(MAKE_DIRECTORY "${_mout}")
 
@@ -61,6 +62,9 @@ set(_mod_flags ${_mcflags} ${_opt_synth} "$<$<COMPILE_LANGUAGE:CXX>:-std=c++20;-
 set(_mod_link ${_mcflags} ${_opt_synth} -nostartfiles -nostdlib -static -Wl,-q -Wl,--gc-sections
   -Wl,--undefined=nsc_entry "-T${_mdir}/module.ld"
   $<$<VERSION_GREATER_EQUAL:${CMAKE_C_COMPILER_VERSION},12>:-Wl,--no-warn-rwx-segments>)
+# newlib's math error hooks without errno (module_rt.c: a module has no writable statics), not an
+# LTO object: the library's objects refer to them
+set_source_files_properties("${_mdir}/module_rt.c" PROPERTIES COMPILE_OPTIONS "-fno-lto;-fno-math-errno") # (no errno: sqrt is the FPU's alone)
 set(_modules "")
 set(_module_engines "")
 foreach(v IN LISTS AWVA_ENGINES)
@@ -79,7 +83,8 @@ foreach(v IN LISTS AWVA_ENGINES)
 
 NSC_DEFINE_ENTRY(awva::engines::${v})
 ")
-  add_executable(nsc_module_${v} "${_g}/component.cpp" "${_g}/defaults_${v}.h" "${AWVA_DIR}/sdk/src/midi_voices.cpp")
+  add_executable(nsc_module_${v} "${_g}/component.cpp" "${_g}/defaults_${v}.h" "${AWVA_DIR}/sdk/src/midi_voices.cpp"
+    "${_mdir}/module_rt.c")
   target_include_directories(nsc_module_${v} PRIVATE ${STRISO_DSP_INCLUDE_DIRS} "${AWVA_DIR}/sdk/include" "${_g}")
   target_compile_definitions(nsc_module_${v} PRIVATE "NSC_VERSION=\"${_mver}\"")
   target_compile_options(nsc_module_${v} PRIVATE ${_mod_flags})
@@ -88,10 +93,10 @@ NSC_DEFINE_ENTRY(awva::engines::${v})
   set_target_properties(nsc_module_${v} PROPERTIES LINKER_LANGUAGE CXX OUTPUT_NAME ${v} SUFFIX ".elf"
     RUNTIME_OUTPUT_DIRECTORY "${_mout}" LINK_DEPENDS "${_mdir}/module.ld" EXCLUDE_FROM_ALL ON)
   add_custom_command(TARGET nsc_module_${v} POST_BUILD
-    COMMAND "${Python3_EXECUTABLE}" "${_mdir}/nsc_pack.py" module "$<TARGET_FILE:nsc_module_${v}>" "${_mout}/${v}.nscm"
+    COMMAND "${Python3_EXECUTABLE}" "${_pack}" module "$<TARGET_FILE:nsc_module_${v}>" "${_mout}/${v}.nscm"
             --objdump "${CMAKE_OBJDUMP}" --stackcheck "${STRISO_STACKCHECK}" --nsc-h "${AWVA_DIR}/component/include/nsc/nsc.h"
             --limits "${PROJECT_SOURCE_DIR}/src/synth/module_host.hpp"
-    COMMAND "${Python3_EXECUTABLE}" "${_mdir}/nsc_pack.py" package "${_mout}/${v}.awvapkg" --image "armv7em-fpv5-d16-softfp=${_mout}/${v}.nscm"
+    COMMAND "${Python3_EXECUTABLE}" "${_pack}" package "${_mout}/${v}.awvapkg" --image "armv7em-fpv5-d16-softfp=${_mout}/${v}.nscm"
     BYPRODUCTS "${_mout}/${v}.nscm" "${_mout}/${v}.awvapkg" VERBATIM)
   # (a change of the board's limits packs every module again)
   set_property(TARGET nsc_module_${v} APPEND PROPERTY LINK_DEPENDS "${PROJECT_SOURCE_DIR}/src/synth/module_host.hpp")

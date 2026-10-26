@@ -1,6 +1,6 @@
 /* An engine module for the board (research/board_engine_modules.md §1.4): non-PIC Cortex-M7 code
  * linked at 0, executed in place from wherever it is put after the loader adds that address to
- * every R_ARM_ABS32 word (nsc_pack.py lists them; -mword-relocations leaves no other kind).
+ * every R_ARM_ABS32 word (awva's component/tools/nsc_pack.py lists them; -mword-relocations leaves no other kind).
  * Read-only only: a module has no writable static data and no constructors. */
 ENTRY(nsc_entry)
 

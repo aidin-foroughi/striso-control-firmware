@@ -3,7 +3,7 @@
 // slot file across boards (sv_options.module_store), loaded at boot after the compiled-in engines
 // and rendering bit for bit as the same engine compiled in; and every refusal, with the firmware's
 // own words, before anything is erased. The packages are the components' libraries as this PC's
-// image (virtual/tests/CMakeLists.txt, tools/module/nsc_pack.py); the refusals use them re-signed
+// image (virtual/tests/CMakeLists.txt, awva's component/tools/nsc_pack.py); the refusals use them re-signed
 // with one field changed (the checks would see nothing else).
 #include <chrono>
 #include <cstring>
@@ -15,7 +15,7 @@
 
 #include "awva_sdk/performance.h"
 #include "doctest/doctest.h"
-#include "nsc_package.h"
+#include "nsc/package.h"
 #include "striso_virtual.h"
 
 namespace {

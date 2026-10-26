@@ -135,12 +135,12 @@ Then measure:
 
 ### Engine modules (research/board_engine_modules.md)
 
-An awva engine can also be built as a **module**: its component (`nsc/shim.h`, `NSC_DEFINE_ENTRY`) compiled with the synth file's exact flags, plus `-mword-relocations -fno-threadsafe-statics`, and linked at 0 by `tools/module/module.ld`. The linker refuses `.data`, `.bss`, `.init_array` and a GOT. `tools/module/nsc_pack.py` then turns the ELF into the board's image payload (`<id>.nscm`):
+An awva engine can also be built as a **module**: its component (`nsc/shim.h`, `NSC_DEFINE_ENTRY`) compiled with the synth file's exact flags, plus `-mword-relocations -fno-threadsafe-statics`, and linked at 0 by `tools/module/module.ld`. The linker refuses `.data`, `.bss`, `.init_array` and a GOT. awva's `component/tools/nsc_pack.py` then turns the ELF into the board's image payload (`<id>.nscm`):
 - the module header (256 bytes);
 - the R_ARM_ABS32 offsets, the only relocation it accepts;
 - the image.
 
-It also writes the **engine package** (`<id>-<slug>.awvapkg`, research/package_format.md), the one format every host loads: a manifest (`awva-package/2`: the engine, a label, the awva commit, its targets), an image per target (the board's Cortex-M7 module, the PCs' libraries; each host takes its own and skips the rest) and the preset files. A package without images is presets-only, for a built-in engine. The format, its checks and the relocator are `src/synth/nsc_package.h`.
+It also writes the **engine package** (`<id>-<slug>.awvapkg`, awva's docs/packages.md), the one format every host loads: a manifest (`awva-package/2`: the engine, a label, the awva commit, its targets), an image per target (the board's Cortex-M7 module, the PCs' libraries; each host takes its own and skips the rest) and the preset files. A package without images is presets-only, for a built-in engine. The format, its checks and the relocator are awva's `nsc/package.h` (its docs/packages.md).
 - **The gate** (`ctest -L target_module`, preset firmware, `--target target_renders`): `tools/target_render/render_module.cpp` loads each engine's package on QEMU, checks it as the board would, relocates it into a slot at a non-zero address 32 bytes at a time, and renders through `process_voices()`. Every render equals the compiled-in engine's `tests/golden/target_renders.txt` hash.
 - **The slots** (`src/synth/module_store.{hpp,cpp}`, the same code on the board and on Virtual) are bank 2 sectors 2..6. Virtual keeps them in a file (`sv_options.module_store`) and takes the package's library for its own PC. A module that passes every check is listed after the compiled-in engines at the next boot. This is the only way a loaded engine reaches Virtual: there is no engine folder.
 - **The console:**
