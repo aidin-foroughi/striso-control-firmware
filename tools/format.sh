@@ -22,7 +22,7 @@ FILES='dsp/include/striso_dsp/strisy.h dsp/include/striso_dsp/ump_out.h dsp/incl
   src/usb/usb_audio.c src/usb/usb_audio.h src/usb/usb_audio_core.h
   tools/harness/fx_test.cpp
   tools/target_render/render_target.cpp tools/target_render/startup.c tools/target_render/render_module.cpp
-  src/synth/nsc_package.h src/synth/module_store.hpp src/synth/module_store.cpp src/synth/module_host.hpp
+  src/synth/module_store.hpp src/synth/module_store.cpp src/synth/module_host.hpp
   virtual/board/module_store_host.cpp virtual/tests/test_module_slots.cpp virtual/tests/test_packages.h
   tests/*.cpp tests/*.hpp tests/*.c tests/synth_control/*.cpp tests/messaging/*.cpp tests/aux_jack/*.cpp tests/led/*.cpp tests/motion/*.cpp tests/motion/*.hpp tests/scan_seq/*.cpp'
 FILES="${FILES//$'\n'/ }"  # one line: the list goes into a bash -c command (its globs expand there)

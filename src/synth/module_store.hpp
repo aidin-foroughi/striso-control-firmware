@@ -24,7 +24,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "nsc_package.h"
+#include "nsc/package.h"
 
 namespace modules {
 
