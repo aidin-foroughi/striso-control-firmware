@@ -17,6 +17,8 @@ FILES='dsp/include/striso_dsp/strisy.h dsp/include/striso_dsp/ump_out.h dsp/incl
   src/drivers/led_presenter.hpp src/drivers/led.cpp src/drivers/motion_filter.hpp src/drivers/motion_filter.cpp
   src/drivers/scan_sequencer.hpp src/drivers/scan_thread.cpp
   src/app/config_table.hpp src/app/config_schema.hpp src/app/config_store.cpp src/app/config_flash.cpp
+  src/app/preset_store.hpp src/app/preset_flash.h src/app/preset_flash.cpp src/app/presets.cpp src/synth/synth_presets.hpp
+  virtual/board/preset_flash_host.cpp virtual/tests/test_presets.cpp
   src/usb/usb_audio.c src/usb/usb_audio.h src/usb/usb_audio_core.h
   tools/harness/fx_test.cpp
   tools/target_render/render_target.cpp tools/target_render/startup.c

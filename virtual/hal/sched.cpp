@@ -187,6 +187,8 @@ extern "C" void svh_sched_shutdown(void) {
 extern "C" uint64_t svh_now(void) { return S->now; }
 extern "C" void svh_set_now(uint64_t frames) { S->now = frames; }
 extern "C" int svh_halted(void) { return S->halted; }
+// a reset from outside the firmware's threads (sv_test SV_TEST_RESET): no thread runs again
+extern "C" void svh_halt(void) { S->halted = true; }
 
 extern "C" void svh_tick(void) {
 	S->ticks++;

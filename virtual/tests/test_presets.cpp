@@ -1,0 +1,344 @@
+// The sound presets on the virtual board (src/app/presets.cpp, doc/preset_store.md): the console's
+// J j F x O, the store in the board's flash (RAM here, with the board's rules and power cuts:
+// virtual/board/preset_flash_host.cpp), a settings preset's sound.
+//
+// A factory preset file of the engines repository, uploaded and opened, gives the engine exactly
+// the values and the sound of its factory voice; a saved voice comes back after a reset; a preset
+// of another version of the engine loads by name with the report; and a power cut at any flash
+// write leaves the store as it was before the write or after it, and working.
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <tuple>
+#include <vector>
+
+#include "board.h"
+#include "doctest/doctest.h"
+
+namespace {
+
+std::string file(const std::string& rel) {
+	std::ifstream f(std::filesystem::path(AWVA_PRESETS_DIR) / rel, std::ios::binary);
+	REQUIRE_MESSAGE(f.good(), "no " << rel);
+	std::stringstream ss;
+	ss << f.rdbuf();
+	return ss.str();
+}
+
+std::string le16(uint16_t v) { return {static_cast<char>(v & 0xff), static_cast<char>(v >> 8)}; }
+
+std::string upload(uint8_t kind, const std::string& body) {
+	const auto n = static_cast<uint32_t>(body.size());
+	std::string s = "StcF";
+	s += static_cast<char>(kind);
+	for (int i = 0; i < 4; i++) s += static_cast<char>((n >> (8 * i)) & 0xff);
+	return s + body;
+}
+
+std::vector<std::string> lines(const std::string& r) {
+	std::vector<std::string> l = vt::lines(r);
+	while (!l.empty() && l.back().empty()) l.pop_back();
+	return l;
+}
+
+// a J line's fields: id, engine, version, title, description
+struct Listed {
+	unsigned id = 0;
+	std::string engine, version, title, description;
+};
+std::vector<Listed> listed(vt::Board& b) {
+	std::vector<Listed> out;
+	for (const std::string& l : lines(b.cmd("J", 60))) {
+		std::istringstream in(l);
+		std::string j;
+		Listed e;
+		if (!(in >> j >> e.id >> e.engine >> e.version) || j != "J") continue;
+		std::string rest;
+		std::getline(in, rest);
+		if (!rest.empty() && rest[0] == ' ') rest.erase(0, 1);
+		const size_t bar = rest.find('|');
+		REQUIRE_MESSAGE(bar != std::string::npos, l);
+		e.title = rest.substr(0, bar);
+		e.description = rest.substr(bar + 1);
+		out.push_back(e);
+	}
+	return out;
+}
+// the id of the factory preset titled `title` of `engine` (0: none)
+uint16_t id_of(vt::Board& b, const std::string& engine, const std::string& title) {
+	for (const Listed& e : listed(b))
+		if (e.id >= 0x8000 && e.engine == engine && e.title == title) return static_cast<uint16_t>(e.id);
+	return 0;
+}
+// the id of the user preset titled `title` of `engine` (0: none)
+uint16_t user_id(vt::Board& b, const std::string& engine, const std::string& title) {
+	for (const Listed& e : listed(b))
+		if (e.id < 0x8000 && e.engine == engine && e.title == title) return static_cast<uint16_t>(e.id);
+	return 0;
+}
+// a save's bytes (F kind 2)
+std::string save(const std::string& title, const std::string& description = "") {
+	return "{\"title\": \"" + title + "\", \"description\": \"" + description + "\"}";
+}
+
+// the current voice's parameter values (StcP's lines without the header)
+std::vector<std::string> values(vt::Board& b) {
+	std::vector<std::string> l = lines(b.cmd("p", 60));
+	REQUIRE(!l.empty());
+	return {l.begin() + 1, l.end()};
+}
+
+int voice_of(vt::Board& b) {
+	sv_state s{};
+	s.size = sizeof s;
+	sv_get_state(b.b, &s);
+	return s.voice;
+}
+
+// a note held for half a second: the engine's output
+std::vector<float> play(vt::Board& b) {
+	sv_test(b.b, SV_TEST_MOTION_OFF, 0);
+	sv_test(b.b, SV_TEST_FX_INIT, 0);
+	b.run_ms(20);
+	sv_inject_key(b.b, 0, 30, 6000, 3000, 0, 0);
+	std::vector<float> e(24000);
+	sv_render_taps(b.b, 24000, nullptr, e.data(), nullptr);
+	sv_inject_key(b.b, 0, 30, 0, 0, 0, 0);
+	return e;
+}
+
+bool same(const std::vector<float>& a, const std::vector<float>& b) {
+	return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0;
+}
+
+std::string config(const std::vector<std::pair<std::string, std::string>>& recs) {
+	std::string data;
+	auto field = [&](std::string s) {
+		s.resize(8, ' ');
+		data += s;
+	};
+	field("MConfig ");
+	field("v1.0");
+	for (const auto& [k, v] : recs) {
+		field(k);
+		field(v);
+	}
+	field("MCfgEnd ");
+	field("");
+	return data;
+}
+
+} // namespace
+
+TEST_CASE("presets: StcJ lists every voice as a factory preset, then the store's (none yet)") {
+	vt::Board b;
+	const std::vector<std::string> l = lines(b.cmd("J", 60));
+	const std::vector<std::string> v = lines(b.cmd("v", 60));
+	REQUIRE(l.size() == v.size() + 1);
+	CHECK(l.back() == "J end " + std::to_string(v.size()));
+	CHECK(id_of(b, "va", "pad") == 0x8000 + 256 * 1 + 1); // (va is engine 1, pad its preset 1)
+	CHECK(lines(b.cmd("j" + le16(1))) == std::vector<std::string>{"j err no preset 1"});
+	// a factory preset's text: its file, as compiled in
+	const std::vector<std::string> pad = lines(b.cmd("j" + le16(0x8101), 60));
+	const std::string want = file("va/01-pad.preset.json");
+	REQUIRE(pad.size() > 2);
+	CHECK(pad.front() == "j 33025 " + std::to_string(want.size()));
+	CHECK(pad.back() == "j end");
+	std::string joined;
+	for (size_t i = 1; i + 1 < pad.size(); i++) joined += pad[i] + "\n";
+	CHECK(joined == want);
+	CHECK(lines(b.cmd("j" + le16(0x8000))) == std::vector<std::string>{"j err no text 32768"}); // (strisy: no presets)
+	CHECK(lines(b.cmd("j" + le16(0xfff0))) == std::vector<std::string>{"j err no preset 65520"});
+	for (const Listed& e : listed(b)) CHECK(e.description.empty());
+	CHECK(lines(b.cmd("O" + le16(5))) == std::vector<std::string>{"O err no preset 5"});
+}
+
+TEST_CASE("presets: a factory preset file uploaded and opened is its factory voice, values and sound") {
+	for (const auto& [engine, rel, title] : {std::tuple{"va", "va/01-pad.preset.json", "pad"}, std::tuple{"wind", "wind/03-alto-sax.preset.json", "alto sax"},
+	         std::tuple{"modal", "modal/05-wine-glass.preset.json", "wine glass"}, std::tuple{"accordion", "accordion/04-musette.preset.json", "musette"}}) {
+		CAPTURE(rel);
+		const std::string text = file(rel);
+		vt::Board a;
+		CHECK(lines(a.send(upload(1, text), 60)) == std::vector<std::string>{"F ok 1"});
+		// its text back as it went in
+		std::vector<std::string> back = lines(a.cmd("j" + le16(1), 60));
+		REQUIRE(back.size() >= 3);
+		CHECK(back.front() == "j 1 " + std::to_string(text.size()));
+		CHECK(back.back() == "j end");
+		std::string joined;
+		for (size_t i = 1; i + 1 < back.size(); i++) joined += back[i] + "\n";
+		CHECK(joined == text);
+		CHECK(user_id(a, engine, title) == 1);
+		// opened: the engine's first voice from a clean start, then the file's values
+		const std::vector<std::string> o = lines(a.cmd("O" + le16(1), 60));
+		REQUIRE(o.size() == 1);
+		CHECK(o[0].rfind("O ok 1 voice ", 0) == 0);
+		CHECK(o[0].substr(o[0].size() - 6) == " exact");
+		// the factory voice on another board
+		vt::Board f;
+		const uint16_t fid = id_of(f, engine, title);
+		REQUIRE(fid != 0);
+		CHECK(lines(f.cmd("O" + le16(fid), 60)).at(0).rfind("O ok " + std::to_string(fid) + " voice ", 0) == 0);
+		CHECK(values(a) == values(f));
+		CHECK(same(play(a), play(f)));
+	}
+}
+
+TEST_CASE("presets: a preset of another version of its engine loads by name, with the report") {
+	std::string text = file("va/01-pad.preset.json");
+	// a value out of today's range, a parameter this version doesn't have, one it lacks
+	auto set = [&](const std::string& name, const std::string& v) {
+		const size_t p = text.find("\"" + name + "\": ");
+		REQUIRE(p != std::string::npos);
+		const size_t e = text.find_first_of(",\n", p + name.size() + 4);
+		text.replace(p, e - p, "\"" + name + "\": " + v);
+	};
+	set("gain", "99");
+	set("sync", "1, \"retired\": 0.5");
+	const size_t d = text.find("    \"vib_hz\": ");
+	REQUIRE(d != std::string::npos);
+	text.erase(text.rfind(',', d), text.find('\n', d) - text.rfind(',', d)); // (vib_hz, the last, gone)
+	vt::Board b;
+	REQUIRE(lines(b.send(upload(1, text), 60)) == std::vector<std::string>{"F ok 1"});
+	const std::vector<std::string> o = lines(b.cmd("O" + le16(1), 60));
+	REQUIRE(o.size() == 3);
+	CHECK(o[0].rfind("O ok 1 voice ", 0) == 0);
+	CHECK(o[0].find(" clamped 1 skipped 1 missing 1") != std::string::npos);
+	CHECK(o[1] == "O clamped gain");
+	CHECK(o[2] == "O skipped retired");
+}
+
+TEST_CASE("presets: the current voice saved (F kind 2), kept over a reset, opened again, deleted") {
+	vt::Board b;
+	const uint16_t fid = id_of(b, "bowed", "cello");
+	REQUIRE(fid != 0);
+	REQUIRE(lines(b.cmd("O" + le16(fid), 60)).size() == 1);
+	// an edit: parameter 0 to its maximum (Q, target 0)
+	const std::vector<std::string> before = values(b);
+	std::istringstream first(before.at(0));
+	std::string idx, name, group, lo, hi;
+	first >> idx >> name >> group >> lo >> hi;
+	uint32_t max_bits = std::stoul(hi, nullptr, 16);
+	std::string q = "StcQ";
+	q += '\0';
+	q += '\0';
+	for (int i = 0; i < 4; i++) q += static_cast<char>((max_bits >> (8 * i)) & 0xff);
+	b.send(q, 40);
+	const std::vector<std::string> edited = values(b);
+	REQUIRE(edited != before);
+	CHECK(lines(b.send(upload(2, save("my cello", "darker | slower")), 60)) == std::vector<std::string>{"F ok 1"});
+	// over a reset (the flash stays)
+	sv_test(b.b, SV_TEST_RESET, 0);
+	b.run_ms(1500);
+	CHECK(user_id(b, "bowed", "my cello") == 1);
+	bool described = false;
+	for (const Listed& e : listed(b)) described = described || (e.id == 1 && e.description == "darker | slower" && e.version != "-");
+	CHECK(described);
+	const std::vector<std::string> text = lines(b.cmd("j" + le16(1), 60));
+	REQUIRE(text.size() > 3);
+	CHECK(text[1] == "{");
+	CHECK(text[2] == "  \"format\": \"awva-preset/1\",");
+	CHECK(lines(b.cmd("O" + le16(1), 60)).at(0).find(" exact") != std::string::npos);
+	CHECK(values(b) == edited);
+	// deleted: gone, and its id is not given again
+	CHECK(lines(b.cmd("x" + le16(1))) == std::vector<std::string>{"x ok 1"});
+	CHECK(lines(b.cmd("x" + le16(1))) == std::vector<std::string>{"x err no preset 1"});
+	CHECK(user_id(b, "bowed", "my cello") == 0);
+	CHECK(lines(b.cmd("O" + le16(1))) == std::vector<std::string>{"O err no preset 1"});
+	CHECK(lines(b.send(upload(2, save("again")), 60)) == std::vector<std::string>{"F ok 2"});
+	CHECK(lines(b.cmd("x" + le16(fid))) == std::vector<std::string>{"x err factory " + std::to_string(fid)});
+}
+
+TEST_CASE("presets: what an upload refuses (its bytes are taken whole all the same)") {
+	vt::Board b;
+	const std::string pad = file("va/01-pad.preset.json");
+	std::string other = pad;
+	other.replace(other.find("\"id\": \"va\""), 10, "\"id\": \"nope\"");
+	CHECK(lines(b.send(upload(1, other), 60)) == std::vector<std::string>{"F err engine nope"});
+	CHECK(lines(b.send(upload(1, "{\"format\": \"awva-preset/1\", StcB"), 60)) == std::vector<std::string>{"F err syntax"});
+	CHECK(lines(b.send(upload(1, "{\"engine\": {\"id\": \"va\"}}"), 60)) == std::vector<std::string>{"F err no_format"});
+	CHECK(lines(b.send(upload(3, "StcV"), 60)) == std::vector<std::string>{"F err kind"});
+	// bytes >= 0x80 (UTF-8): refused, kind 1 and 2, the first one's offset
+	std::string utf8 = pad;
+	const size_t at = utf8.find("\"pad\"");
+	REQUIRE(at != std::string::npos);
+	utf8.replace(at, 5, "\"p\xC3\xA4"
+	                    "d\""); // ("d" apart: a hex escape takes every hex digit after it)
+	CHECK(lines(b.send(upload(1, utf8), 60)) == std::vector<std::string>{"F err not ascii " + std::to_string(at + 2)});
+	CHECK(lines(b.send(upload(2, save("caf\xC3\xA9")), 60)) == std::vector<std::string>{"F err not ascii 14"});
+	CHECK(lines(b.send(upload(2, save("plain", "\x80")), 60)) == std::vector<std::string>{"F err not ascii 35"});
+	CHECK(lines(b.send(upload(1, ""), 60)) == std::vector<std::string>{"F err empty"});
+	CHECK(lines(b.send(upload(2, save(std::string(80, 't'))), 60)) == std::vector<std::string>{"F err fields"});
+	CHECK(lines(b.send(upload(2, "my title"), 60)) == std::vector<std::string>{"F err fields"});
+	CHECK(lines(b.send(upload(2, std::string(1025, ' ')), 60)) == std::vector<std::string>{"F err too long"});
+	CHECK(lines(b.send(upload(2, "{\"title\": \"t\", \"later\": [1, {\"x\": 2}]}"), 60)) == std::vector<std::string>{"F ok 1"});
+	CHECK(lines(b.send(upload(1, std::string(9000, ' ')), 200)) == std::vector<std::string>{"F err too long"});
+	// cut off: the rest never comes; the next command after the gap is a command
+	std::string cut = upload(1, pad);
+	cut.resize(cut.size() - 100);
+	CHECK(lines(b.send(cut, 300)) == std::vector<std::string>{"F err cut off"});
+	CHECK(lines(b.cmd("J", 60)).back() == "J end " + std::to_string(lines(b.cmd("v", 60)).size() + 1)); // (+ the save above)
+	CHECK(voice_of(b) >= 0);
+}
+
+TEST_CASE("presets: a power cut at any flash write leaves the store before or after it, and working") {
+	const std::string pad = file("va/01-pad.preset.json");
+	int before = 0, after = 0;
+	for (int cut = 1; cut <= 70; cut++) {
+		CAPTURE(cut);
+		vt::Board b;
+		REQUIRE(lines(b.send(upload(1, pad), 60)) == std::vector<std::string>{"F ok 1"});
+		REQUIRE(lines(b.send(upload(2, save("saved")), 60)) == std::vector<std::string>{"F ok 2"});
+		REQUIRE(lines(b.cmd("x" + le16(1), 60)) == std::vector<std::string>{"x ok 1"});
+		// the power fails within the next upload (the first one's flash writes: an erase, then words)
+		sv_test(b.b, SV_TEST_PRESET_CUT, cut);
+		const std::string r = b.send(upload(1, pad), 60);
+		b.run_ms(1500); // (the restart, if it came)
+		sv_test(b.b, SV_TEST_PRESET_CUT, 0);
+		const uint16_t got = user_id(b, "va", "pad");
+		CHECK(user_id(b, "va", "saved") == 2);
+		if (r.find("F ok 3") != std::string::npos) {
+			CHECK(got == 3); // (it said ok: it is there)
+		}
+		if (got == 0) before++;
+		else after++;
+		// and it works on
+		const std::vector<std::string> w = lines(b.send(upload(2, save("next")), 60));
+		REQUIRE(w.size() == 1);
+		CHECK(w[0].rfind("F ok ", 0) == 0);
+		CHECK(user_id(b, "va", "next") > 2);
+	}
+	CHECK(before > 0);
+	CHECK(after > 0);
+}
+
+TEST_CASE("presets: a settings preset's sound (sound = an id): a user preset, a factory one") {
+	vt::Board probe;
+	const uint16_t cello = id_of(probe, "bowed", "cello");
+	REQUIRE(cello != 0);
+	const std::string data = config({{"iP3sound", "1"}, {"iP4sound", std::to_string(cello)}});
+	sv_options o{};
+	o.size = sizeof o;
+	o.flash = reinterpret_cast<const uint8_t*>(data.data());
+	o.flash_len = static_cast<uint32_t>(data.size());
+	vt::Board b(&o);
+	const std::string pad = file("va/01-pad.preset.json");
+	REQUIRE(lines(b.send(upload(1, pad), 60)) == std::vector<std::string>{"F ok 1"});
+	const std::vector<std::string> start = values(b);
+	b.send(std::string("StcK") + static_cast<char>(39), 100); // settings preset 3
+	const int v3 = voice_of(b);
+	CHECK(values(b) != start);
+	// what opening it on the console gives
+	vt::Board c;
+	REQUIRE(lines(c.send(upload(1, pad), 60)) == std::vector<std::string>{"F ok 1"});
+	REQUIRE(lines(c.cmd("O" + le16(1), 60)).size() == 1);
+	CHECK(voice_of(c) == v3);
+	CHECK(values(b) == values(c));
+	b.send(std::string("StcK") + static_cast<char>(41), 100); // settings preset 4: the factory cello
+	vt::Board d;
+	REQUIRE(lines(d.cmd("O" + le16(cello), 60)).size() == 1);
+	CHECK(voice_of(b) == voice_of(d));
+}

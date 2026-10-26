@@ -30,6 +30,7 @@ void svh_set_now(uint64_t frames);
 void svh_tick(void);
 /* the firmware reset itself: no thread runs any more */
 int svh_halted(void);
+void svh_halt(void);
 /* a thread of the board that the virtual board has no code for (idle): only in the registry */
 thread_t* svh_dummy_thread(const char* name, tprio_t prio, tstate_t state);
 /* the main thread: runs fn (the firmware's main) when svh_run first runs */

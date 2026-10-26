@@ -40,6 +40,7 @@ add_executable(striso_tests
   test_tuning.cpp
   test_key_calibration.cpp
   test_event_queue.cpp
+  test_preset_store.cpp
   config_defaults.c
   config_page.cpp
   "${PROJECT_SOURCE_DIR}/src/app/config_store.cpp"

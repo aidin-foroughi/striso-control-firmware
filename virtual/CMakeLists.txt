@@ -51,6 +51,8 @@ add_library(striso_virtual SHARED
   board/fw_usbcfg.c
   board/fw_synth_strisy.cpp
   board/external_engines_host.cpp
+  board/preset_flash_host.cpp
+  "${_fw}/app/presets.cpp"
   "${_fw}/usb/bulk_usb.c"
   "${_fw}/usb/midi_usb.c"
   "${_fw}/synth/synth_control.cpp"
@@ -77,7 +79,7 @@ target_include_directories(striso_virtual
     "${_gen}")
 # as the firmware build (cmake/StrisoFirmware.cmake) for VOICE=all with the C++ engines
 target_compile_definitions(striso_virtual PRIVATE STRISO_VIRTUAL_BUILD SYNTH_EXTERNAL_ENGINES SYNTH_ENGINE_STRISY SYNTH_VOICE_ALL
-  CORTEX_USE_FPU=TRUE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
+  STRISO_PRESET_STORE=1 CORTEX_USE_FPU=TRUE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
 set_target_properties(striso_virtual PROPERTIES
   C_EXTENSIONS ON CXX_EXTENSIONS ON
   C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON

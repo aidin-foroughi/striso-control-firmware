@@ -6,6 +6,7 @@
 // (find "Stc", take the code and its payload; a gap longer than the stale interval drops what is
 // pending), on random byte streams with random timing; under host-asan they also run under ASan
 // and UBSan.
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <random>
@@ -73,6 +74,25 @@ struct TestCommands {
 	static void scanner_keys(Out& o, const Req& r) { o.add("scanner_keys", r); }
 	static void scanner_record(Out& o, const Req& r) { o.add("scanner_record", r); }
 	static void inbox_stats(Out& o, const Req& r) { o.add("inbox_stats", r); }
+	static void presets_list(Out& o, const Req& r) { o.add("presets_list", r); }
+	static void preset_print(Out& o, const Req& r) { o.add("preset_print", r); }
+	static void preset_delete(Out& o, const Req& r) { o.add("preset_delete", r); }
+	static void preset_open(Out& o, const Req& r) { o.add("preset_open", r); }
+	// an upload: the length in the payload's bytes 1..4 (LE) is what the console takes after it
+	static inline uint32_t upload = 0;
+	static inline std::vector<uint8_t> streamed;
+	static void preset_write(Out& o, const Req& r) {
+		o.add("preset_write", r);
+		upload = static_cast<uint32_t>(r.payload[1]) | static_cast<uint32_t>(r.payload[2]) << 8 | static_cast<uint32_t>(r.payload[3]) << 16 |
+		    static_cast<uint32_t>(r.payload[4]) << 24;
+		streamed.clear();
+	}
+	static uint32_t stream_length() { return upload; }
+	static void stream_byte(uint8_t c) { streamed.push_back(c); }
+	static void stream_end(Out& o, bool complete) {
+		o.calls.push_back(Call{"stream_end", static_cast<uint8_t>(complete ? 1 : 0), streamed});
+		streamed.clear();
+	}
 };
 
 using TestConsole = console::Console<TestCommands>;
@@ -111,13 +131,13 @@ const console::Command<Recorder>* entry(uint8_t c) {
 
 TEST_CASE("console table: every command of the protocol, its payload length") {
 	// the protocol as Striso Live and tools/striso.py use it (README, protocol.dart)
-	const std::string no_payload = "DBSsMmVINXYyPpfHgkvLUuCEZq";
+	const std::string no_payload = "DBSsMmVINXYyPpfHgkvLUuCEZqJ";
 	for (const char c : no_payload) {
 		CAPTURE(c);
 		REQUIRE(entry(static_cast<uint8_t>(c)) != nullptr);
 		CHECK(entry(static_cast<uint8_t>(c))->payload_len == 0);
 	}
-	const std::pair<char, int> with_payload[] = {{'K', 1}, {'Q', 6}, {'t', 3}, {'l', 1}, {'R', 2}, {'W', 2}, {'T', 5}};
+	const std::pair<char, int> with_payload[] = {{'K', 1}, {'Q', 6}, {'t', 3}, {'l', 1}, {'R', 2}, {'W', 2}, {'T', 5}, {'j', 2}, {'F', 5}, {'x', 2}, {'O', 2}};
 	for (const auto& cn : with_payload) {
 		const char c = cn.first;
 		const int n = cn.second;
@@ -128,7 +148,7 @@ TEST_CASE("console table: every command of the protocol, its payload length") {
 	CHECK(std::size(console::kCommands<TestCommands>) == no_payload.size() + std::size(with_payload) + 1);
 	for (int c = 0x80; c <= 0xFF; c++) CHECK(entry(static_cast<uint8_t>(c)) == entry(0x80));
 	for (int c = 0; c < 0x80; c++) {
-		if (no_payload.find(static_cast<char>(c)) == std::string::npos && std::string("KQtlRWT").find(static_cast<char>(c)) == std::string::npos) {
+		if (no_payload.find(static_cast<char>(c)) == std::string::npos && std::string("KQtlRWTjFxO").find(static_cast<char>(c)) == std::string::npos) {
 			CAPTURE(c);
 			CHECK(entry(static_cast<uint8_t>(c)) == nullptr);
 		}
@@ -142,6 +162,7 @@ TEST_CASE("console table: the flags") {
 		CHECK(((e.flags & console::kDangerous) != 0) == dangerous);
 		CHECK(((e.flags & console::kStopsStream) != 0) == (e.code == 'V'));
 		CHECK(((e.flags & console::kHighBytes) != 0) == (e.code == 0x80));
+		CHECK(((e.flags & console::kStreams) != 0) == (e.code == 'F'));
 	}
 	CHECK(console::valid(TestConsole::table));
 }
@@ -193,7 +214,7 @@ TEST_CASE("console: V stops the stream before its reply, nothing else does") {
 
 TEST_CASE("console: unknown codes and bytes outside a prefix do nothing") {
 	Fixture f;
-	f.send("hello Stc! St c S t c StcJ Stc\r\n V K Q");
+	f.send("hello Stc! St c S t c StcG Stc\r\n V K Q");
 	CHECK(f.out.calls.empty());
 	CHECK(f.con.idle());
 }
@@ -277,6 +298,56 @@ TEST_CASE("console: feed() returns the command it ran") {
 	CHECK(v->code == 'V');
 }
 
+// --- uploads: the bytes after F -------------------------------------------------------------------
+
+namespace {
+std::string upload(uint8_t kind, uint32_t n) {
+	return "StcF" + bytes({kind, static_cast<int>(n & 0xff), static_cast<int>((n >> 8) & 0xff), static_cast<int>((n >> 16) & 0xff), static_cast<int>(n >> 24)});
+}
+} // namespace
+
+TEST_CASE("console: an upload's bytes are taken whole and are never commands, then commands again") {
+	Fixture f;
+	const std::string body = R"(StcB StcC {"x": "StcD"})";
+	f.send(upload(1, static_cast<uint32_t>(body.size())) + body + "StcV");
+	REQUIRE(f.out.calls.size() == 3);
+	CHECK(f.out.calls[0].handler == "preset_write");
+	CHECK(f.out.calls[1] == Call{"stream_end", 1, std::vector<uint8_t>(body.begin(), body.end())});
+	CHECK(f.out.calls[2].handler == "version");
+	CHECK(f.con.idle());
+}
+
+TEST_CASE("console: an upload that stops arriving ends cut off, and the byte after the gap starts afresh") {
+	Fixture f;
+	f.send(upload(1, 100) + "0123456789", kStale + 1);
+	CHECK(!f.con.idle());
+	f.send("StcV");
+	REQUIRE(f.out.calls.size() == 3);
+	CHECK(f.out.calls[1] == Call{"stream_end", 0, std::vector<uint8_t>{'0', '1', '2', '3', '4', '5', '6', '7', '8', '9'}});
+	CHECK(f.out.calls[2].handler == "version");
+	// with no next byte: poll() ends it once the interval is over
+	Fixture p;
+	p.send(upload(1, 100) + "01");
+	p.con.poll(p.now + kStale - 2);
+	CHECK(p.out.calls.size() == 1);
+	p.con.poll(p.now + kStale + 1);
+	REQUIRE(p.out.calls.size() == 2);
+	CHECK(p.out.calls[1] == Call{"stream_end", 0, std::vector<uint8_t>{'0', '1'}});
+	CHECK(p.con.idle());
+	// arriving in pieces within the interval: whole
+	Fixture g;
+	g.send(upload(2, 6) + "ab", kStale);
+	g.send("cd", kStale);
+	g.send("efStcV");
+	REQUIRE(g.out.calls.size() == 3);
+	CHECK(g.out.calls[1] == Call{"stream_end", 1, std::vector<uint8_t>{'a', 'b', 'c', 'd', 'e', 'f'}});
+	// a refusal (length 0 taken): no stream
+	Fixture h;
+	h.send(upload(1, 0) + "StcV");
+	REQUIRE(h.out.calls.size() == 2);
+	CHECK(h.out.calls[1].handler == "version");
+}
+
 // --- fuzz: the Console against a reference ---------------------------------------------------------
 
 namespace {
@@ -310,14 +381,27 @@ std::vector<Call> reference(const std::vector<uint8_t>& b, const std::vector<uin
 			c.handler = r.calls.at(0).handler;
 			calls.push_back(c);
 			p = k + 4 + e->payload_len;
+			if ((e->flags & console::kStreams) != 0 && TestCommands::upload > 0) {
+				// an upload: its bytes, whole within the run, else cut off when the next run begins
+				const uint64_t n = TestCommands::upload;
+				if (p + n <= seg.size()) {
+					calls.push_back(Call{"stream_end", 1, std::vector<uint8_t>(seg.begin() + static_cast<std::ptrdiff_t>(p), seg.begin() + static_cast<std::ptrdiff_t>(p + n))});
+					p += n;
+				} else {
+					if (end < b.size()) calls.push_back(Call{"stream_end", 0, std::vector<uint8_t>(seg.begin() + static_cast<std::ptrdiff_t>(p), seg.end())});
+					break;
+				}
+			}
 		}
 		start = end;
 	}
+	TestCommands::upload = 0;
+	TestCommands::streamed.clear();
 	return calls;
 }
 
 void fuzz_round(std::mt19937& rng, size_t len) {
-	static const std::string alphabet = "StcStcStcDBSsMmVINKXYyPpfgkQvLUtluCEZR0123456789";
+	static const std::string alphabet = "StcStcStcDBSsMmVINKXYyPpfgkQvLUtluCEZRJjFxO0123456789";
 	std::vector<uint8_t> b(len);
 	std::vector<uint32_t> t(len);
 	uint32_t now = rng(); // anywhere, wraps included
@@ -337,8 +421,10 @@ void fuzz_round(std::mt19937& rng, size_t len) {
 	for (size_t i = 0; i < len; i++) {
 		if (con.feed(b[i], t[i]) != nullptr) ran++;
 	}
+	TestCommands::upload = 0;
+	TestCommands::streamed.clear();
 	const std::vector<Call> want = reference(b, t);
-	CHECK(ran == out.calls.size());
+	CHECK(ran == static_cast<size_t>(std::count_if(out.calls.begin(), out.calls.end(), [](const Call& c) { return c.handler != "stream_end"; })));
 	if (out.calls != want) {
 		// the first difference, for the report
 		size_t i = 0;
