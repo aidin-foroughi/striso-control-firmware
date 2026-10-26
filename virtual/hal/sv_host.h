@@ -86,6 +86,8 @@ void svh_inject_motion(const int16_t raw[6]);
 void svh_motion_off(void);
 /* the loaded engine components (board/external_engines_host.cpp) */
 void svh_external_free(void);
+/* marks an engine-module slot faulted (board/module_store_host.cpp, SV_TEST_MODULE_FAULT): 1 done */
+int svh_module_fault(int slot);
 
 /* the shared memory of the front (fw_api.h sv_shared) */
 struct sv_shared;

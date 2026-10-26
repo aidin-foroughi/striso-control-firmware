@@ -95,6 +95,15 @@ struct TestCommands {
 		o.calls.push_back(Call{"stream_end", static_cast<uint8_t>(complete ? 1 : 0), streamed});
 		streamed.clear();
 	}
+	// an engine package: its length in bytes 1..4 too
+	static void module_install(Out& o, const Req& r) {
+		o.add("module_install", r);
+		upload = static_cast<uint32_t>(r.payload[1]) | static_cast<uint32_t>(r.payload[2]) << 8 | static_cast<uint32_t>(r.payload[3]) << 16 |
+		    static_cast<uint32_t>(r.payload[4]) << 24;
+		streamed.clear();
+	}
+	static void module_slots(Out& o, const Req& r) { o.add("module_slots", r); }
+	static void module_erase(Out& o, const Req& r) { o.add("module_erase", r); }
 };
 
 using TestConsole = console::Console<TestCommands>;
@@ -133,13 +142,13 @@ const console::Command<Recorder>* entry(uint8_t c) {
 
 TEST_CASE("console table: every command of the protocol, its payload length") {
 	// the protocol as Striso Live and tools/striso.py use it (README, protocol.dart)
-	const std::string no_payload = "DBSsMmVINXaYyPpfHgkvLUuCEZqJ";
+	const std::string no_payload = "DBSsMmVINXaYyPpfHgkvLUuCEZqJo";
 	for (const char c : no_payload) {
 		CAPTURE(c);
 		REQUIRE(entry(static_cast<uint8_t>(c)) != nullptr);
 		CHECK(entry(static_cast<uint8_t>(c))->payload_len == 0);
 	}
-	const std::pair<char, int> with_payload[] = {{'K', 1}, {'Q', 6}, {'t', 3}, {'l', 1}, {'R', 2}, {'W', 2}, {'T', 5}, {'j', 2}, {'F', 5}, {'x', 2}, {'O', 2}, {'A', 3}};
+	const std::pair<char, int> with_payload[] = {{'K', 1}, {'Q', 6}, {'t', 3}, {'l', 1}, {'R', 2}, {'W', 2}, {'T', 5}, {'j', 2}, {'F', 5}, {'x', 2}, {'O', 2}, {'A', 3}, {'i', 5}, {'z', 1}};
 	for (const auto& cn : with_payload) {
 		const char c = cn.first;
 		const int n = cn.second;
@@ -150,7 +159,7 @@ TEST_CASE("console table: every command of the protocol, its payload length") {
 	CHECK(std::size(console::kCommands<TestCommands>) == no_payload.size() + std::size(with_payload) + 1);
 	for (int c = 0x80; c <= 0xFF; c++) CHECK(entry(static_cast<uint8_t>(c)) == entry(0x80));
 	for (int c = 0; c < 0x80; c++) {
-		if (no_payload.find(static_cast<char>(c)) == std::string::npos && std::string("KQtlRWTjFxOA").find(static_cast<char>(c)) == std::string::npos) {
+		if (no_payload.find(static_cast<char>(c)) == std::string::npos && std::string("KQtlRWTjFxOAiz").find(static_cast<char>(c)) == std::string::npos) {
 			CAPTURE(c);
 			CHECK(entry(static_cast<uint8_t>(c)) == nullptr);
 		}
@@ -160,11 +169,11 @@ TEST_CASE("console table: every command of the protocol, its payload length") {
 TEST_CASE("console table: the flags") {
 	for (const auto& e : console::kCommands<TestCommands>) {
 		CAPTURE(e.code);
-		const bool dangerous = e.code == 'C' || e.code == 'B' || e.code == 'D';
+		const bool dangerous = e.code == 'C' || e.code == 'B' || e.code == 'D' || e.code == 'z';
 		CHECK(((e.flags & console::kDangerous) != 0) == dangerous);
 		CHECK(((e.flags & console::kStopsStream) != 0) == (e.code == 'V'));
 		CHECK(((e.flags & console::kHighBytes) != 0) == (e.code == 0x80));
-		CHECK(((e.flags & console::kStreams) != 0) == (e.code == 'F'));
+		CHECK(((e.flags & console::kStreams) != 0) == (e.code == 'F' || e.code == 'i'));
 	}
 	CHECK(console::valid(TestConsole::table));
 }

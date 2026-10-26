@@ -6,7 +6,7 @@
 #   virtual.midi in: *   MIDI note input through sv_midi_write (sounds, falls silent, no echo)
 include("${PROJECT_SOURCE_DIR}/third_party/doctest/cmake/doctest.cmake")
 
-add_executable(striso_virtual_tests main.cpp test_api.cpp test_message_path.cpp test_protocol.cpp test_midi_in.cpp test_midi_shell.cpp test_state.cpp test_ump_in.cpp test_usb_midi2.cpp test_external_engines.cpp test_presets.cpp test_presets_loaded.cpp test_voice_keys.cpp)
+add_executable(striso_virtual_tests main.cpp test_api.cpp test_message_path.cpp test_protocol.cpp test_midi_in.cpp test_midi_shell.cpp test_state.cpp test_ump_in.cpp test_usb_midi2.cpp test_external_engines.cpp test_presets.cpp test_presets_loaded.cpp test_voice_keys.cpp test_module_slots.cpp)
 target_include_directories(striso_virtual_tests PRIVATE
   "${PROJECT_SOURCE_DIR}/third_party/doctest"
   "${AWVA_HARNESS_DIR}"
@@ -20,8 +20,12 @@ target_compile_definitions(striso_virtual_tests PRIVATE
 add_dependencies(striso_virtual_tests nsc_components)
 # a loaded engine no compiled-in one shadows, for the preset tests: modal as a component named modal2
 set(_loaded "${CMAKE_CURRENT_BINARY_DIR}/loaded_engines")
-add_library(modal2 SHARED loaded/modal2.cpp "${AWVA_COMPONENT_SOURCE_DIR}/../sdk/src/midi_voices.cpp")
+add_custom_command(OUTPUT "${_loaded}_gen/defaults_modal.h" COMMAND "${CMAKE_COMMAND}" -E make_directory "${_loaded}_gen"
+  COMMAND awva_defaults modal "${_loaded}_gen/defaults_modal.h"
+  DEPENDS awva_defaults VERBATIM)
+add_library(modal2 SHARED loaded/modal2.cpp "${_loaded}_gen/defaults_modal.h" "${AWVA_COMPONENT_SOURCE_DIR}/../sdk/src/midi_voices.cpp")
 target_link_libraries(modal2 PRIVATE nsc_options)
+target_include_directories(modal2 PRIVATE "${_loaded}_gen")
 set_target_properties(modal2 PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON
   LIBRARY_OUTPUT_DIRECTORY "${_loaded}" RUNTIME_OUTPUT_DIRECTORY "${_loaded}")
 if(APPLE)
@@ -161,3 +165,35 @@ foreach(sw "strisy;-1;1" "va;0;2" "va;3;1" "modal;0;10" "modal;2;33" "bowed;0;16
     set_tests_properties(virtual.switch.${v}.from${from} PROPERTIES LABELS "virtual;virtual_render")
   endif()
 endforeach()
+
+# --- engine packages for the module slot tests (test_module_slots.cpp) ----------------------------
+# each component's library as this PC's image in a package (tools/module/nsc_pack.py), as Striso
+# Live would install it: the tag the virtual board takes (board/module_store_host.cpp)
+if(WIN32)
+  set(_os windows)
+elseif(APPLE)
+  set(_os macos)
+else()
+  set(_os linux)
+endif()
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|ARM64|aarch64)$")
+  set(_ptag "arm64-${_os}")
+else()
+  set(_ptag "x86_64-${_os}")
+endif()
+set(_pkgdir "${CMAKE_CURRENT_BINARY_DIR}/packages")
+set(_pkgs "")
+foreach(v accordion trumpet)
+  add_custom_command(OUTPUT "${_pkgdir}/${v}.nsc"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${_pkgdir}"
+    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/module/nsc_pack.py" host "$<TARGET_FILE:nsc_${v}>"
+            "${AWVA_COMPONENT_DIR}/${v}.json" ${_ptag} "${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}" "${_pkgdir}/${v}.nscm"
+    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/module/nsc_pack.py" package "${_pkgdir}/${v}.nsc"
+            --image "${_ptag}=${_pkgdir}/${v}.nscm" --manifest "${AWVA_COMPONENT_DIR}/${v}.json"
+    DEPENDS nsc_${v} "${PROJECT_SOURCE_DIR}/tools/module/nsc_pack.py" VERBATIM)
+  list(APPEND _pkgs "${_pkgdir}/${v}.nsc")
+endforeach()
+add_custom_target(virtual_test_packages DEPENDS ${_pkgs})
+add_dependencies(striso_virtual_tests virtual_test_packages)
+target_compile_definitions(striso_virtual_tests PRIVATE "NSC_PACKAGE_DIR=\"${_pkgdir}\"" "NSC_PACKAGE_TAG=\"${_ptag}\"")
+target_include_directories(striso_virtual_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/synth" "${AWVA_DIR}/component/include")

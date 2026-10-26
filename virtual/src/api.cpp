@@ -229,6 +229,7 @@ struct sv_board {
 	bool attached = false;
 	fs::path drive;
 	bool drive_own = false;
+	fs::path module_store; // (a temporary one: deleted with the board)
 	// real time
 	std::thread rt;
 	std::atomic<bool> rt_run{false};
@@ -453,7 +454,15 @@ SV_API sv_board* sv_create(const sv_options* o) {
 	make_devspec(b->shared, opt.serial ? opt.serial : 1);
 	b->shared->port_key_held = opt.port_key_held;
 	if (opt.engine_dir) std::snprintf(b->shared->engine_dir, sizeof b->shared->engine_dir, "%s", opt.engine_dir);
-	static std::atomic<uint32_t> boards{0};
+	static std::atomic<uint32_t> boards{0}, stores{0};
+	if (opt.module_store && *opt.module_store) {
+		std::snprintf(b->shared->module_store, sizeof b->shared->module_store, "%s", opt.module_store);
+	} else {
+		b->module_store = copies_dir() / ("modules_" + std::to_string(pid()) + "_" + std::to_string(++stores) + ".bin");
+		std::error_code ec;
+		fs::remove(b->module_store, ec);
+		std::snprintf(b->shared->module_store, sizeof b->shared->module_store, "%s", b->module_store.string().c_str());
+	}
 	if (opt.drive_dir && *opt.drive_dir) {
 		b->drive = fs::path(opt.drive_dir);
 	} else {
@@ -478,6 +487,10 @@ SV_API void sv_destroy(sv_board* b) {
 		if (b->mod.api) b->mod.api->shutdown();
 		unload(b->mod);
 		if (b->phase == Phase::bootloader) clear_drive(b);
+	}
+	if (!b->module_store.empty()) {
+		std::error_code ec;
+		fs::remove(b->module_store, ec);
 	}
 	delete b->shared;
 	delete b;

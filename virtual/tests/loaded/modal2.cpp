@@ -12,18 +12,9 @@ struct modal2 : awva::traits::modal {
 using Modal2 = awva::Adapter<modal2>;
 } // namespace
 
-// the parameters after init(), from an engine of its own (modal has no memory regions)
-template <> float nsc::defaults<Modal2>(int i) {
-	static Modal2 e;
-	static const bool done = [] {
-		Modal2::FastMemory fast{};
-		Modal2::LargeMemory large{};
-		e.init(fast, large, 48000, 1);
-		return true;
-	}();
-	(void)done;
-	const float* p = e.param(i);
-	return p ? *p : 0.0f;
-}
+// the parameters' declared defaults: modal's (awva_defaults modal, virtual/tests/CMakeLists.txt)
+#include "defaults_modal.h"
+template <> inline constexpr const float* nsc::defaults_v<Modal2> = nsc::declared_defaults::modal;
+template <> inline constexpr int nsc::defaults_count_v<Modal2> = nsc::defaults_count_v<awva::engines::modal>;
 
 NSC_DEFINE_ENTRY(Modal2)

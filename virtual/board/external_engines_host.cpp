@@ -1,9 +1,13 @@
 // The virtual board's loaded engines (src/synth/synth_external.h): every library file in
 // sv_options.engine_dir (.dll / .dylib / .so), tried at the synth's first look (its voice list
-// at boot) in file name order, after the compiled-in engines. A file loads, or is refused for one
-// reason, kept with the OS's own words when the OS would not load it; Stce reports them all
-// (synth_engines_report: striso-live docs/flows.md section 10). The loaded ones get their regions
-// from the heap (this is the PC) and are freed with the board.
+// at boot) in file name order, after the compiled-in engines, then the module of every
+// engine-module slot that passes its checks (module_store.cpp inspect(): "ok" in Stco), in slot
+// order: its image, this PC's library from the package, written to a temporary file for the OS
+// loader, and refused ("module") if it isn't the component its module header describes. A file
+// loads, or is refused for one reason, kept with the OS's own words when the OS would not load
+// it; Stce reports them all (synth_engines_report: striso-live docs/flows.md section 10; a slot's
+// as "slot <k>"). The loaded ones get their regions from the heap (this is the PC) and are freed
+// with the board.
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -19,6 +23,7 @@
 
 #include "chprintf.h"
 #include "fw_api.h"
+#include "module_host.hpp"
 #include "nsc/load.h"
 #include "sv_host.h"
 #include "synth.h"
@@ -32,6 +37,7 @@ struct Loaded {
 	std::vector<strisy::ParamDesc> params;
 	std::vector<float> values;
 	SynthExternal x{};
+	std::filesystem::path temp; // a slot's image as a file (deleted after the unload)
 };
 
 // one library file's outcome
@@ -71,7 +77,20 @@ std::string os_error() {
 	return s;
 }
 
-void try_load(Outcome& o, const std::filesystem::path& p) {
+void remove_file(const std::filesystem::path& p) {
+	std::error_code ec;
+	if (!p.empty()) std::filesystem::remove(p, ec);
+}
+
+// a slot's module header against the component its library gives
+bool described(const nsc_desc& d, const nscpkg::ModuleHeader& h) {
+	return std::strncmp(d.id, h.id, sizeof h.id) == 0 && d.schema_hash == h.schema_hash && d.state_bytes == h.state_bytes &&
+	    d.fast_bytes == h.fast_bytes && d.large_bytes == h.large_bytes && d.max_voices == h.max_voices && d.channels == h.channels;
+}
+
+// header: a slot's module header (nullptr: a library of engine_dir); temp: the slot's file
+void try_load(Outcome& o, const std::filesystem::path& p, const nscpkg::ModuleHeader* header = nullptr,
+    const std::filesystem::path& temp = {}) {
 #if defined(_WIN32)
 	void* h = static_cast<void*>(LoadLibraryW(p.wstring().c_str()));
 #else
@@ -80,6 +99,7 @@ void try_load(Outcome& o, const std::filesystem::path& p) {
 	if (!h) {
 		o.reason = "library";
 		o.detail = os_error();
+		remove_file(temp);
 		return;
 	}
 #if defined(_WIN32)
@@ -96,16 +116,22 @@ void try_load(Outcome& o, const std::filesystem::path& p) {
 	} else if (c->desc->max_voices < VOICECOUNT) {
 		o.reason = "voices";
 		o.detail = std::to_string(c->desc->max_voices) + " " + std::to_string(VOICECOUNT);
+	} else if (header && !described(*c->desc, *header)) {
+		o.reason = "module";
+		o.detail = "not the component its header describes";
 	}
 	if (o.reason) {
 		close(h);
+		remove_file(temp);
 		return;
 	}
 	auto* l = new Loaded{};
 	l->handle = h;
+	l->temp = temp;
 	if (nsc_instance_new(c, &l->in) != 0) {
 		o.reason = "memory";
 		close(h);
+		remove_file(temp);
 		delete l;
 		return;
 	}
@@ -118,21 +144,65 @@ void try_load(Outcome& o, const std::filesystem::path& p) {
 	loaded.push_back(l);
 }
 
+// a slot's image as a file the OS loader can open (empty: it couldn't be written)
+std::filesystem::path slot_file(int slot, uint32_t size) {
+	namespace fs = std::filesystem;
+	static unsigned n = 0;
+	std::error_code ec;
+	const fs::path dir = fs::temp_directory_path(ec) / "striso_virtual";
+	fs::create_directories(dir, ec);
+#if defined(_WIN32)
+	const char* ext = ".dll";
+#elif defined(__APPLE__)
+	const char* ext = ".dylib";
+#else
+	const char* ext = ".so";
+#endif
+	// (unique per loaded copy of the board's code, and per load)
+	const fs::path p = dir / ("module_" + std::to_string(reinterpret_cast<uintptr_t>(&n)) + "_" + std::to_string(slot) + "_" + std::to_string(++n) + ext);
+	std::vector<uint8_t> image(size);
+	if (!modules::storage().read(slot, 0, image.data(), size)) return {};
+	FILE* f = std::fopen(p.string().c_str(), "wb");
+	if (!f) return {};
+	const bool ok = std::fwrite(image.data(), 1, size, f) == size;
+	if (std::fclose(f) != 0 || !ok) {
+		remove_file(p);
+		return {};
+	}
+	return p;
+}
+
 void scan() {
 	scanned = true;
-	if (!svh_shared || svh_shared->engine_dir[0] == '\0') return;
+	if (!svh_shared) return;
 	namespace fs = std::filesystem;
-	std::error_code ec;
-	std::vector<fs::path> libs;
-	for (const auto& f : fs::directory_iterator(fs::u8path(svh_shared->engine_dir), ec)) {
-		const std::string ext = f.path().extension().string();
-		if (ext == ".dll" || ext == ".dylib" || ext == ".so") libs.push_back(f.path());
+	if (svh_shared->engine_dir[0] != '\0') {
+		std::error_code ec;
+		std::vector<fs::path> libs;
+		for (const auto& f : fs::directory_iterator(fs::u8path(svh_shared->engine_dir), ec)) {
+			const std::string ext = f.path().extension().string();
+			if (ext == ".dll" || ext == ".dylib" || ext == ".so") libs.push_back(f.path());
+		}
+		std::sort(libs.begin(), libs.end(), [](const fs::path& a, const fs::path& b) { return a.filename().string() < b.filename().string(); });
+		for (const fs::path& p : libs) {
+			Outcome o;
+			o.file = p.filename().string();
+			try_load(o, p);
+			outcomes.push_back(o);
+		}
 	}
-	std::sort(libs.begin(), libs.end(), [](const fs::path& a, const fs::path& b) { return a.filename().string() < b.filename().string(); });
-	for (const fs::path& p : libs) {
+	for (int k = modules::kFirstSlot; k < modules::kFirstSlot + modules::kSlots; k++) {
+		const modules::SlotInfo in = modules::inspect(modules::storage(), k, modules::target());
+		if (in.state != modules::SlotState::ok) continue;
 		Outcome o;
-		o.file = p.filename().string();
-		try_load(o, p);
+		o.file = "slot " + std::to_string(k);
+		const fs::path p = slot_file(k, in.header.image_size);
+		if (p.empty()) {
+			o.reason = "module";
+			o.detail = "its image couldn't be written for the loader";
+		} else {
+			try_load(o, p, &in.header, p);
+		}
 		outcomes.push_back(o);
 	}
 }
@@ -190,6 +260,7 @@ extern "C" void svh_external_free(void) {
 	for (Loaded* l : loaded) {
 		nsc_instance_free(&l->in);
 		close(l->handle);
+		remove_file(l->temp);
 		delete l;
 	}
 	loaded.clear();
