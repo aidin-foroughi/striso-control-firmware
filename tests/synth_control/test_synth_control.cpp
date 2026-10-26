@@ -1031,10 +1031,10 @@ static void t_console_dials() {
 	EXPECT(config.message_interval == 15, "rate 99: %d", config.message_interval);
 	synth_dial_set(6, 10.0f, nullptr); // 3 steps of 1/32 semitone: 9.375 cents
 	EXPECT(std::fabs((dis.note_offset - dis.tuning_note_offset) * 100.0f - 9.375f) < 1e-3f, "fine 10: %g cents",
-	       (dis.note_offset - dis.tuning_note_offset) * 100.0f);
+	    (dis.note_offset - dis.tuning_note_offset) * 100.0f);
 	synth_dial_set(6, -500.0f, nullptr);
 	EXPECT(std::fabs((dis.note_offset - dis.tuning_note_offset) * 100.0f + 100.0f) < 1e-3f, "fine -500: %g cents",
-	       (dis.note_offset - dis.tuning_note_offset) * 100.0f);
+	    (dis.note_offset - dis.tuning_note_offset) * 100.0f);
 	// refused: nothing changes
 	const int interval = config.message_interval;
 	synth_dial_set(7, 3.0f, nullptr);
