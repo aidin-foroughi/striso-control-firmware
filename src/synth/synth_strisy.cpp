@@ -318,7 +318,7 @@ static void restore_edits(int entry, int k) {
 static void apply_params(int engine) {
 	while (param_tail != param_head) {
 		const ParamWrite w = param_queue[param_tail % PARAM_QUEUE];
-		// NaN ignored, clamped to [min, max], rounded unless continuous (strisy::write_param)
+		// NaN ignored, clamped to [min, max], rounded unless continuous (awva::write_param)
 		if (w.target == 0) {
 			engine_set_param(engine, w.index, w.value);
 			mark_edited(w.index);
@@ -461,7 +461,8 @@ static void synthThread(void* arg) { // THE SYNTH THREAD
 		// convert float to int with scale, clamp and round; left and right interleaved
 		for (int n = 0; n < CHANNEL_BUFFER_SIZE; n++) {
 			for (int ch = 0; ch < 2; ch++) {
-				const float x = ch ? out_r[n] : out_l[n];
+				// (awva's output is x OUTPUT_SCALE of the engines' scale, the volume law's: x4 back, exact)
+				const float x = (ch ? out_r[n] : out_l[n]) * (1.0f / awva::OUTPUT_SCALE);
 				tmp = (int32_t)(x * volume_filtered * MAX_VAL);
 				if (tmp <= -MAX_VAL) {
 					tmp = -(MAX_VAL - 1);

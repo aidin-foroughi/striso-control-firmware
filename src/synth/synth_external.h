@@ -13,7 +13,7 @@
 struct SynthExternal {
 	const nsc_component* c;
 	void *state, *fast, *large; // its regions (the loader's)
-	strisy::ParamDesc* params;  // its parameters as the board's ParamDesc
+	awva::ParamDesc* params;  // its parameters as the board's ParamDesc
 	float* values;              // the parameters' values, read back for engine_param_ptr
 	int first, count, left_out; // its voice entries (Stcv): the first, how many, how many didn't fit
 };

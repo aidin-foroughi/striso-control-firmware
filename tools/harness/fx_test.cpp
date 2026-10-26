@@ -209,7 +209,7 @@ int main(int argc, char** argv) {
 			const int nw = 1 + (int)(frand() * 4);
 			for (int k = 0; k < nw; k++) {
 				const int i = (int)(frand() * (fx::NPARAM - 1)); // all but bypass
-				const strisy::ParamDesc& d = fx::PARAMS[i].d;
+				const awva::ParamDesc& d = fx::PARAMS[i].d;
 				float u = frand();
 				if (frand() < 0.2f) u = u < 0.5f ? 0.0f : 1.0f;
 				param_write(fxa, i, d.min + u * (d.max - d.min));

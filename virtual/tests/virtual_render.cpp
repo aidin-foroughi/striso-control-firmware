@@ -2,7 +2,7 @@
 // straight on an engine, and checks the hash against the golden one (tests/golden/renders.txt).
 //
 // Usage: virtual_render --voice <engine> [--preset N] [--perf default] [--rec file.csv]
-//                       [--fx] [--expect HASH] [--switch-from N] [--out file.f32]
+//                       [--fx | --usb] [--expect HASH] [--switch-from N] [--out file.f32]
 // The board boots, the motion thread hands the globals over, and at a block boundary the voice
 // entry of the engine and preset is selected (synth_select_voice: engine_init and set_preset at
 // the next block, as the console's voice command does). Then every block: the performance's
@@ -64,7 +64,7 @@ int entry_of(sv_board* b, const std::string& engine, int preset) {
 int main(int argc, char** argv) {
 	std::string voice, perf = "default", rec, expect, out_path;
 	int preset = -1, switch_from = -1;
-	bool fx = false;
+	bool fx = false, usb = false;
 	for (int a = 1; a < argc; a++) {
 		const std::string s = argv[a];
 		auto next = [&]() -> std::string { return a + 1 < argc ? argv[++a] : ""; };
@@ -75,6 +75,7 @@ int main(int argc, char** argv) {
 			perf = "rec";
 			rec = next();
 		} else if (s == "--fx") fx = true;
+		else if (s == "--usb") usb = true; // the USB audio tap: the board's output samples, the volume applied
 		else if (s == "--expect") expect = next();
 		else if (s == "--switch-from") switch_from = std::atoi(next().c_str());
 		else if (s == "--out") out_path = next();
@@ -131,7 +132,7 @@ int main(int argc, char** argv) {
 	if (fx) sv_test(b, SV_TEST_FX_INIT, 0);
 
 	const int nblocks = static_cast<int>(seconds * SR / BLOCK);
-	const int ch = fx ? 2 : 1;
+	const int ch = fx || usb ? 2 : 1;
 	std::vector<float> out(static_cast<size_t>(nblocks) * BLOCK * ch);
 	size_t k = 0;
 	for (int blk = 0; blk < nblocks; blk++) {
@@ -157,7 +158,7 @@ int main(int argc, char** argv) {
 		}
 		send();
 		float* dst = out.data() + static_cast<size_t>(blk) * BLOCK * ch;
-		if (sv_render_taps(b, BLOCK, nullptr, fx ? nullptr : dst, fx ? dst : nullptr) != BLOCK) {
+		if (sv_render_taps(b, BLOCK, usb ? dst : nullptr, fx || usb ? nullptr : dst, fx && !usb ? dst : nullptr) != BLOCK) {
 			std::fprintf(stderr, "render failed at block %d\n", blk);
 			sv_destroy(b);
 			return 2;
