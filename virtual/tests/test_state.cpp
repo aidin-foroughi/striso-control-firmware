@@ -227,13 +227,14 @@ TEST_CASE("state: StcY has every field, its counter is Stcy's, idle reads don't 
 	Board bd;
 	const Z z = state(bd);
 	MESSAGE(z.line);
-	for (const char* k : {"voice", "midi", "ch", "voices", "bend", "tuning", "fine", "transpose", "pres", "velo", "tilt",
+	for (const char* k : {"voice", "midi", "midikey", "ch", "voices", "bend", "tuning", "fine", "transpose", "pres", "velo", "tilt",
 	         "bendsens", "thres", "vol", "sustain", "rate", "alt", "porta", "flip", "led", "updown", "mono"})
 		CHECK_MESSAGE(z.f.count(k) == 1, "no " << k);
-	CHECK(z.f.size() == 22);
+	CHECK(z.f.size() == 23);
 	CHECK(z["mono"] == "0");
 	CHECK(z["voice"] == "1");
 	CHECK(z["midi"] == "mpe");
+	CHECK(z["midikey"] == "0");
 	CHECK(z["ch"] == "2");
 	CHECK(z["voices"] == "10");
 	CHECK(z["bend"] == "48");
@@ -374,6 +375,7 @@ TEST_CASE("state: every switch StcK may press changes what StcY shows (or is pan
 		if (k.id == 0) CHECK(after["midi"] == "mpe");
 		if (k.id == 2) CHECK(after["midi"] == "poly");
 		if (k.id == 4) CHECK(after["midi"] == "midimono");
+		if (k.id == 0 || k.id == 2 || k.id == 4) CHECK(after["midikey"] == std::to_string(k.id));
 		pressed++;
 	}
 	// MIDI modes, one voice key per engine of this firmware (StcX lists only those), tunings, presets

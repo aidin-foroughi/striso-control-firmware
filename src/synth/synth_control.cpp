@@ -3140,10 +3140,11 @@ static void put_fixed(char* buf, size_t size, float v, int decimals) {
 
 /*
  * StcY: the board's state in one line, the counter first (what Stcy says now):
- *   Z <counter> voice=<n> midi=<mpe|poly|midimono> ch=<n> voices=<n> bend=<semitones> tuning=<index>
+ *   Z <counter> voice=<n> midi=<mpe|poly|midimono> midikey=<0|2|4> ch=<n> voices=<n> bend=<semitones> tuning=<index>
  *     fine=<cents> transpose=<semitones> pres=<f> velo=<f> tilt=<f> bendsens=<f> thres=<f>
  *     vol=<0..127> sustain=<f> rate=<ms> alt=<0|1> porta=<0|1> flip=<0|1> led=<rrggbb>
  *     updown=<up2 up down down2: 0 off, 1 dim, 2 on>
+ * midikey: the settings key of the MIDI mode (StcX's id: 0 MPE, 2 Poly, 4 MIDI mono);
  * ch: the first channel the notes go to (1..16; MPE: the first member channel); voices: the MPE
  * voices; bend: the MPE pitch bend range; tuning: the loaded tuning (-1: a fifth set by MIDI CC1);
  * fine: the fine tuning (the knob, MIDI pitch bend) in cents above the tuning's own offset;
@@ -3159,6 +3160,7 @@ void synth_state_print(void* chp) {
     const uint32_t counter = synth_state_counter();
     const observed_state_t& o = state_last;
     static const char* const modes[] = {"mpe", "poly", "midimono"};
+    static const int mode_keys[] = {0, 2, 4}; // the MIDI modes' settings keys (settings_key_table)
     // static: only the console (the main thread) prints the state, and main's stack is 1 KB
     static char fine[16], transpose[16], pres[16], velo[16], tilt[16], bend[16], thres[16], sustain[16];
     put_fixed(fine, sizeof fine, (o.note_offset - o.tuning_note_offset) * 100.0f, 2);
@@ -3178,10 +3180,10 @@ void synth_state_print(void* chp) {
     }
     updown[4] = 0;
     const int mode = o.midi_mode >= 0 && o.midi_mode <= 2 ? o.midi_mode : 0;
-    chprintf(out, "Y %lu voice=%d midi=%s ch=%d voices=%d bend=%d tuning=%d fine=%s transpose=%s "
+    chprintf(out, "Y %lu voice=%d midi=%s midikey=%d ch=%d voices=%d bend=%d tuning=%d fine=%s transpose=%s "
                   "pres=%s velo=%s tilt=%s bendsens=%s thres=%s vol=%d sustain=%s rate=%d alt=%d porta=%d "
                   "flip=%d led=%02x%02x%02x updown=%s mono=%d\r\n",
-             (unsigned long)counter, (int)o.voice, modes[mode], (int)o.channel_offset + 1, (int)o.voicecount,
+             (unsigned long)counter, (int)o.voice, modes[mode], mode_keys[mode], (int)o.channel_offset + 1, (int)o.voicecount,
              (int)(o.bend_range + 0.5f), (int)o.tuning, fine, transpose, pres, velo, tilt, bend, thres,
              (int)(o.volume + 0.5f), sustain, (int)o.message_interval, (int)o.alt, o.portamento ? 1 : 0,
              o.flipdir < 0 ? 1 : 0, rgb[0], rgb[1], rgb[2], updown, (int)o.mono);

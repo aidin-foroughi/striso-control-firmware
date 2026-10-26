@@ -200,7 +200,9 @@ TEST_CASE("presets: a preset of another version of its engine loads by name, wit
 	set("sync", "1, \"retired\": 0.5");
 	const size_t d = text.find("    \"vib_hz\": ");
 	REQUIRE(d != std::string::npos);
-	text.erase(text.rfind(',', d), text.find('\n', d) - text.rfind(',', d)); // (vib_hz, the last, gone)
+	const size_t eol = text.find('\n', d);
+	if (text[eol - 1] == ',') text.erase(d, eol + 1 - d);          // vib_hz gone: its line, its comma
+	else text.erase(text.rfind(',', d), eol - text.rfind(',', d)); // (vib_hz the last: the comma before it)
 	vt::Board b;
 	REQUIRE(lines(b.send(upload(1, text), 60)) == std::vector<std::string>{"F ok 1"});
 	const std::vector<std::string> o = lines(b.cmd("O" + le16(1), 60));
