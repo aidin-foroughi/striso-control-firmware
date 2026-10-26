@@ -232,12 +232,6 @@ class MidiParam {
 
 class MotionSensor {
     public:
-        // when each value of CC 16, 17, 18 was last sent (+1; 0: never), to spot an echo (SC-16)
-        systime_t sent_at[3][128] = {};
-        bool sent_recently(int n, int value) const {
-            systime_t t = sent_at[n][value & 0x7f];
-            return t != 0 && (systime_t)(chVTGetSystemTime() - (t - 1)) < TIME_MS2I(500);
-        }
         int send_motion_time = 0;
         int last_acc_x = INT32_MAX;
         int last_acc_y = INT32_MAX;
@@ -313,19 +307,16 @@ class MotionSensor {
                     if (acc_x != last_acc_x) {
                         MidiSend3(MIDI_CONTROL_CHANGE,
                                            16, acc_x);
-                        sent_at[0][acc_x] = chVTGetSystemTime() + 1;
                         last_acc_x = acc_x;
                     }
                     if (acc_y != last_acc_y) {
                         MidiSend3(MIDI_CONTROL_CHANGE,
                                            17, acc_y);
-                        sent_at[1][acc_y] = chVTGetSystemTime() + 1;
                         last_acc_y = acc_y;
                     }
                     if (acc_z != last_acc_z) {
                         MidiSend3(MIDI_CONTROL_CHANGE,
                                            18, acc_z);
-                        sent_at[2][acc_z] = chVTGetSystemTime() + 1;
                         last_acc_z = acc_z;
                     }
                     if (acc_abs != last_acc_abs) {
@@ -2531,13 +2522,10 @@ struct MidiInInstrument {
 // the bend range, the MCM, the instrument's bend, the pedal (and the RPN select per channel)
 static awva::midi::InstrumentInput instrument_in;
 
-static void board_cc(uint8_t channel, uint8_t data1, uint8_t data2);
+static void mode_message(uint8_t channel, uint8_t cc, uint8_t value);
 
-// MIDI in's echo of the Striso's own MIDI out: its note data, its motion CCs
-static bool echoed_cc(uint8_t channel, uint8_t cc, uint8_t value) {
-    return (cc < 120 && note_channel(channel) && note_cc(cc))
-           || (channel == 0 && cc >= 16 && cc <= 18 && motion.sent_recently(cc - 16, value));
-}
+// MIDI in's echo of the Striso's own MIDI out: its note data
+static bool echoed_cc(uint8_t channel, uint8_t cc) { return cc < 120 && note_channel(channel) && note_cc(cc); }
 
 static void midi_in_message(uint8_t status, uint8_t data1, uint8_t data2) {
     uint8_t channel = status & 0x0f;
@@ -2558,7 +2546,7 @@ static void midi_in_message(uint8_t status, uint8_t data1, uint8_t data2) {
         dis.synth_in.flush(dis);
         return;
     }
-    if (status == MIDI_CONTROL_CHANGE && echoed_cc(channel, data1, data2)) {
+    if (status == MIDI_CONTROL_CHANGE && echoed_cc(channel, data1)) {
         return;
     }
 
@@ -2569,7 +2557,7 @@ static void midi_in_message(uint8_t status, uint8_t data1, uint8_t data2) {
     }
 
     if (status == MIDI_CONTROL_CHANGE) {
-        board_cc(channel, data1, data2);
+        mode_message(channel, data1, data2);
     }
 }
 
@@ -2630,7 +2618,7 @@ static void midi_in_message2(uint32_t w0, uint32_t w1) {
         dis.synth_in.flush(dis);
         return;
     }
-    if (status == MIDI_CONTROL_CHANGE && echoed_cc(channel, index, value)) {
+    if (status == MIDI_CONTROL_CHANGE && echoed_cc(channel, index)) {
         return;
     }
 
@@ -2641,49 +2629,17 @@ static void midi_in_message2(uint32_t w0, uint32_t w1) {
     }
 
     if (status == MIDI_CONTROL_CHANGE) {
-        board_cc(channel, index, value);
+        mode_message(channel, index, value);
     }
 }
 
-// the board's own CCs (MIDI 1.0's and 2.0's, 7-bit)
-static void board_cc(uint8_t channel, uint8_t data1, uint8_t data2) {
+// MIDI's channel mode messages (CC 126, 127: MIDI 1.0's and 2.0's, 7-bit). The other CCs from MIDI
+// in play (the notes, the pedal: NoteInput, InstrumentInput) or do nothing: a controller's CCs
+// never set the instrument's configuration (its volume, the message and motion intervals, the
+// note offset, portamento, the MIDI mappings, the bend sensitivity), which a controller's knobs
+// and the board's own motion CCs did (CC 7, 16 .. 18, 65, 70, 71, 75)
+static void mode_message(uint8_t channel, uint8_t data1, uint8_t data2) {
     switch (data1) {
-        case  7: set_volume(data2); break;
-        case 16: config.send_motion_interval = data2; break;
-        // case 16|MIDI_C_LSB: config.send_motion_14bit = data2; break;
-        case 17: config.message_interval = data2 >= 1 ? data2 : 1; break;
-        // case 17|MIDI_C_LSB: config.send_button_14bit = data2; break;
-        case 18: { // Note offset
-            dis.set_note_offset(data2 - 2);
-            update_leds();
-        } break;
-        case 65: { // portamento (glissando): on at >= 64, as MIDI's switches (SC-29)
-            dis.set_portamento(data2 >= 64);
-            update_leds();
-        } break;
-        case 70: { // pressure
-            if (data2 == 0) data2 = CFG_DISABLE;
-            if (config.midi_mode == MIDI_MODE_MPE) {
-                config.mpe_pres = data2;
-            } else {
-                config.midi_pres = data2;
-            }
-        } break;
-        case 71: { // x
-            if (data2 == 0) data2 = CFG_DISABLE;
-            if (config.midi_mode == MIDI_MODE_MPE) {
-                config.mpe_x = data2;
-            } else {
-                config.midi_x = data2;
-            }
-        } break;
-        case 72: { // cont release velo
-        } break;
-        case 73: { // cont velo
-        } break;
-        case 75: { // pitch bend sensitivity, TODO: different CC?
-            dis.bend_sensitivity = (float)data2 * 0.05;
-        } break;
         case MIDI_C_MONO: { // MPE/multitimbral/mono mode.
             // Set base channel based on channel the message is received
             if (data2 == 1) { // monophonic on one channel
