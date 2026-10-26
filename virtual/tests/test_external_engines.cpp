@@ -1,8 +1,11 @@
 // Engines loaded from their component libraries (sv_options.engine_dir: the engines repository's
 // components) on the virtual board, next to the compiled-in ones: they are listed after them, and
-// the accordion and the trumpet loaded render bit for bit as compiled in, through the board's
+// the accordion and the trumpet loaded render as compiled in (in 24-bit PCM), through the board's
 // synth thread (its voice controls, its track_key), over every preset and the scripted
 // performances, and the key takes.
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <string>
@@ -70,6 +73,12 @@ struct Board {
 	}
 };
 
+// a sample as a 24-bit PCM file or DAC gets it (as awva's FTZ contract case compares)
+int32_t pcm24(float s) {
+	const double c = std::clamp(static_cast<double>(s), -1.0, 1.0 - 1.0 / 8388608.0);
+	return static_cast<int32_t>(std::lrint(c * 8388608.0));
+}
+
 void render_pair(Board& a, int ea, Board& x, int ex, sdk::Player& player, double seconds, const std::string& what) {
 	a.to_block();
 	x.to_block();
@@ -93,7 +102,12 @@ void render_pair(Board& a, int ea, Board& x, int ex, sdk::Player& player, double
 		REQUIRE(sv_render_taps(x.b, BLK, nullptr, &ox[static_cast<size_t>(k) * BLK], nullptr) == BLK);
 	}
 	INFO(what);
-	CHECK(std::memcmp(oa.data(), ox.data(), oa.size() * sizeof(float)) == 0);
+	// the same in 24-bit PCM, not bit for bit: a loaded component's process() runs under the FTZ
+	// guard (nsc/no_denormals.h) and the compiled-in engine doesn't (the board, real or virtual,
+	// keeps IEEE subnormals), so their tails differ below about 1e-35
+	size_t differ = 0;
+	for (size_t i = 0; i < oa.size(); i++) differ += pcm24(oa[i]) != pcm24(ox[i]) ? 1 : 0;
+	CHECK(differ == 0);
 	double e2 = 0;
 	for (float s : oa) e2 += static_cast<double>(s) * s;
 	CHECK(e2 > 0.0);
@@ -116,7 +130,7 @@ TEST_CASE("external engines: the components in engine_dir are listed after the c
 	CHECK(console(with.b, "H").find("H ") != std::string::npos);
 }
 
-TEST_CASE("external engines: accordion and trumpet loaded render bit for bit as compiled in, through the board") {
+TEST_CASE("external engines: accordion and trumpet loaded render as compiled in, in 24-bit PCM, through the board") {
 	Board a(NSC_COMPONENT_DIR), x(NSC_COMPONENT_DIR);
 	for (const char* id : {"accordion", "trumpet"}) {
 		const std::vector<int> e = entries_of(a.b, id);

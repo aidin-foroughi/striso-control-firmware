@@ -4,6 +4,7 @@
 // pressed) is in virtual/tests/test_voice_keys.cpp.
 #include "voice_keys.hpp"
 
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -48,8 +49,10 @@ struct Edits {
 		std::string key;
 		for (char c : k.chars())
 			if (c != ' ') key += c;
-		lines.push_back(std::string(e == Edit::set ? "set " : e == Edit::blank ? "blank " : "default ") + key +
-		                (e == Edit::set ? " " + std::string(v) : ""));
+		lines.push_back(std::string(e == Edit::set ? "set " : e == Edit::blank ? "blank " :
+		                                                                         "default ") +
+		    key +
+		    (e == Edit::set ? " " + std::string(v) : ""));
 	}
 };
 
@@ -120,7 +123,7 @@ TEST_CASE("voice keys: resolved by id against the voice list") {
 TEST_CASE("voice keys: what fits a slot") {
 	Map m;
 	CHECK(m.set(0, "abcdefghijklmnop", "1234567890123456")); // 16 each
-	CHECK_FALSE(m.set(0, "abcdefghijklmnopq", nullptr));       // 17
+	CHECK_FALSE(m.set(0, "abcdefghijklmnopq", nullptr));     // 17
 	CHECK_FALSE(m.set(0, "x", "abcdefghijklmnopq"));
 	CHECK_FALSE(m.set(0, "two words", nullptr));
 	CHECK_FALSE(m.set(0, "a|b", nullptr));
@@ -141,7 +144,7 @@ TEST_CASE("voice keys: the edits that keep the map, written and read back") {
 	const settings::ConfigTable none({}, {});
 	// the defaults need no edits
 	Edits e0;
-	voice_keys::edits(m, none, defaults_only(), e0);
+	voice_keys::edits(m, none, defaults_only(), std::ref(e0));
 	CHECK(e0.lines.empty());
 
 	// a loaded engine on key 12 at a preset, key 15 cleared, key 26 another engine
@@ -149,7 +152,7 @@ TEST_CASE("voice keys: the edits that keep the map, written and read back") {
 	m.clear(slot(15));
 	REQUIRE(m.set(slot(26), "sax", nullptr));
 	Edits e;
-	voice_keys::edits(m, none, defaults_only(), e);
+	voice_keys::edits(m, none, defaults_only(), std::ref(e));
 	CHECK(e.text() == "set sGv12a brassfam; set sGv12b ily; set sGv12p flugelho; set sGv12q rn; blank sGv15a; set sGv26a sax; ");
 
 	// those records on the page: the map reads back the same, and needs no more edits
@@ -169,14 +172,14 @@ TEST_CASE("voice keys: the edits that keep the map, written and read back") {
 		CHECK(std::string(back.slot(s).preset) == m.slot(s).preset);
 	}
 	Edits again;
-	voice_keys::edits(m, settings::ConfigTable(page, {}), defaults_only(), again);
+	voice_keys::edits(m, settings::ConfigTable(page, {}), defaults_only(), std::ref(again));
 	CHECK(again.lines.empty());
 
 	// back to the factory layout: the user's records go (default), nothing is written
 	Map factory;
 	factory.load(defaults_only());
 	Edits restore;
-	voice_keys::edits(factory, settings::ConfigTable(page, {}), defaults_only(), restore);
+	voice_keys::edits(factory, settings::ConfigTable(page, {}), defaults_only(), std::ref(restore));
 	CHECK(restore.text() == "default sGv12a; default sGv12b; default sGv12p; default sGv12q; default sGv15a; default sGv26a; ");
 	// restore() puts a slot back to its default
 	back.restore(slot(26), defaults_only());
@@ -189,8 +192,8 @@ TEST_CASE("voice keys: a value that isn't an id is no engine") {
 	config_test_page = page;
 	Map m;
 	m.load(settings::board());
-	CHECK(m.slot(slot(15)).empty());                              // a space: no engine
-	CHECK(std::string(m.slot(slot(16)).engine) == "accordio");    // the user's blank continuation
+	CHECK(m.slot(slot(15)).empty());                           // a space: no engine
+	CHECK(std::string(m.slot(slot(16)).engine) == "accordio"); // the user's blank continuation
 	CHECK(voice_keys::find(kAll, m.slot(slot(16))).state == State::missing);
 	config_test_page = {};
 }
