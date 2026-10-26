@@ -52,6 +52,7 @@ Button message:
 #define IDI_MIDI_IN_TICK 2    // the 2 ms tick of the MIDI in notes (synth_tick)
 #define IDI_UMP_OUT_RETRY 4   // MIDI 2.0 out's Note Offs wait for room in the USB queue (synth_tick)
 #define IDI_UMP_IN 3          // a MIDI 2.0 channel voice message: its 2 words as 4 halves (UmpInMsgHandler)
+#define IDI_SET_DIAL 5        // set a settings dial: dial, its steps (console StcT, synth_dial_set)
 
 // control numbers [0-127]
 #define IDC_PORTAMENTO 0      // length 1

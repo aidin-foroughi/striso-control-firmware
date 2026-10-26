@@ -64,6 +64,7 @@ inline constexpr Command<typename H::Out> kCommands[] = {
 	{'I',    0, &H::threads,                kNone},        // the thread list
 	{'N',    0, &H::tuning,                 kNone},        // the tuning and every key's pitch
 	{'K',    1, &H::settings_key,           kNone},        // key id: "K ok|err <id>"
+	{'T',    5, &H::set_dial,               kNone},        // dial, float32 LE: "T <name> <value>" | "T err <dial>"; 255: the list
 	{'X',    0, &H::settings_layout,        kNone},        // the settings-key layout
 	{'Y',    0, &H::state,                  kNone},        // the board's state in one line
 	{'y',    0, &H::state_counter,          kNone},        // "y <n>"
