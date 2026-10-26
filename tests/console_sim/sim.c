@@ -14,6 +14,7 @@
 #include "usbcfg.h"
 #include "config.h"
 #include "sim.h"
+#include "presets.h"
 
 int sim_lock_depth;
 void (*sim_irq_hook)(void);
@@ -321,3 +322,20 @@ int UmpInMsgHandler(midi_device_t dev, const uint32_t *words, int n) {
   for (int i = 0; i < n; i++) sim_logf("ump(%08x)\n", (unsigned)words[i]);
   return n;
 }
+/* the sound presets (StcJ j F x O): presets.cpp's, tested on the virtual board; here the console's
+ * side, the upload's bytes taken whole */
+void presets_list(void *chp) { chprintf((BaseSequentialStream *)chp, "J end 0\r\n"); }
+void presets_print(void *chp, uint16_t id) { chprintf((BaseSequentialStream *)chp, "j err no preset %u\r\n", (unsigned)id); }
+static uint32_t sim_upload_got;
+uint32_t presets_write_begin(void *chp, uint8_t kind, uint32_t len) {
+  (void)chp;
+  sim_logf("upload(%u, %u)\n", (unsigned)kind, (unsigned)len);
+  sim_upload_got = 0;
+  return len;
+}
+void presets_write_byte(uint8_t c) { (void)c; sim_upload_got++; }
+void presets_write_end(void *chp, int complete) {
+  chprintf((BaseSequentialStream *)chp, "F %s %u\r\n", complete ? "end" : "cut", (unsigned)sim_upload_got);
+}
+void presets_delete(void *chp, uint16_t id) { chprintf((BaseSequentialStream *)chp, "x err no preset %u\r\n", (unsigned)id); }
+void presets_open(void *chp, uint16_t id) { chprintf((BaseSequentialStream *)chp, "O err no preset %u\r\n", (unsigned)id); }

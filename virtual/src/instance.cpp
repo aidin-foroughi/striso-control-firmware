@@ -245,6 +245,12 @@ int32_t fw_test(int32_t what, int32_t arg) {
 	switch (what) {
 	case SV_TEST_FX_INIT: svh_synth_fx_init(); return 0;
 	case SV_TEST_MOTION_OFF: svh_motion_off(); return 0;
+	case SV_TEST_RESET: svh_halt(); return 0;
+	case SV_TEST_PRESET_CUT:
+		if (arg < 0) return SV_EINVAL;
+		svh_shared->presets_cut = arg;
+		return 0;
+	case SV_TEST_PRESET_OPS: return static_cast<int32_t>(svh_shared->presets_ops);
 	default: return SV_EINVAL;
 	}
 }

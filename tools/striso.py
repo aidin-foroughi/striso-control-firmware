@@ -37,6 +37,8 @@ ROOT = Path(__file__).resolve().parent.parent  # the firmware checkout these too
 BACKUP_DIR = Path(os.environ.get("STRISO_BACKUP_DIR") or ROOT.parent / "backup")
 RELEASES_DIR = Path(os.environ.get("STRISO_RELEASES_DIR") or ROOT.parent / "firmware")
 APP_START, SETTINGS_START = 0x08040000, 0x081E0000
+# the application is bank 1 (ld/STM32H743xI_uf2.ld); bank 2 starts with the sound preset store
+APP_END, PRESETS_START, PRESETS_END = 0x08100000, 0x08100000, 0x08140000
 
 
 def find_device():
@@ -203,7 +205,8 @@ def backup(drive):
     current = (dest / "CURRENT.UF2").read_bytes()
     if current != (drive / "CURRENT.UF2").read_bytes():
         raise SystemExit("backup verification failed")
-    (dest / "RESTORE_app_only.uf2").write_bytes(uf2_extract(current, APP_START, SETTINGS_START))
+    (dest / "RESTORE_app_only.uf2").write_bytes(uf2_extract(current, APP_START, APP_END))
+    (dest / "RESTORE_presets.uf2").write_bytes(uf2_extract(current, PRESETS_START, PRESETS_END))
     (dest / "RESTORE_settings_sector.uf2").write_bytes(uf2_extract(current, SETTINGS_START, 0x08200000))
     print(f"backed up {fw} -> {dest}")
     return dest
@@ -226,9 +229,9 @@ def check_uf2(data):
         m0, m1, flags, addr, size, _, _, family = struct.unpack("<8I", data[i * 512:i * 512 + 32])
         if (m0, m1) != (0x0A324655, 0x9E5D5157) or family != 0xA21E1295:
             raise SystemExit(f"REFUSED: block {i} is not a Striso UF2 block")
-        if not (APP_START <= addr and addr + size <= SETTINGS_START):
+        if not (APP_START <= addr and addr + size <= APP_END):
             raise SystemExit(f"REFUSED: block {i} writes 0x{addr:08X}, outside the app region "
-                             f"0x{APP_START:08X}-0x{SETTINGS_START:08X} (bootloader/settings protection)")
+                             f"0x{APP_START:08X}-0x{APP_END:08X} (bootloader/settings/preset store protection)")
 
 
 def flash(uf2_path, do_backup=True):

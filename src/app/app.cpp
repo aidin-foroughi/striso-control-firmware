@@ -25,6 +25,7 @@ extern "C" {
 #include "messaging.h"
 #include "motionsensor.h"
 #include "pconnection.h"
+#include "presets.h"
 #include "synth.h"
 }
 
@@ -117,6 +118,7 @@ void app_run(void) {
 	}
 
 	start<Thread::auxjack>();
+	presets_init(); // (before the settings: the start preset may bring a sound)
 	synth_control_init();
 
 	// Send initial configuration MIDI
@@ -132,5 +134,6 @@ void app_run(void) {
 		synth_tick();
 		led_tick();
 		PExReceive();
+		presets_poll();
 	}
 }

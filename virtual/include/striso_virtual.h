@@ -203,9 +203,16 @@ SV_API int32_t sv_drive_path(sv_board* b, char* out, int32_t max);
 /* --- tests ---------------------------------------------------------------------------------------- */
 
 /* Test hooks: SV_TEST_FX_INIT re-initialises the master effects (fx::init) so a render starts as
- * the host renderers do; SV_TEST_MOTION_OFF stops the motion thread writing the globals. */
+ * the host renderers do; SV_TEST_MOTION_OFF stops the motion thread writing the globals;
+ * SV_TEST_RESET resets the board (as a power cycle: the flash stays); SV_TEST_PRESET_CUT: the power
+ * fails at the arg-th flash write of the preset store from now (1: the next; a word half written,
+ * an erase half done), then the board restarts; SV_TEST_PRESET_OPS returns the preset store's
+ * flash writes so far. */
 #define SV_TEST_FX_INIT 1
 #define SV_TEST_MOTION_OFF 2
+#define SV_TEST_RESET 3
+#define SV_TEST_PRESET_CUT 4
+#define SV_TEST_PRESET_OPS 5
 SV_API int32_t sv_test(sv_board* b, int32_t what, int32_t arg);
 
 #ifdef __cplusplus

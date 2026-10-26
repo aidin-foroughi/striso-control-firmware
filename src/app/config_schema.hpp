@@ -89,6 +89,7 @@ inline constexpr Field kPreset[] = {
 	{.type = 'f', .name = "volum", .value = "90.0", .text = "Volume", .help = "[0.0-127.0]", .lo = 0, .hi = 255},
 	{.type = 'f', .name = "decay", .value = "32.0", .text = "Decay", .help = "[0.0-127.0]", .lo = 0, .hi = 255},
 	{.type = 'f', .name = "decaP", .value = "96.0", .text = "Pedal decay", .help = "[0.0-127.0]", .lo = 0, .hi = 255},
+	{.type = 'i', .name = "sound", .text = "Sound preset to load", .help = "a sound preset's id as StcJ lists it (user 1-32767, factory 32768 and up); blank: the sound stays", .lo = 1, .hi = 65535},
 };
 
 // presets 1-8: the defaults of the first fields of kPreset (name, color)

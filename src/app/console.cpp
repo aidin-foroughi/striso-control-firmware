@@ -27,6 +27,7 @@ extern "C" {
 #include "midi.h"
 #include "midi_usb.h"
 #include "pconnection.h"
+#include "presets.h"
 #include "synth.h"
 #include "usb_audio.h"
 #include "usbcfg.h"
@@ -81,6 +82,10 @@ uint32_t float_bits(float f) {
 }
 
 uint32_t addr32(const void* p) { return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(p)); }
+
+uint16_t u16(std::span<const uint8_t> p) { return static_cast<uint16_t>(p[0] | (p[1] << 8)); }
+
+uint32_t upload_len = 0; // the bytes after the last F (BoardCommands::stream_length)
 
 // The handlers of console::kCommands. Each writes its reply to `o`.
 struct BoardCommands {
@@ -339,6 +344,22 @@ struct BoardCommands {
 		    static_cast<unsigned long>(drops), static_cast<unsigned long>(held), static_cast<unsigned long>(waited), waiting);
 	}
 
+	// the sound presets (presets.h): the list, one's text, an upload (its bytes follow: the
+	// console's stream), a delete, one as the sound
+	static void presets_list(Reply& o, const Request& /*r*/) { ::presets_list(o.stream()); }
+	static void preset_print(Reply& o, const Request& r) { ::presets_print(o.stream(), u16(r.payload)); }
+	static void preset_write(Reply& o, const Request& r) {
+		const std::span<const uint8_t> p = r.payload;
+		const uint32_t len = static_cast<uint32_t>(p[1]) | (static_cast<uint32_t>(p[2]) << 8) | (static_cast<uint32_t>(p[3]) << 16) |
+		    (static_cast<uint32_t>(p[4]) << 24);
+		upload_len = ::presets_write_begin(o.stream(), p[0], len);
+	}
+	static uint32_t stream_length() { return upload_len; }
+	static void stream_byte(uint8_t c) { ::presets_write_byte(c); }
+	static void stream_end(Reply& o, bool complete) { ::presets_write_end(o.stream(), complete ? 1 : 0); }
+	static void preset_delete(Reply& o, const Request& r) { ::presets_delete(o.stream(), u16(r.payload)); }
+	static void preset_open(Reply& o, const Request& r) { ::presets_open(o.stream(), u16(r.payload)); }
+
 	// a raw key scan recording: 2 ASCII digits, the seconds to record (StcR05), or 00: send the
 	// last recording (tools/record_raw.py; key_scanner.h)
 	static void scanner_record(Reply& o, const Request& r) {
@@ -383,6 +404,7 @@ void PExReceive(void) {
 	for (int i = 0; i < kConsoleBytesPerPass && chnReadTimeout(&BDU1, &c, 1, TIME_IMMEDIATE); i++) {
 		PExReceiveByte(c);
 	}
+	board_console.poll(chVTGetSystemTimeX()); // (an upload that stopped: its reply now)
 	// the reply to a latency marker, once it went out
 	reply.begin();
 	usb_audio_marker_poll(reply.stream());

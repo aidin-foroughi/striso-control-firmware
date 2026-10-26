@@ -90,7 +90,9 @@ For a save, the board writes the preset's text itself: the voice's engine and sc
 | `kind` | the kind is not 1 or 2 |
 | `empty` | kind 1 with no bytes |
 | `too long` | over 8192 bytes (kind 1) or 1024 (kind 2) |
+| `not ascii <offset>` | a byte of 0x80 or above at `<offset>` (from 0), kind 1 or 2. On this console such a byte starts a binary stream message, so it can't appear in a `J` or `j` reply. Titles, descriptions and files are ASCII; JSON's `\uXXXX` escapes are the way to write other characters (the reader keeps those below 0x80 and reads the others as `?`). |
 | `fields` | kind 2's bytes aren't that JSON object, or the title or description is too long |
+| `voice` | kind 2: the current voice isn't running yet (a voice switch under way: send again after a block) |
 | `syntax` `too_long` `no_format` `no_engine` `bad_hash` `bad_value` | kind 1's text is not a valid preset (`awva::preset::error_name`; `too_long` here means a field over its capacity) |
 | `engine <id>` | the preset's engine is not on this board |
 | `full` | no room in the store, even after compaction |
@@ -160,4 +162,5 @@ Nothing needs interpreting in Dart beyond JSON for display.
 | user presets | 128, in about 128 KB (with 2 KB presets about 62 fit) |
 | a title, a description | 63 and 255 bytes |
 | a save's bytes | 1024 |
+| bytes of an upload | ASCII: 0x00 .. 0x7f |
 | parameters per preset | 96 (`awva::preset::MAX_PARAMS`) |

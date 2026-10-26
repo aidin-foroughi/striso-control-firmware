@@ -31,6 +31,7 @@
 //   tuning_offset(semitones)                       tuning_note_offset; note_offset = it + MIDI in's bend
 //   key_offset(key, semitones)                     key number key's tuning offset (the board flips it)
 //   set_tuning(n, colour)                          cur_tuning, tuning_color
+//   sound(id)                                      the sound preset (presets.h: loaded on the main thread)
 #pragma once
 
 #include <optional>
@@ -161,6 +162,8 @@ public:
 				for (int c = 0; c < b_.voicecount(); c++) b_.program_change(b_.voice_channel(c), *i);
 			}
 		}
+
+		if (auto i = int_in(P("sound"), 1, 65535)) b_.sound(*i);
 
 		b_.led(led);
 	}

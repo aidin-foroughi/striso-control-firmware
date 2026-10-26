@@ -30,7 +30,9 @@ MEMORY
     bootloader(rx) : org = 0x08000000, len = 128k   /* First sector for bootloader */
     config (rx) : org = 0x08020000, len = 128k      /* Second sector for persistent firmware configuration */
     fwinfo (rx) : org = 0x08040000, len = 4k        /* Add firmware version at the start for identification */
-    flash0 (rx) : org = 0x08041000, len = 2M - 0x41000 - 128k /* Flash bank1+bank2 minus bootloader minus devspec */
+    flash0 (rx) : org = 0x08041000, len = 1M - 0x41000 /* Flash bank 1 minus bootloader, config and fwinfo: the application
+                                                       never runs from bank 2, so writing there never stalls it */
+    presets(r)  : org = 0x08100000, len = 256k      /* Bank 2 sectors 0-1: the sound preset store (src/app/preset_flash.cpp) */
     devspec(rx) : org = 0x081e0000, len = 128k      /* device specific information like serial number or calibration data */
     flash1 (rx) : org = 0x08000000, len = 1M        /* Flash bank 1 */
     flash2 (rx) : org = 0x08100000, len = 1M        /* Flash bank 2 */

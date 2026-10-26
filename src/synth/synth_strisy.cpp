@@ -70,8 +70,10 @@ static volatile uint32_t prof_blocks;
 #define SYNTH_ENGINES E::strisy
 #endif
 #include "chprintf.h"
+#include "synth_presets.hpp"
 
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cstdint>
 
@@ -266,6 +268,31 @@ static void apply_params(int engine) {
 	}
 }
 
+// A sound preset's values for a voice entry (synth_presets::load, from the main thread), taken by
+// the synth thread at the next block: the entry from a clean start, then the values the preset
+// names (load_named), the others as the entry has them. load_pending: set by the main thread
+// after the rest, cleared by the synth thread when taken.
+static constexpr int LOAD_PARAMS = awva::preset::MAX_PARAMS;
+static float load_values[LOAD_PARAMS];
+static uint8_t load_named[LOAD_PARAMS];
+static volatile int load_entry = -1;
+static volatile int load_pending = 0;
+
+static void apply_load(int k) {
+	const int count = engine_param_count(k);
+	if (auto* x = external(k)) {
+		for (int i = 0; i < count; i++)
+			if (load_named[i]) (void)x->c->set_param(x->state, i, load_values[i]);
+		return;
+	}
+	static float v[LOAD_PARAMS]; // (static: off the synth thread's stack)
+	for (int i = 0; i < count; i++) {
+		const float* p = engine_param_ptr(k, i);
+		v[i] = load_named[i] ? load_values[i] : (p ? *p : 0.0f);
+	}
+	Engines::visit(k, engines, [](auto& e, auto) { e.load_params(v, -1); });
+}
+
 synth_interface_t synth_interface;
 static float dump;
 float volume = 1.0f;
@@ -316,14 +343,20 @@ static void synthThread(void* arg) { // THE SYNTH THREAD
 		chEvtWaitOne(1);
 		rtcnt_t t_start = chSysGetRealtimeCounterX();
 
-		// switch voices between blocks; the new one starts from a clean state
+		// switch voices between blocks; the new one starts from a clean state (and a sound preset
+		// loaded onto it starts from one too, synth_presets::load)
 		int req = voice_request;
-		if (req != voice_current) {
+		const bool load = load_pending != 0 && load_entry == req;
+		if (req != voice_current || load) {
 			engine_live = -1;
 			engine_init(entries[req].engine);
 			if (entries[req].preset >= 0) engine_set_preset(entries[req].engine, entries[req].preset);
 			voice_current = req;
-			engine_live = entries[req].engine;
+			engine_live = entries[req].engine; // (before the load: it reads the new object's values)
+			if (load) {
+				apply_load(entries[req].engine);
+				load_pending = 0;
+			}
 		}
 		apply_params(entries[voice_current].engine);
 		engine_process(entries[voice_current].engine, output0);
@@ -526,3 +559,99 @@ int synth_param_set(int target, int index, float value) {
 	param_head = param_head + 1;
 	return 1;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Sound presets (synth_presets.hpp; the store and the console: src/app/presets.cpp)
+
+namespace synth_presets {
+
+uint16_t factory_id(int n) {
+	if (n < 0 || n >= num_entries) return 0;
+	return static_cast<uint16_t>(kFactory + 256 * entries[n].engine + (entries[n].preset > 0 ? entries[n].preset : 0));
+}
+
+int entry_of(uint16_t id) {
+	for (int n = 0; n < num_entries; n++)
+		if (factory_id(n) == id) return n;
+	return -1;
+}
+
+[[nodiscard]] static int first_entry(const char* engine) {
+	for (int n = 0; n < num_entries; n++)
+		if (same_name(entries[n].engine_name, engine)) return n;
+	return -1;
+}
+
+bool engine_known(const char* id) { return first_entry(id) >= 0; }
+
+const char* factory_text(uint16_t id) {
+	const int n = entry_of(id);
+	if (n < 0 || entries[n].preset < 0 || external(entries[n].engine)) return nullptr;
+	const char* t = nullptr;
+	Engines::visit(entries[n].engine, engines, [&t, n](auto& e, auto) { t = e.factory_text(entries[n].preset); });
+	return t;
+}
+
+[[nodiscard]] static uint32_t schema_hash(int k) {
+	if (auto* x = external(k)) return x->c->desc->schema_hash;
+	return awva::preset::schema_hash(engine_param_count(k), [k](int i) { return engine_param_desc(k, i); });
+}
+
+bool save(int n, awva::preset::Preset& p) {
+	if (n < 0 || n >= num_entries) return false;
+	const VoiceEntry& en = entries[n];
+	const int k = en.engine;
+	if (!external(k) && k != engine_live) return false; // (a switch under way: no values to read yet)
+	p.engine.set(en.engine_name);
+	p.params_hash = schema_hash(k);
+	p.has_hash = true;
+	p.num_heroes = 0;
+	auto hero = [&p](const char* h) {
+		if (h && p.num_heroes < awva::preset::MAX_HEROES) p.heroes[p.num_heroes++].set(h);
+	};
+	if (auto* x = external(k)) {
+		const nsc_desc& d = *x->c->desc;
+		const char* const* h = en.preset >= 0 && d.presets[en.preset].heroes[0] ? d.presets[en.preset].heroes : d.heroes;
+		for (int i = 0; i < NSC_MAX_HEROES && h[i]; i++) hero(h[i]);
+	} else {
+		Engines::visit(k, engines, [&en, &hero](auto& e, auto) {
+			for (const char* h : awva::heroes_of(e.info, en.preset_name).name) hero(h);
+		});
+	}
+	p.num_params = 0;
+	for (int i = 0; i < engine_param_count(k); i++) {
+		const float* v = engine_param_ptr(k, i);
+		if (v == nullptr) return false;
+		(void)p.add_param(engine_param_desc(k, i)->name, *v);
+	}
+	return true;
+}
+
+int load(const awva::preset::Preset& p, awva::preset::Resolved& r, int* entry) {
+	r.refused = r.exact = false;
+	r.num_clamped = r.num_skipped = r.num_missing = 0;
+	const int n = first_entry(p.engine.c_str());
+	if (n < 0) {
+		r.refused = true;
+		return -1;
+	}
+	if (load_pending) return -2;
+	const int k = entries[n].engine;
+	const int count = engine_param_count(k);
+	if (count > LOAD_PARAMS) {
+		r.refused = true;
+		return -1;
+	}
+	static float keep[LOAD_PARAMS]; // (what resolve gives a parameter p lacks: load_named says)
+	auto desc = [k](int i) { return engine_param_desc(k, i); };
+	awva::preset::resolve(p, entries[n].engine_name, schema_hash(k), count, desc, keep, load_values, r);
+	for (int i = 0; i < count; i++) load_named[i] = p.param(desc(i)->name) != nullptr ? 1 : 0;
+	load_entry = n;
+	std::atomic_thread_fence(std::memory_order_seq_cst); // (the values before the flag the synth thread reads first)
+	load_pending = 1;
+	voice_request = n;
+	*entry = n;
+	return 0;
+}
+
+} // namespace synth_presets

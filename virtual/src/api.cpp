@@ -447,6 +447,7 @@ SV_API sv_board* sv_create(const sv_options* o) {
 	auto* b = new sv_board;
 	b->shared = new sv_shared{};
 	std::memset(b->shared->flash, 0xff, SV_FLASH_SIZE);
+	std::memset(b->shared->presets, 0xff, SV_PRESETS_SIZE);
 	if (opt.flash && opt.flash_len) std::memcpy(b->shared->flash, opt.flash, std::min<uint32_t>(opt.flash_len, SV_FLASH_SIZE));
 	make_devspec(b->shared, opt.serial ? opt.serial : 1);
 	b->shared->port_key_held = opt.port_key_held;

@@ -113,6 +113,7 @@ uint32_t synth_params_signature(void) { return 0; }
 int buttonKeyCount(void) { return 61; }
 float buttonGetKeyFactor(int /*n*/) { return 1.0f; }
 int synth_select_voice(int /*n*/) { return 1; }
+void presets_request_sound(int /*id*/) {} // (a settings preset's sound: presets.cpp)
 }
 // the message queue to the control thread: what the firmware queues for it (MIDI in, its tick,
 // StcK) runs at once, as the thread would run it next

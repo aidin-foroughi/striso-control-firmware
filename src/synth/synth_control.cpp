@@ -29,6 +29,7 @@ extern "C" {
     #include "led.h"
     #include "aux_jack.h"
     #include "button_read.h"
+    #include "presets.h"
 }
 
 #include "config.h"
@@ -1745,6 +1746,7 @@ struct InstrumentBoard {
     void midinote_mode(midinote_mode_t m) { config.midinote_mode = m; }
     void jack2(jack2_mode_t m) { aux_jack_switch_mode_setting(m); }
     void legato(bool on) { in.set_legato(on); }
+    void sound(int id) { presets_request_sound(id); }
     int flipdir() const { return in.flipdir; }
     void flip() { in.flip(); }
     void load_tuning(int n) { in.load_tuning(n); }

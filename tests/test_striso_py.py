@@ -71,6 +71,8 @@ app = block(striso.APP_START, b"striso_control_2026-10-23_v2.2.4-69-gd9d7b7c_all
 check(not refused(striso.check_uf2, app), "an app block is accepted")
 check(refused(striso.check_uf2, block(0x08000000, b"x")), "a bootloader block is refused")
 check(refused(striso.check_uf2, block(striso.SETTINGS_START, b"x")), "a settings block is refused")
+check(refused(striso.check_uf2, block(striso.PRESETS_START, b"x")), "a block in the preset store (bank 2) is refused")
+check(refused(striso.check_uf2, block(striso.APP_END - 128, b"x" * 256)), "a block across the end of bank 1 is refused")
 check(refused(striso.check_uf2, block(striso.APP_START, b"x", family=0x12345678)), "another family is refused")
 check(refused(striso.check_uf2, app[:100]), "a truncated file is refused")
 check(striso.uf2_version(app) == "2026-10-23_v2.2.4-69-gd9d7b7c_all", "uf2_version reads the version")

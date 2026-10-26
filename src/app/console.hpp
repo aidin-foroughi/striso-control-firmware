@@ -13,6 +13,11 @@
  *   re-enumeration in between: R6), so it can't swallow the next command's bytes. An 'S' inside a
  *   partial prefix starts the prefix again ("SStcV": R5). Payload bytes are never read as
  *   commands, and nothing but a whole "Stc" prefix starts a command.
+ * - A kStreams command (F: an upload) is followed by raw bytes: after it ran, H::stream_length()
+ *   says how many it took (0: none, it refused). They go to H::stream_byte() and are never
+ *   commands; after the last, H::stream_end(out, true). A stream that stops arriving for longer
+ *   than the stale interval ends with H::stream_end(out, false) (at the next byte, or at poll()
+ *   once the interval is over), and the byte after the gap is read as a command's again.
  */
 #pragma once
 
@@ -33,6 +38,8 @@ enum Flags : uint8_t {
 	// The command is every byte 0x80..0xFF, its code included in the request (voice 0x80 + n:
 	// entries 0..127; W selects any entry).
 	kHighBytes = 1u << 2,
+	// Raw bytes follow the command (an upload): H::stream_length() of them, see above.
+	kStreams = 1u << 3,
 };
 
 inline constexpr size_t kMaxPayload = 6;
@@ -87,6 +94,11 @@ inline constexpr Command<typename H::Out> kCommands[] = {
 	{'Z',    0, &H::scanner_keys,           kNone},        // every button's calibration state
 	{'R',    2, &H::scanner_record,         kNone},        // 2 digits: record seconds, 00 dump
 	{'q',    0, &H::inbox_stats,            kNone},        // the inbox's lanes: drops, max depth (R23)
+	{'J',    0, &H::presets_list,           kNone},        // the sound presets: "J <id> <engine> <version> <title>|<description>"..., "J end <n>"
+	{'j',    2, &H::preset_print,           kNone},        // id (LE): its text, "j <id> <len>", the lines, "j end"
+	{'F',    5, &H::preset_write,           kStreams},     // kind, length (LE), then the bytes: "F ok <id>" | "F err <why>"
+	{'x',    2, &H::preset_delete,          kNone},        // id (LE): "x ok <id>" | "x err <why>"
+	{'O',    2, &H::preset_open,            kNone},        // id (LE): the sound loaded, "O ok <id> ..." | "O err <why>"
 };
 // clang-format on
 
@@ -134,7 +146,13 @@ public:
 	// One byte from the host, at time now (system ticks, free running: wraps). Returns the
 	// command it completed and ran, or nullptr.
 	const Cmd* feed(uint8_t c, uint32_t now) {
-		if (state_ != State::idle && now - last_ > stale_) state_ = State::idle;
+		if (state_ != State::idle && now - last_ > stale_) {
+			if (state_ == State::stream) {
+				out_.begin();
+				H::stream_end(out_, false);
+			}
+			state_ = State::idle;
+		}
 		last_ = now;
 		switch (state_) {
 		case State::idle:
@@ -162,11 +180,28 @@ public:
 			if (len_ < pending_->payload_len) return nullptr;
 			state_ = State::idle;
 			return run(*pending_);
+		case State::stream:
+			H::stream_byte(c);
+			if (--stream_left_ == 0) {
+				state_ = State::idle;
+				out_.begin();
+				H::stream_end(out_, true);
+			}
+			return nullptr;
 		}
 		return nullptr;
 	}
 
-	// no partial prefix or payload pending
+	// at time now, with or without bytes: a stream that stopped arriving ends cut off
+	void poll(uint32_t now) {
+		if (state_ == State::stream && now - last_ > stale_) {
+			state_ = State::idle;
+			out_.begin();
+			H::stream_end(out_, false);
+		}
+	}
+
+	// no partial prefix, payload or stream pending
 	[[nodiscard]] bool idle() const { return state_ == State::idle; }
 
 private:
@@ -174,7 +209,8 @@ private:
 		s,
 		st,
 		stc,
-		payload };
+		payload,
+		stream };
 
 	static State prefix_restart(uint8_t c) { return c == 'S' ? State::s : State::idle; }
 
@@ -184,6 +220,10 @@ private:
 		out_.begin();
 		if ((cmd.flags & kStopsStream) != 0) H::stop_stream();
 		cmd.run(out_, Request{code_, std::span<const uint8_t>(payload_, cmd.payload_len)});
+		if ((cmd.flags & kStreams) != 0) {
+			stream_left_ = H::stream_length();
+			if (stream_left_ > 0) state_ = State::stream;
+		}
 		return &cmd;
 	}
 
@@ -194,6 +234,7 @@ private:
 	uint8_t code_ = 0;
 	uint8_t len_ = 0;
 	const Cmd* pending_ = nullptr;
+	uint32_t stream_left_ = 0;
 	uint8_t payload_[kMaxPayload] = {};
 };
 

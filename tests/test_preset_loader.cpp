@@ -37,6 +37,7 @@ struct RecordingBoard {
 	void midinote_mode(midinote_mode_t m) { say("midinote " + std::to_string(m)); }
 	void jack2(jack2_mode_t m) { say("jack " + std::to_string(m)); }
 	void legato(bool on) { say(on ? "legato on" : "legato off"); }
+	void sound(int id) { say("sound " + std::to_string(id)); }
 	[[nodiscard]] int flipdir() const { return flip_dir; }
 	void flip() {
 		flip_dir = -flip_dir;
@@ -195,4 +196,22 @@ TEST_CASE("preset loader: tunings, the user's own and the built-in 12-TET") {
 	PresetLoader<RecordingBoard>(cfg, b).load_tuning(0);
 	CHECK(b.log.front() == "12tet");
 	CHECK(b.cur_tuning == 0);
+}
+
+TEST_CASE("preset loader: a preset's sound, after everything but the last colour (blank or out of range: none)") {
+	RecordingBoard b;
+	const auto log = load({{"iP3sound", "32769"}, {"iP3Mpgm", "4"}, {"sP3Mmode", "normal"}}, 3, b);
+	REQUIRE(log.size() >= 3);
+	CHECK(log[log.size() - 2] == "sound 32769");
+	CHECK(log.back() == "led " + std::to_string(0x383800));
+	RecordingBoard c;
+	for (const char* v : {"0", "65536", "-3", "x"}) {
+		c.log.clear();
+		CAPTURE(v);
+		const auto l = load({{"iP3sound", v}}, 3, c);
+		CHECK(std::none_of(l.begin(), l.end(), [](const std::string& s) { return s.rfind("sound", 0) == 0; }));
+	}
+	RecordingBoard d;
+	CHECK(load({{"iP4sound", "7"}}, 4, d)[1] == "channels"); // (only what preset 4 sets)
+	CHECK(has(d.log, "sound 7"));
 }

@@ -16,9 +16,10 @@
 extern "C" {
 #endif
 
-#define SV_FW_API_VERSION 4
+#define SV_FW_API_VERSION 5
 #define SV_DEVSPEC_SIZE 1024 /* 0x081e0000: devspec_id, calib_dis_force, _breakpoint, _force2 */
 #define SV_BOOTLOADER_SIGNATURE 0x71a21877u /* console.cpp kBootloaderRtcSignature */
+#define SV_PRESETS_SIZE 0x40000 /* 0x08100000: the preset store's two sectors (preset_flash.h) */
 
 typedef struct sv_shared {
 	uint8_t flash[SV_FLASH_SIZE];      /* 0x08020000: the user config (flash_config) */
@@ -27,6 +28,10 @@ typedef struct sv_shared {
 	uint32_t rtc_bkp[32];              /* RTC->BKPxR: survive a reset */
 	int32_t port_key_held;             /* LINE_BUTTON_PORT reads 0 at boot */
 	char engine_dir[1024];             /* sv_options.engine_dir ("": none) */
+	uint8_t presets[SV_PRESETS_SIZE];  /* 0x08100000: the preset store (preset_flash_host.cpp) */
+	uint8_t presets_bad[SV_PRESETS_SIZE / 32]; /* a flash word a power cut left unreadable (ECC) */
+	int32_t presets_cut;               /* SV_TEST_PRESET_CUT: the power fails at this flash write (0: never) */
+	uint32_t presets_ops;              /* flash writes (erases, words) since sv_create */
 } sv_shared;
 
 typedef struct sv_fw_api {
