@@ -481,6 +481,27 @@ int synth_select_voice(int n) {
 	return 1;
 }
 
+// the engine number of the engine with this id (its first entry's), -1: not in the voice list
+static int engine_of(const char* id) {
+	for (int n = 0; id && n < num_entries; n++)
+		if (same_name(entries[n].engine_name, id)) return entries[n].engine;
+	return -1;
+}
+
+uint32_t synth_engine_colour(const char* engine) {
+	const int k = engine_of(engine);
+	if (const auto* x = external(k)) return x->c->desc->led;
+	const awva::EngineInfo* in = Engines::info(k);
+	return in ? in->led : 0;
+}
+
+const char* synth_engine_short_name(const char* engine) {
+	const int k = engine_of(engine);
+	if (const auto* x = external(k)) return x->c->desc->short_name;
+	const awva::EngineInfo* in = Engines::info(k);
+	return in ? in->short_name : nullptr;
+}
+
 void synth_profile_print(void* chp) {
 	static const char* names[8] = {"global", "voice setup", "1a control", "2b lp+bp", "2a osc", "2c body", "master", "1b coefs"};
 	uint32_t p[8], blocks, total = 0;

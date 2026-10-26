@@ -2,7 +2,9 @@
 #pragma once
 
 #include <cstdint>
+#include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "striso_virtual.h"
@@ -49,5 +51,43 @@ inline std::vector<std::string> lines(const std::string& s) {
 	}
 	return out;
 }
+
+// a config UF2 (tools/striso.py config_uf2): records between "MConfig v1.0" and "MCfgEnd"
+inline std::vector<uint8_t> config_uf2(const std::vector<std::pair<std::string, std::string>>& recs) {
+	std::string data;
+	auto field = [&](std::string s) {
+		s.resize(8, ' ');
+		data += s;
+	};
+	field("MConfig ");
+	field("v1.0");
+	for (const auto& [k, v] : recs) {
+		field(k);
+		field(v);
+	}
+	field("MCfgEnd ");
+	field("");
+	data.resize((data.size() + 255) / 256 * 256, '\xff');
+	const uint32_t n = static_cast<uint32_t>(data.size() / 256);
+	std::vector<uint8_t> out(n * 512, 0);
+	auto w32 = [&](size_t o, uint32_t v) {
+		for (int k = 0; k < 4; k++) out[o + k] = static_cast<uint8_t>(v >> (8 * k));
+	};
+	for (uint32_t i = 0; i < n; i++) {
+		const size_t o = i * 512;
+		w32(o, 0x0A324655);
+		w32(o + 4, 0x9E5D5157);
+		w32(o + 8, 0x2000);
+		w32(o + 12, SV_FLASH_ADDR + 256 * i);
+		w32(o + 16, 256);
+		w32(o + 20, i);
+		w32(o + 24, n);
+		w32(o + 28, 0xA21E1295);
+		std::memcpy(&out[o + 32], data.data() + 256 * i, 256);
+		w32(o + 508, 0x0AB16F30);
+	}
+	return out;
+}
+
 
 } // namespace vt

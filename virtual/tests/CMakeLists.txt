@@ -6,7 +6,7 @@
 #   virtual.midi in: *   MIDI note input through sv_midi_write (sounds, falls silent, no echo)
 include("${PROJECT_SOURCE_DIR}/third_party/doctest/cmake/doctest.cmake")
 
-add_executable(striso_virtual_tests main.cpp test_api.cpp test_message_path.cpp test_protocol.cpp test_midi_in.cpp test_midi_shell.cpp test_state.cpp test_ump_in.cpp test_usb_midi2.cpp test_external_engines.cpp test_presets.cpp test_presets_loaded.cpp)
+add_executable(striso_virtual_tests main.cpp test_api.cpp test_message_path.cpp test_protocol.cpp test_midi_in.cpp test_midi_shell.cpp test_state.cpp test_ump_in.cpp test_usb_midi2.cpp test_external_engines.cpp test_presets.cpp test_presets_loaded.cpp test_voice_keys.cpp)
 target_include_directories(striso_virtual_tests PRIVATE
   "${PROJECT_SOURCE_DIR}/third_party/doctest"
   "${AWVA_HARNESS_DIR}"
@@ -36,6 +36,20 @@ add_library(nsc_fixture_noentry SHARED fixtures/nsc_noentry.c)
 set_target_properties(nsc_fixture_abi99 nsc_fixture_noentry PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixtures" RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
 add_dependencies(striso_virtual_tests nsc_fixture_abi99 nsc_fixture_noentry)
 target_compile_definitions(striso_virtual_tests PRIVATE "STCE_FIXTURES=\"${CMAKE_CURRENT_BINARY_DIR}/fixtures\"")
+# the voice keys' engine folder (test_voice_keys.cpp): two engines that are only loaded, the reed
+# component and a fixture of the va component under another id (fixtures/nsc_renamed.cpp)
+set(_vk_dir "${CMAKE_CURRENT_BINARY_DIR}/voice_key_engines")
+add_library(nsc_fixture_renamed SHARED fixtures/nsc_renamed.cpp)
+target_include_directories(nsc_fixture_renamed PRIVATE "${AWVA_DIR}/component/include")
+target_compile_definitions(nsc_fixture_renamed PRIVATE "NSC_FIXTURE_BASE=\"${AWVA_COMPONENT_DIR}/va${CMAKE_SHARED_LIBRARY_SUFFIX}\"")
+target_link_libraries(nsc_fixture_renamed PRIVATE ${CMAKE_DL_LIBS})
+set_target_properties(nsc_fixture_renamed PROPERTIES PREFIX "" OUTPUT_NAME loadedva
+  LIBRARY_OUTPUT_DIRECTORY "${_vk_dir}" RUNTIME_OUTPUT_DIRECTORY "${_vk_dir}")
+add_custom_command(TARGET nsc_fixture_renamed POST_BUILD
+  COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_FILE:nsc_reed>" "${_vk_dir}/" VERBATIM)
+add_dependencies(nsc_fixture_renamed nsc_components)
+add_dependencies(striso_virtual_tests nsc_fixture_renamed)
+target_compile_definitions(striso_virtual_tests PRIVATE "VOICE_KEY_ENGINES=\"${_vk_dir}\"")
 target_link_libraries(striso_virtual_tests PRIVATE striso_virtual awva::dsp awva_sdk awva_performances awva_engine_strisy awva_host_options)
 target_compile_options(striso_virtual_tests PRIVATE -O2 -ffp-contract=off)
 target_compile_definitions(striso_virtual_tests PRIVATE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)

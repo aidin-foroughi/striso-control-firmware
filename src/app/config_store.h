@@ -15,7 +15,7 @@ typedef struct {
 } ConfigParam;
 
 /* the firmware's default records (config_schema.hpp; config_store.cpp checks the count) */
-#define CONFIG_DEFAULT_RECORDS 888
+#define CONFIG_DEFAULT_RECORDS 936
 typedef struct {
   ConfigParam records[CONFIG_DEFAULT_RECORDS];
 } ConfigDefaults;

@@ -175,7 +175,7 @@ void synth_engines_report(void* chp) {
 			const SynthExternal& x = o.loaded->x;
 			const nsc_desc& d = *x.c->desc;
 			if (x.count > 0) {
-				const uint32_t led = d.led ? d.led : synth_voice_key_led(d.id);
+				const uint32_t led = d.led; // ABI 3: every engine declares its colour
 				chprintf(out, "e ok %d %d %06lx %s %s\r\n", x.first, x.count, static_cast<unsigned long>(led & 0xffffffu), d.id, o.file.c_str());
 			}
 			if (x.left_out > 0) chprintf(out, "e err full %s|%d\r\n", o.file.c_str(), x.left_out);

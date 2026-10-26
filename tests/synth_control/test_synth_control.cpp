@@ -109,6 +109,17 @@ const char* synth_voice_name(int n, const char** preset) {
 	                                    nullptr;
 }
 int synth_current_voice(void) { return 0; }
+// the engines' descriptors (synth_strisy.cpp): strisy's and va's colour and short name
+uint32_t synth_engine_colour(const char* engine) {
+	if (engine && std::string(engine) == "strisy") return 0x282828;
+	if (engine && std::string(engine) == "va") return 0x401400;
+	return 0;
+}
+const char* synth_engine_short_name(const char* engine) {
+	if (engine && std::string(engine) == "strisy") return "strisy";
+	if (engine && std::string(engine) == "va") return "va";
+	return nullptr;
+}
 uint32_t synth_params_signature(void) { return 0; }
 int buttonKeyCount(void) { return 61; }
 float buttonGetKeyFactor(int /*n*/) { return 1.0f; }
@@ -1567,7 +1578,7 @@ static void t_legato_preset() {
 // source check of config_but's cases)
 static void t_settings_whitelist() {
 	const std::set<int> expected = {0, 2, 4, 9, 34, 36, 38, 23, 25, 27, 29, 31, 33, 35, 37, 39, 41, 43, 45, 30, 32,
-	    18, 20, 22, 24, 26, 28, 13, 15, 16, 63};
+	    18, 20, 22, 24, 26, 28, 13, 15, 16, 10, 12, 14, 63};
 	const std::set<int> refused = {67, 65, 11, 17, 19, 21, 6, 8, 51, 53, 56, 58};
 	std::set<int> flagged;
 	for (const settings_keys::Key& k : settings_key_table)

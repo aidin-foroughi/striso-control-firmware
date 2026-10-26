@@ -114,7 +114,7 @@ def led_hex(r, g, b):
     return '#%02x%02x%02x' % tuple(int(round(v / m * 255)) for v in (r, g, b))
 
 
-# settings_key_table's voice rows: key id -> (engine, led rgb)
+# the voice keys of the factory layout (config_schema.hpp sGv<key>a): key id -> (engine, its colour)
 VOICE_KEYS = [
     (18, 'strisy', (40, 40, 40)),
     (20, 'va', (64, 20, 0)),
@@ -899,12 +899,22 @@ def verify_against_firmware():
     src = read('src/synth/synth_control.cpp')
     table = src[src.index('settings_key_table[] = {'):src.index('static_assert(settings_keys::well_formed(settings_key_table))')]
     keys = set(int(m) for m in re.findall(r'^\s*\{(\d+), k', table, re.M))
+    # the voice keys' engines: config_schema.hpp's defaults (sGv<key>a, b); a voice key with none
+    # isn't on the card
+    schema = read('src/app/config_schema.hpp')
+    parts = dict(re.findall(r'\.name = "(v\d+[ab])", \.value = "([^"]*)"', schema))
+    voice_default = {int(k[1:-1]): parts.get(k, '') + parts.get(k[:-1] + 'b', '') for k in parts if k.endswith('a')}
+    keys -= set(k for k, e in voice_default.items() if not e)
     if keys != set(SETTINGS_BY_ID):
         sys.exit('settings keys differ from settings_key_table: %s' % sorted(keys ^ set(SETTINGS_BY_ID)))
     for bid, eng, rgb in VOICE_KEYS:
-        m = re.search(r'\{%d, kSwitch, kVoice, [^,]+, -1, "%s", 0x([0-9a-fA-F]{6}),' % (bid, eng), table)
+        if voice_default.get(bid) != eng:
+            sys.exit('voice key %d (%s) differs from config_schema.hpp (%s)' % (bid, eng, voice_default.get(bid)))
+        # its colour: the engine's own (its traits' led)
+        traits = read('dsp/include/striso_dsp/engines/%s.h' % eng if eng == 'strisy' else 'awva/dsp/include/awva/engines/%s.h' % eng)
+        m = re.search(r'uint32_t led = 0x([0-9a-fA-F]{6});', traits)
         if not m or tuple(int(m.group(1)[i:i + 2], 16) for i in (0, 2, 4)) != tuple(rgb):
-            sys.exit('voice key %d (%s) differs from settings_key_table' % (bid, eng))
+            sys.exit('voice key %d (%s) differs from the engine\'s colour' % (bid, eng))
     m = re.search(r'kLegatoOn = 0x([0-9a-fA-F]{6})', read('src/synth/led_view.hpp'))
     if not m or led_hex(*(int(m.group(1)[i:i + 2], 16) for i in (0, 2, 4))) != SETTINGS_BY_ID[9].led:
         sys.exit('the legato key led differs from led_view.hpp kLegatoOn')
@@ -920,7 +930,6 @@ def verify_against_firmware():
         if titles != VOICES[eng][2] or len(titles) != n:
             sys.exit('presets of %s differ from awva/presets/%s (NUM_PRESETS %d): %s' % (eng, eng, n, titles))
     # tunings 1 to 8 (keys 36 .. 33): their factory colours in config_schema.hpp kTuningValues
-    schema = read('src/app/config_schema.hpp')
     values = schema[schema.index('kTuningValues[kTunings][5] = {'):]
     colors = re.findall(r'^\s*\{"[^"]*", "#([0-9a-fA-F]{6})"', values[:values.index('};')], re.M)
     want = [led for _, _, led in TUNINGS[1:]]
@@ -928,7 +937,7 @@ def verify_against_firmware():
         sys.exit('tuning colours differ from config_schema.hpp kTuningValues: %s' % colors)
     assert spell(C1[25]) == ('D', 0) and key_octave(25) == 3 and pitch(25) == 0
     assert led_state(0) == [0, 0, 0, 0] and led_state(8) == [15, 15, 15, 15] and led_state(15) == [3, 0, 0, 0]
-    print('tables verified against settings_key_table, led_view.hpp, awva voice_*.h and config_schema.hpp')
+    print('tables verified against settings_key_table, led_view.hpp, the engines\' traits, awva voice_*.h and config_schema.hpp')
 
 
 def find_edge():

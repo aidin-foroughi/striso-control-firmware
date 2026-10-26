@@ -304,6 +304,11 @@ bool usb_audio_tone(void) { return ua_tone; }
 void usb_audio_print_status(void *chp) { chprintf((BaseSequentialStream *)chp, "usb audio status\r\n"); }
 /* the settings-key layout (StcX) and the state (StcY, Stcy): synth_control.cpp's, not tested here */
 void synth_settings_keys_print(void *chp) { chprintf((BaseSequentialStream *)chp, "X keys 0\r\nX end\r\n"); }
+void synth_voice_key_assign(int key, int entry, void *chp) {
+  sim_logf("voice_key_assign(%d,%d)\n", key, entry);
+  chprintf((BaseSequentialStream *)chp, "A ok %d - -\r\n", key);
+}
+void synth_voice_keys_print(void *chp) { chprintf((BaseSequentialStream *)chp, "a slots 0\r\na end\r\n"); }
 void synth_state_print(void *chp) { chprintf((BaseSequentialStream *)chp, "Y 0\r\n"); }
 /* the hero names (StcH): synth_strisy.cpp's, from the engines' EngineInfo (the virtual board's
  * transcript heroes.txt has the real ones) */
