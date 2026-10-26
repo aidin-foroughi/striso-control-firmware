@@ -105,8 +105,8 @@ struct Package {
 		const uint32_t hc = nscpkg::crc32(0, b.data(), 60);
 		std::memcpy(b.data() + 60, &hc, 4);
 	}
-	// the image cut to n bytes (no library any more: for the checks before it, and the install's own steps)
-	Package& shrink(uint32_t n) {
+	// the image cut (or padded) to n bytes (no library any more: for the checks before it, and the install's own steps)
+	Package& resize(uint32_t n) {
 		const nscpkg::Section s = section_at(image());
 		REQUIRE(s.offset + s.size == b.size());
 		header().image_size = n;
@@ -266,20 +266,20 @@ TEST_CASE("module slots: install, list, persist, load at boot, render bit for bi
 TEST_CASE("module slots: the same engine again replaces its slot, another takes the next, a full store refuses") {
 	Store s;
 	Board a(s);
-	const std::vector<uint8_t> acc = Package(pkg_path("accordion")).shrink(4096).b, tr = Package(pkg_path("trumpet")).shrink(4096).b;
+	const std::vector<uint8_t> acc = Package(pkg_path("accordion")).resize(4096).b, tr = Package(pkg_path("trumpet")).resize(4096).b;
 	CHECK(has(install(a.b, acc), "m ok 2 accordion "));
 	CHECK(has(install(a.b, tr), "m ok 3 trumpet "));
 	CHECK(has(install(a.b, acc), "m ok 2 accordion "));
 	for (const char* id : {"x1", "x2", "x3"}) {
 		Package p(pkg_path("trumpet"));
-		p.shrink(4096);
+		p.resize(4096);
 		std::memset(p.header().id, 0, sizeof p.header().id);
 		std::strcpy(p.header().id, id);
 		p.sign();
 		CHECK(has(install(a.b, p.b), std::string("m ok ") + std::to_string(static_cast<int>(id[1] - '0') + 3) + " " + id + " "));
 	}
 	Package p(pkg_path("trumpet"));
-	p.shrink(4096);
+	p.resize(4096);
 	std::strcpy(p.header().id, "x4");
 	p.sign();
 	const std::string r = install(a.b, p.b);
@@ -294,7 +294,7 @@ TEST_CASE("module slots: the same engine again replaces its slot, another takes 
 TEST_CASE("module slots: refusals in the firmware's words, before anything is erased") {
 	Store s;
 	Board a(s);
-	REQUIRE(has(install(a.b, Package(pkg_path("trumpet")).shrink(4096).b), "m ok 2 trumpet "));
+	REQUIRE(has(install(a.b, Package(pkg_path("trumpet")).resize(4096).b), "m ok 2 trumpet "));
 	const std::string before = console(a.b, "o");
 	const std::string abi_reply = "m err accordion: abi " + std::to_string(NSC_ABI + 1) + ", firmware has " + std::to_string(NSC_ABI);
 	struct Case {
@@ -319,7 +319,7 @@ TEST_CASE("module slots: refusals in the firmware's words, before anything is er
 	};
 	for (const Case& c : cases) {
 		Package p(pkg_path("accordion"));
-		p.shrink(4096);
+		p.resize(4096);
 		c.change(p);
 		p.sign();
 		const std::string r = install(a.b, p.b);
@@ -332,7 +332,7 @@ TEST_CASE("module slots: refusals in the firmware's words, before anything is er
 	// the package itself
 	{
 		Package p(pkg_path("accordion"));
-		p.shrink(4096);
+		p.resize(4096);
 		p.set_tag("armv7em-fpv5-d16-softfp");
 		p.sign();
 		const std::string r = install(a.b, p.b);
@@ -341,25 +341,25 @@ TEST_CASE("module slots: refusals in the firmware's words, before anything is er
 	}
 	{
 		Package p(pkg_path("accordion"));
-		p.shrink(4096);
+		p.resize(4096);
 		p.b[0] ^= 1;
 		CHECK(has(install(a.b, p.b), "m err not a package"));
 	}
 	{
 		Package p(pkg_path("accordion"));
-		p.shrink(4096);
+		p.resize(4096);
 		p.b[13] ^= 1; // (the schema hash: the package header's crc)
 		CHECK(has(install(a.b, p.b), "m err package header crc"));
 	}
 	{
 		Package p(pkg_path("accordion"));
-		p.shrink(4096);
+		p.resize(4096);
 		p.b[64 + 40] ^= 1; // (a section's size: the table's crc)
 		CHECK(has(install(a.b, p.b), "m err section table crc"));
 	}
 	{
 		Package p(pkg_path("accordion"));
-		p.shrink(4096);
+		p.resize(4096);
 		CHECK(has(install(a.b, p.b, static_cast<int64_t>(p.b.size()) - 8), "m err package size"));
 	}
 	CHECK(console(a.b, "o") == before);
@@ -369,21 +369,21 @@ TEST_CASE("module slots: a damaged image is refused at its end and leaves a part
 	Store s;
 	Board a(s);
 	Package p(pkg_path("accordion"));
-	p.shrink(8192);
+	p.resize(8192);
 	const nscpkg::Section sec = p.section_at(p.image());
 	p.b[sec.offset + sec.size - 100] ^= 0x40; // (in the image, after the checks that come first)
 	const std::string r = install(a.b, p.b);
 	INFO(r);
 	CHECK(has(r, "m err crc (image section)"));
 	CHECK(has(console(a.b, "o"), "slot 2 partial\r\n"));
-	CHECK(has(install(a.b, Package(pkg_path("accordion")).shrink(8192).b), "m ok 2 accordion "));
+	CHECK(has(install(a.b, Package(pkg_path("accordion")).resize(8192).b), "m ok 2 accordion "));
 	CHECK(has(console(a.b, "o"), " ok\r\n"));
 }
 
 TEST_CASE("module slots: an upload that stops is given up after 2 s (m err timeout), and the console works again") {
 	Store s;
 	Board a(s);
-	const std::vector<uint8_t> pkg = Package(pkg_path("accordion")).shrink(16384).b;
+	const std::vector<uint8_t> pkg = Package(pkg_path("accordion")).resize(16384).b;
 	const std::vector<uint8_t> half(pkg.begin(), pkg.begin() + static_cast<long>(pkg.size() / 2));
 	const std::string r = install(a.b, half, static_cast<int64_t>(pkg.size()), 4000);
 	INFO(r);
@@ -396,7 +396,7 @@ TEST_CASE("module slots: a module that faulted is listed disabled with the fault
 	Store s;
 	{
 		Board a(s);
-		REQUIRE(has(install(a.b, Package(pkg_path("accordion")).shrink(4096).b), "m ok 2 accordion "));
+		REQUIRE(has(install(a.b, Package(pkg_path("accordion")).resize(4096).b), "m ok 2 accordion "));
 		CHECK(sv_test(a.b, SV_TEST_MODULE_FAULT, 2) == 0);
 		CHECK(has(console(a.b, "o"), "slot 2 accordion "));
 		CHECK(has(console(a.b, "o"), " disabled: faulted (pc 0x00001234, cfsr 0x00005678)\r\n"));
@@ -407,7 +407,7 @@ TEST_CASE("module slots: a module that faulted is listed disabled with the fault
 	Board plain(empty);
 	CHECK(e.size() == entries_of(plain.b, "accordion").size()); // (the compiled-in engine's only)
 	// reinstalled: it runs again
-	CHECK(has(install(a.b, Package(pkg_path("accordion")).shrink(4096).b), "m ok 2 accordion "));
+	CHECK(has(install(a.b, Package(pkg_path("accordion")).resize(4096).b), "m ok 2 accordion "));
 	CHECK(has(console(a.b, "o"), " ok\r\n"));
 }
 
@@ -429,7 +429,7 @@ TEST_CASE("module slots: a module whose header doesn't describe its library is n
 TEST_CASE("module slots: a refused upload's bytes are taken and dropped, never run as commands") {
 	Store s;
 	Board a(s);
-	REQUIRE(has(install(a.b, Package(pkg_path("accordion")).shrink(4096).b), "m ok 2 accordion "));
+	REQUIRE(has(install(a.b, Package(pkg_path("accordion")).resize(4096).b), "m ok 2 accordion "));
 	// commands a host could send after a refusal it didn't wait for: StcV (a reply), Stcz2 (an erase)
 	const std::string cmds = "StcVStcz2StcoStcz2StcV";
 	// refused at once (a dest that isn't a slot)
@@ -447,7 +447,7 @@ TEST_CASE("module slots: a refused upload's bytes are taken and dropped, never r
 	// refused by its checks (not a package), with the commands among its announced bytes
 	{
 		Package p(pkg_path("accordion"));
-		p.shrink(4096);
+		p.resize(4096);
 		p.b[0] ^= 1;
 		p.b.insert(p.b.end(), cmds.begin(), cmds.end());
 		const std::string r = install(a.b, p.b);
@@ -468,7 +468,7 @@ TEST_CASE("module slots: a 64 KB package installs within 2 s of board time and 4
 	Board a(s);
 	Package p(pkg_path("accordion"));
 	REQUIRE(p.header().image_size >= 64 * 1024);
-	const std::vector<uint8_t> pkg = p.shrink(64 * 1024).b;
+	const std::vector<uint8_t> pkg = p.resize(64 * 1024).b;
 	std::string cmd = "Stcis";
 	for (int i = 0; i < 4; i++) cmd += static_cast<char>((pkg.size() >> (8 * i)) & 0xff);
 	(void)drain(a.b);
@@ -511,5 +511,18 @@ TEST_CASE("module slots: a presets-only package has nothing for a slot, and is r
 	const std::string r = install(a.b, read_file(pkg_path("bowed_presets")));
 	INFO(r);
 	CHECK(has(r, std::string("m err no image for ") + NSC_PACKAGE_TAG));
+	CHECK(console(a.b, "o") == kEmpty);
+}
+
+TEST_CASE("module slots: a library of a few MB (a sanitizer's build) has room in a slot here") {
+	Store s;
+	Board a(s);
+	Package p(pkg_path("accordion"));
+	p.resize(3 * 1024 * 1024);
+	const std::string r = install(a.b, p.b);
+	INFO(r.substr(r.size() > 200 ? r.size() - 200 : 0));
+	CHECK(has(r, "m ok 2 accordion "));
+	CHECK(has(console(a.b, "o"), "slot 2 accordion "));
+	CHECK(has(console(a.b, "z2"), "m erased 2"));
 	CHECK(console(a.b, "o") == kEmpty);
 }

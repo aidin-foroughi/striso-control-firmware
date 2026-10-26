@@ -2,8 +2,9 @@
 // bank-2 slots kept in a file (sv_options.module_store, or a temporary one), with the flash's
 // discipline (erased bytes are 0xff, a word is programmed only onto erased bytes), and the image
 // this board takes: the package's library for this PC (the OS loader relocates it). A slot here is
-// larger than the board's 128 KB sector because a PC library is (100..500 KB); everything else,
-// the checks, the order of the writes, the refusals, is the board's code (module_store.cpp).
+// larger than the board's 128 KB sector because a PC library is (100 KB .. a few MB); everything
+// else, the checks, the order of the writes, the refusals, is the board's code (module_store.cpp).
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -32,7 +33,17 @@ constexpr const char* kTag = "x86_64-linux";
 // the board's arenas and voices; no stack limit (a PC library's stack isn't measured, stack_bytes 0)
 constexpr nscpkg::Target kTarget = {kTag, kTag, "", "", modules::kStateArena, modules::kFastArena, modules::kLargeArena, 0, VOICECOUNT};
 
-constexpr uint32_t kSlotBytes = 2u * 1024 * 1024;
+// A slot here is no flash sector: it holds a PC library, 100 KB .. a few MB (a sanitizer's build
+// is 2 MB and more), so it is 16 MB. The file holds only what was written, compactly:
+//   - each byte is stored inverted (b ^ 0xff), so bytes the file doesn't have (past its end, or a
+//     gap a write past the end leaves) read as 0x00 there, 0xff here: erased, as flash reads;
+//   - in a slot's 16 MB of the file, the slot's last kTrailer bytes (the header, the record, the
+//     fault mark: module_store.hpp) come first and its image after them, so a slot written takes
+//     kTrailer + its image, not 16 MB.
+// An erase zeroes the slot's part the file has.
+constexpr uint32_t kSlotBytes = 16u * 1024 * 1024;
+constexpr uint32_t kTrailer = 512; // (module_store.hpp: the slot's last kFaultAt = 320 bytes, rounded up)
+static_assert(kTrailer >= modules::kFaultAt && kTrailer % modules::kWord == 0, "the trailer holds the header, the record and the fault mark");
 
 class FileStorage final : public modules::Storage {
 public:
@@ -44,9 +55,12 @@ public:
 
 	bool erase(int slot) override {
 		FILE* f = file(true);
-		if (!f) return false;
-		const std::vector<uint8_t> ff(kSlotBytes, 0xff);
-		return std::fseek(f, at(slot), SEEK_SET) == 0 && std::fwrite(ff.data(), 1, ff.size(), f) == ff.size();
+		if (!f || std::fseek(f, 0, SEEK_END) != 0) return false;
+		const long end = std::ftell(f), from = at(slot);
+		if (end <= from) return true; // (nothing of it in the file: erased)
+		const long n = std::min<long>(end - from, kSlotBytes);
+		const std::vector<uint8_t> zero(static_cast<size_t>(n), 0);
+		return std::fseek(f, from, SEEK_SET) == 0 && std::fwrite(zero.data(), 1, zero.size(), f) == zero.size();
 	}
 	bool program(int slot, uint32_t offset, const uint8_t* word) override {
 		if (offset % modules::kWord || offset + modules::kWord > kSlotBytes) return false;
@@ -54,40 +68,41 @@ public:
 		if (!read(slot, offset, now, sizeof now)) return false;
 		for (uint8_t b : now)
 			if (b != 0xff) return false; // (programmed already: flash takes a word once)
+		uint8_t inv[modules::kWord];
+		for (uint32_t i = 0; i < modules::kWord; i++) inv[i] = static_cast<uint8_t>(word[i] ^ 0xff);
 		FILE* f = file(true);
-		return f && std::fseek(f, at(slot) + static_cast<long>(offset), SEEK_SET) == 0 && std::fwrite(word, 1, modules::kWord, f) == modules::kWord;
+		return f && std::fseek(f, where(slot, offset), SEEK_SET) == 0 && std::fwrite(inv, 1, sizeof inv, f) == sizeof inv;
 	}
 	bool read(int slot, uint32_t offset, void* out, uint32_t n) override {
 		if (offset > kSlotBytes || n > kSlotBytes - offset) return false;
-		std::memset(out, 0xff, n);
+		auto* o = static_cast<uint8_t*>(out);
+		// (in two parts when it spans the image's end and the trailer's start)
+		const uint32_t split = kSlotBytes - kTrailer;
+		if (offset < split && offset + n > split) {
+			return read(slot, offset, o, split - offset) && read(slot, split, o + (split - offset), offset + n - split);
+		}
+		std::memset(o, 0, n);
 		FILE* f = file(false);
-		if (!f) return true; // (no file yet: erased)
-		if (std::fseek(f, at(slot) + static_cast<long>(offset), SEEK_SET) == 0) (void)std::fread(out, 1, n, f);
+		if (f && std::fseek(f, where(slot, offset), SEEK_SET) == 0) (void)std::fread(o, 1, n, f);
+		for (uint32_t i = 0; i < n; i++) o[i] ^= 0xff;
 		return true;
 	}
 
 private:
 	static long at(int slot) { return static_cast<long>(slot - modules::kFirstSlot) * static_cast<long>(kSlotBytes); }
+	// a slot's offset in the file: its trailer first, then its image
+	static long where(int slot, uint32_t offset) {
+		const uint32_t split = kSlotBytes - kTrailer;
+		return at(slot) + static_cast<long>(offset >= split ? offset - split : kTrailer + offset);
+	}
 	// the file, kept open (unbuffered: another board on the same file sees every write at once),
-	// created erased (every slot 0xff) on the first write
+	// created empty (every slot erased) on the first write
 	FILE* file(bool write) {
 		if (f_) return f_;
 		const char* path = svh_shared ? svh_shared->module_store : "";
 		if (!path[0]) return nullptr;
 		f_ = std::fopen(path, "r+b");
-		if (!f_ && write) {
-			f_ = std::fopen(path, "w+b");
-			if (!f_) return nullptr;
-			std::setvbuf(f_, nullptr, _IONBF, 0);
-			const std::vector<uint8_t> ff(kSlotBytes, 0xff);
-			for (int k = 0; k < modules::kSlots; k++)
-				if (std::fwrite(ff.data(), 1, ff.size(), f_) != ff.size()) {
-					std::fclose(f_);
-					f_ = nullptr;
-					return nullptr;
-				}
-			return f_;
-		}
+		if (!f_ && write) f_ = std::fopen(path, "w+b");
 		if (f_) std::setvbuf(f_, nullptr, _IONBF, 0);
 		return f_;
 	}
