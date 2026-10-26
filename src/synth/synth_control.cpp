@@ -71,7 +71,8 @@ static constexpr uint8_t MIDI_C_ALL_SOUND_OFF = 0x78;  // (midi.h has All Notes 
 // The keys' tilt crosstalk, which the host removes (awva's engines take the timbre as it comes):
 // pressing fast tilts a key forward by itself, up to ~0.5 in recordings of staccato playing. A
 // tilt up to KEY_TILT_DEAD reads as none, and the rest is rescaled to reach 1 again. (This was
-// bowed's tilt_dead, 0.35 in every preset; it now applies to every engine.)
+// bowed's tilt_dead, 0.35 in every preset.) One rule for every consumer of a key's y: the
+// internal synth's engines, MIDI 1.0 out (MPE, Normal) and MIDI 2.0 out.
 static constexpr float KEY_TILT_DEAD = 0.35f;
 static float key_timbre(float y) {
     const float yin = y > 1.0f ? 1.0f : (y < -1.0f ? -1.0f : y);
@@ -925,7 +926,7 @@ class Instrument {
                                 buttons[0].last_bend = bend;
                             }
                         }
-                        y = y * y_sensitivity;
+                        y = key_timbre(y * y_sensitivity);
                         d = (buttons[0].last_tilt > (64 + y * 64)) * 0.5 - 0.25;
                         int tilt = to_int_clamped(64 + y * 64 + 0.5 + d, 0, 127);
                         if (tilt != buttons[0].last_tilt) {
@@ -1185,8 +1186,8 @@ class Instrument {
 
         // a key's controls: to its internal voice (if it still has one) its pitch with the x bend,
         // its pressure, velocity and y times their sensitivities (y within -1 .. 1, its tilt
-        // crosstalk removed: key_timbre); in MIDI mode midi2 to the MIDI 2.0 out as they are, and
-        // its Note On / Off as its state changes.
+        // crosstalk removed: key_timbre); in MIDI mode midi2 to the MIDI 2.0 out as they are (y
+        // with its crosstalk removed too), and its Note On / Off as its state changes.
         // A released key's velocity can stay positive (its last reading): the engines get none
         // above 0 while the pressure is 0 (awva/controls.h: a released note doesn't strike).
         void update_synth_voice(int but) {
@@ -1203,7 +1204,7 @@ class Instrument {
                                                       static_cast<uint8_t>(on ? 1 : 0)});
 #endif
             if (config.midi2) {
-                ump_out.controls(but, {b.note + pb, b.pres, b.vpres, b.but_x, b.but_y});
+                ump_out.controls(but, {b.note + pb, b.pres, b.vpres, b.but_x, key_timbre(b.but_y)});
                 if (on != key_out[but]) {
                     ump_out.set_on(but, on, b.vpres);
                     key_out[but] = on;
@@ -1452,7 +1453,7 @@ class Instrument {
             }
             float presf = buttons[but].pres * pres_sensitivity;
             float velof = buttons[but].vpres * velo_sensitivity;
-            float y = clamp(buttons[but].but_y * y_sensitivity, -1.0f, 1.0f);
+            const float y = key_timbre(buttons[but].but_y * y_sensitivity);
             update_synth_voice(but);
             if (buttons[but].voice < 0 || buttons[but].voice >= MAX_VOICECOUNT) {
                 return;  // (can't happen: the notes end when the channels change)

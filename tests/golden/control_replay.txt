@@ -2,22 +2,22 @@
 # (tools/harness/rec) through synth_control.cpp's message path: every MIDI message sent and every change
 # of the internal synth's voice controls (tests/synth_control). Written by tools/update_goldens.sh control
 # after an intended change of the control logic.
-control_replay.2026-10-22_a.legato f20ddea6759184cb
-control_replay.2026-10-22_a.mono edeee3e6ab831716
-control_replay.2026-10-22_a.mpe 2f5a9f96ee66a84e
-control_replay.2026-10-22_a.normal f791add2c83d115a
-control_replay.2026-10-22_legato.legato bd1afbcb5a2d0c6c
-control_replay.2026-10-22_legato.mono d24b908574f44a1d
-control_replay.2026-10-22_legato.mpe 6cd30c474dc5ceb4
-control_replay.2026-10-22_legato.normal 8e499e6ad6167aa4
-control_replay.2026-10-22_moderate.legato a7bade0b5f14a186
-control_replay.2026-10-22_moderate.mono 6483c96e2c34670d
-control_replay.2026-10-22_moderate.mpe 1d05e971d5112f6c
-control_replay.2026-10-22_moderate.normal 7bfc27b6c46baf27
-control_replay.2026-10-22_staccato.legato ac0f29ed4919159b
-control_replay.2026-10-22_staccato.mono 396f97641af142d3
-control_replay.2026-10-22_staccato.mpe e0ea4161a2802fdd
-control_replay.2026-10-22_staccato.normal 050d3282c052ee37
+control_replay.2026-10-22_a.legato c608ace8ef40d1bf
+control_replay.2026-10-22_a.mono 52c82aa94f842bca
+control_replay.2026-10-22_a.mpe 36d562a47a3ff184
+control_replay.2026-10-22_a.normal 8ac28acb163c8d93
+control_replay.2026-10-22_legato.legato 77600b7103cbd1f9
+control_replay.2026-10-22_legato.mono f4da62d83c905044
+control_replay.2026-10-22_legato.mpe f68709e4a376bc93
+control_replay.2026-10-22_legato.normal e5a904fd0ccf79c0
+control_replay.2026-10-22_moderate.legato 9d97240e10946716
+control_replay.2026-10-22_moderate.mono 0711f3c89f3cb71f
+control_replay.2026-10-22_moderate.mpe de91bbcb54b90b16
+control_replay.2026-10-22_moderate.normal 24075ba0cc4b16e3
+control_replay.2026-10-22_staccato.legato 9e9b1a05d026d5f5
+control_replay.2026-10-22_staccato.mono 0cedef8c78b62428
+control_replay.2026-10-22_staccato.mpe 827effce3341c07f
+control_replay.2026-10-22_staccato.normal 5e91ab7e97344dc4
 control_replay.settings.keys 103b4a4c6d61b59d
 control_replay.settings.leds 2f256f42c1440ce0
 control_replay.settings.presets ba011f982f0b5cff

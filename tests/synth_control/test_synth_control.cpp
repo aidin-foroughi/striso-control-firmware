@@ -610,7 +610,7 @@ static void t_sc07_stale_cc74() {
 	key(b, 0.5f);
 	key(b, 0.0f, -0.1f); // B played and released (its last CC74 was 64)
 	key(a, 0.3f, 0.1f);
-	key(a, 0.3f, 0.0f, 0.0f, 0.8f); // A held, tilted: CC74 115
+	key(a, 0.3f, 0.0f, 0.0f, 0.8f); // A held, tilted: CC74 108 (its crosstalk removed)
 	const size_t m0 = midi_log.size();
 	key(b, 0.9f, 0.3f);
 	key(b, 0.9f); // B louder: steals A's channel
@@ -620,6 +620,37 @@ static void t_sc07_stale_cc74() {
 	EXPECT(count_midi(m0, 0xf0, 0x90) == 1, "B's note-on: %d", count_midi(m0, 0xf0, 0x90));
 	EXPECT(cc74 == 64, "CC74 for B: %d (the channel holds A's 115 unless B sends 64)", cc74);
 	if (failures) dump_midi(m0);
+}
+
+// the keys' tilt crosstalk is removed from the y MIDI out sends too (key_timbre: as the internal
+// synth gets it): a tilt within 0.35 sends CC74 64, beyond it the rest rescaled; MPE and Normal mode
+static int last_cc(size_t from, uint8_t cc) {
+	int v = -1;
+	for (size_t i = from; i < midi_log.size(); i++)
+		if (midi_log[i].size() == 3 && (midi_log[i][0] & 0xf0) == 0xb0 && midi_log[i][1] == cc) v = midi_log[i][2];
+	return v;
+}
+static void tilt_out(const char* mode) {
+	const int b = K(30);
+	key(b, 0.5f, 0.2f);
+	key(b, 0.5f, 0.0f, 0.0f, 0.0f);
+	size_t m0 = midi_log.size();
+	key(b, 0.5f, 0.0f, 0.0f, 0.3f); // within the dead zone: no change from 64
+	EXPECT(last_cc(m0, 74) == -1, "%s: tilt 0.3 sent CC74 %d (expected none: still 64)", mode, last_cc(m0, 74));
+	for (const float y : {0.8f, -0.8f, 1.0f}) {
+		m0 = midi_log.size();
+		key(b, 0.5f, 0.0f, 0.0f, y);
+		const float ys = lrintf(y * 0x1fff) / 8191.0f, ya = (std::fabs(ys) - 0.35f) / 0.65f;
+		const float want = 64.0f + 64.0f * (ys < 0 ? -ya : ya);
+		const int got = last_cc(m0, 74);
+		EXPECT(got >= 0 && std::fabs(static_cast<float>(got) - want) <= 1.0f, "%s: tilt %g sent CC74 %d (expected %g, its crosstalk removed)", mode, y, got, want);
+	}
+	key(b, 0.0f, -0.1f);
+}
+static void t_tilt_dead_out() {
+	tilt_out("MPE");
+	stck(2); // Normal mode
+	tilt_out("Normal");
 }
 
 // SC-08: Normal mode bends by the same setting as MPE (it bent twice as far)
@@ -1891,6 +1922,7 @@ static const Scenario scenarios[] = {
     {"sc03_mono_delay", t_sc03_mono_delay},
     {"sc04_toff_stale", t_sc04_toff_stale},
     {"release_rate", t_release_rate},
+    {"tilt_dead_out", t_tilt_dead_out},
     {"sc05_pres_hyst", t_sc05_pres_hyst},
     {"sc05_pres_hyst_normal", t_sc05_pres_hyst_normal},
     {"sc06_pingpong", t_sc06_pingpong},
