@@ -602,12 +602,21 @@ bool midi_usb_UmpSend(const uint32_t *words, int n) {
   return true;
 }
 
-/* a MIDI 1.0 message (no SysEx) as one UMP: type 1 (system) or 2 (channel voice), group port - 1 */
+/* a MIDI 1.0 message (no SysEx) as one UMP: type 1 (system) or 2 (channel voice), group port - 1.
+ * Sent as midi_usb_UmpSend sends one word, written out here: one call less on the deepest paths
+ * of the threads that send MIDI (main's stack and the control thread's, 1 KB each) */
 static bool ump_midi1(uint8_t port, uint8_t b0, uint8_t b1, uint8_t b2) {
   if (midi_alt != 1) return false;
   const uint32_t w = (uint32_t)(b0 >= 0xf0 ? 1 : 2) << 28 | (uint32_t)((port - 1) & 0x0f) << 24 |
                      (uint32_t)b0 << 16 | (uint32_t)b1 << 8 | b2;
-  (void)midi_usb_UmpSend(&w, 1);
+  if (midi_alt != 1) return true; /* (midi_usb_UmpSend's check: alt 0, not this stream's) */
+  if (ob_space() < 4) {
+    ump_drops++;
+    return true;
+  }
+  /* its bytes, least significant first: as they are in memory (no copy) */
+  _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "midi_usb: a UMP word goes least significant byte first");
+  _writet(&MDU1, (const uint8_t *)&w, 4, MIDISEND_TIMEOUT);
   return true;
 }
 

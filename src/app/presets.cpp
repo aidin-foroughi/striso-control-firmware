@@ -280,6 +280,46 @@ void presets_write_byte(uint8_t c) {
 	up.got++;
 }
 
+} // extern "C"
+
+namespace {
+
+// what a complete upload came to (store_upload): stored as `id`, or refused with `err`; `engine`:
+// the error is the preset's engine (its name follows, a word)
+struct Stored {
+	const char* err = nullptr;
+	bool engine = false;
+	uint16_t id = 0;
+};
+
+// the upload, checked and stored. Out of line, and it prints nothing: the parse, the save and the
+// store's frames stay off the reply's paths (presets_write_end prints; main's stack, 1 KB)
+__attribute__((noinline)) Stored store_upload() {
+	uint32_t len = up.len;
+	if (up.kind == 1) {
+		if (len == 0) return {"empty"};
+		const preset::Error err = preset::read(text, len, parsed);
+		if (err != preset::Error::none) return {preset::error_name(err)};
+		if (!synth_presets::engine_known(parsed.engine.c_str())) return {nullptr, true};
+	} else {
+		// the current voice as a preset, with the bytes' title and description
+		parsed.clear();
+		if (!save_fields(text, len, parsed)) return {"fields"};
+		parsed.version.set(FWVERSION);
+		if (!synth_presets::save(synth_current_voice(), parsed)) return {"voice"};
+		len = static_cast<uint32_t>(preset::write(parsed, text, sizeof text));
+		if (len == 0) return {"too long"};
+	}
+	Stored r;
+	const preset_store::Status s = store.add(text, len, &r.id);
+	if (s != preset_store::Status::ok) r.err = preset_store::status_name(s);
+	return r;
+}
+
+} // namespace
+
+extern "C" {
+
 void presets_write_end(void* chp, int complete) {
 	BaseSequentialStream* out = S(chp);
 	if (!complete) {
@@ -294,45 +334,16 @@ void presets_write_end(void* chp, int complete) {
 		chprintf(out, "F err not ascii %ld\r\n", static_cast<long>(up.not_ascii));
 		return;
 	}
-	uint32_t len = up.len;
-	if (up.kind == 1) {
-		if (len == 0) {
-			chprintf(out, "F err empty\r\n");
-			return;
-		}
-		const preset::Error err = preset::read(text, len, parsed);
-		if (err != preset::Error::none) {
-			chprintf(out, "F err %s\r\n", preset::error_name(err));
-			return;
-		}
-		if (!synth_presets::engine_known(parsed.engine.c_str())) {
-			chprintf(out, "F err engine ");
-			word(out, parsed.engine.c_str());
-			chprintf(out, "\r\n");
-			return;
-		}
+	const Stored r = store_upload();
+	if (r.engine) {
+		chprintf(out, "F err engine ");
+		word(out, parsed.engine.c_str());
+		chprintf(out, "\r\n");
+	} else if (r.err != nullptr) {
+		chprintf(out, "F err %s\r\n", r.err);
 	} else {
-		// the current voice as a preset, with the bytes' title and description
-		parsed.clear();
-		if (!save_fields(text, len, parsed)) {
-			chprintf(out, "F err fields\r\n");
-			return;
-		}
-		parsed.version.set(FWVERSION);
-		if (!synth_presets::save(synth_current_voice(), parsed)) {
-			chprintf(out, "F err voice\r\n");
-			return;
-		}
-		len = static_cast<uint32_t>(preset::write(parsed, text, sizeof text));
-		if (len == 0) {
-			chprintf(out, "F err too long\r\n");
-			return;
-		}
+		chprintf(out, "F ok %u\r\n", static_cast<unsigned>(r.id));
 	}
-	uint16_t id = 0;
-	const preset_store::Status s = store.add(text, len, &id);
-	if (s == preset_store::Status::ok) chprintf(out, "F ok %u\r\n", static_cast<unsigned>(id));
-	else chprintf(out, "F err %s\r\n", preset_store::status_name(s));
 }
 
 void presets_delete(void* chp, uint16_t id) {

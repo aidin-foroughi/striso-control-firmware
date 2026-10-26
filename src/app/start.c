@@ -53,18 +53,22 @@ const struct {
 };
 
 /*
+ * System initializations.
+ * - HAL initialization, this also initializes the configured device drivers
+ *   and performs the board-specific initializations.
+ * - Kernel initialization, the main() function becomes a thread and the
+ *   RTOS is active.
+ * Out of line: inlined, their frame would be main's, on every path of main's stack (1 KB).
+ */
+__attribute__((noinline)) static void system_init(void) {
+  halInit();
+  chSysInit();
+}
+
+/*
  * Application entry point.
  */
 int main(void) {
-  /*
-   * System initializations.
-   * - HAL initialization, this also initializes the configured device drivers
-   *   and performs the board-specific initializations.
-   * - Kernel initialization, the main() function becomes a thread and the
-   *   RTOS is active.
-   */
-  halInit();
-  chSysInit();
-
+  system_init();
   app_run();
 }

@@ -87,8 +87,10 @@ static bool bdu_start_receive(BulkUSBDriver *bdup) {
  * buffer again, over a frame the other one wrote there meanwhile. So a stream write counts as in
  * progress (writers), bduWriteFrame holds its frames back during one, and the stream write
  * writes them when it ends. The threads have the same priority and don't preempt each other.
+ * Both inlined: the stream write's frame then holds them, two calls fewer on the deepest path of
+ * the console's replies (main's stack, 1 KB).
  */
-static void bdu_flush_frames(BulkUSBDriver *bdup) {
+static inline __attribute__((always_inline)) void bdu_flush_frames(BulkUSBDriver *bdup) {
   size_t n;
 
   osalSysLock();
@@ -111,7 +113,7 @@ static void bdu_writer_enter(BulkUSBDriver *bdup) {
   osalSysUnlock();
 }
 
-static void bdu_writer_leave(BulkUSBDriver *bdup) {
+static inline __attribute__((always_inline)) void bdu_writer_leave(BulkUSBDriver *bdup) {
   bool flush;
 
   osalSysLock();

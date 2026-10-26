@@ -95,9 +95,17 @@ static_assert(sizeof(waBlinker) == THD_WORKING_AREA_SIZE(spec(Thread::blinker).s
 
 } // namespace
 
+// main's stack (1 KB) is the deepest of its paths plus a margin (cmake/firmware_checks.cmake), and
+// tools/stackcheck.py counts a function's frame whole. main (start.c) inlines app_run, so what
+// app_run inlines is in a frame on every one of those paths: the boot and each step of the loop
+// are out of line, each in its own frame.
+namespace {
+
 // The boot, in the order the board has always started (the codec before the synth, the LED ramp
-// before the jack, the synth control's settings before the keys), then the main loop.
-void app_run(void) {
+// before the jack, the synth control's settings before the keys): up to the synth control's
+// settings, which app_run calls in a frame of their own (the start preset's MIDI is the boot's
+// deepest path), then boot_end.
+__attribute__((noinline)) void boot() {
 	// Enable the headphone amp to stop noise at boot with some amps
 	palSetLine(LINE_HP_EN);
 
@@ -119,8 +127,10 @@ void app_run(void) {
 
 	start<Thread::auxjack>();
 	presets_init(); // (before the settings: the start preset may bring a sound)
-	synth_control_init();
+}
 
+// the boot's rest, after the synth control's settings
+__attribute__((noinline)) void boot_end() {
 	// Send initial configuration MIDI
 	midi_config();
 
@@ -128,12 +138,26 @@ void app_run(void) {
 	start<Thread::read_buttons>();
 	start<Thread::motion>();
 	chDbgAssert(started == startable(), "app: a thread of app_threads.h was not started");
+}
 
+// a step, out of line (LTO would inline them all into main)
+template <void (*step)()>
+__attribute__((noinline)) void out_of_line() {
+	step();
+}
+
+} // namespace
+
+// the boot, then the main loop
+void app_run(void) {
+	boot();
+	out_of_line<synth_control_init>();
+	boot_end();
 	while (true) {
 		chThdSleepMilliseconds(2);
-		synth_tick();
-		led_tick();
-		PExReceive();
-		presets_poll();
+		out_of_line<synth_tick>();
+		out_of_line<led_tick>();
+		PExReceive(); // (its parts are out of line: console.cpp)
+		out_of_line<presets_poll>();
 	}
 }

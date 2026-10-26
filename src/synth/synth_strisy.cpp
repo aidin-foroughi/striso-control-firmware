@@ -585,7 +585,8 @@ int synth_engine_mono_family(const char* engine) {
 
 void synth_profile_print(void* chp) {
 	static const char* names[8] = {"global", "voice setup", "1a control", "2b lp+bp", "2a osc", "2c body", "master", "1b coefs"};
-	uint32_t p[8], blocks, total = 0;
+	static uint32_t p[8]; // (static: the console's, on main's stack of 1 KB)
+	uint32_t blocks, total = 0;
 	chSysLock();
 	for (int k = 0; k < 8; k++) {
 		p[k] = prof[k];
@@ -607,6 +608,13 @@ void synth_profile_print(void* chp) {
 
 [[nodiscard]] static constexpr uint32_t float_bits(float f) { return std::bit_cast<uint32_t>(f); }
 
+// a parameter's line of Stcp, in two writes (its bytes as one): fewer arguments in the frame, which
+// is on the console's paths of main's stack (1 KB)
+static void param_line(BaseSequentialStream* out, int i, const awva::ParamDesc* d, const float* p) {
+	chprintf(out, "%d %s %s ", i, d->name, d->group);
+	chprintf(out, "%08lx %08lx %08lx %d\r\n", float_bits(d->min), float_bits(d->max), float_bits(p ? *p : 0.0f), static_cast<int>(d->kind));
+}
+
 void synth_params_print(void* chp, int target) {
 	BaseSequentialStream* out = (BaseSequentialStream*)chp;
 	if (target == 0) {
@@ -617,8 +625,7 @@ void synth_params_print(void* chp, int target) {
 		for (int i = 0; i < count; i++) {
 			const awva::ParamDesc* d = engine_param_desc(k, i);
 			const float* p = engine_param_ptr(k, i);
-			chprintf(out, "%d %s %s %08lx %08lx %08lx %d\r\n", i, d->name, d->group,
-			    float_bits(d->min), float_bits(d->max), float_bits(p ? *p : 0.0f), static_cast<int>(d->kind));
+			param_line(out, i, d, p);
 		}
 	} else {
 		const int count = fx_engine.num_params;
@@ -626,8 +633,7 @@ void synth_params_print(void* chp, int target) {
 		for (int i = 0; i < count; i++) {
 			const awva::ParamDesc* d = fx_engine.param_desc(i);
 			const float* p = fx_engine.param(i);
-			chprintf(out, "%d %s %s %08lx %08lx %08lx %d\r\n", i, d->name, d->group,
-			    float_bits(d->min), float_bits(d->max), float_bits(p ? *p : 0.0f), static_cast<int>(d->kind));
+			param_line(out, i, d, p);
 		}
 	}
 }
