@@ -28,11 +28,11 @@
 
 namespace modules {
 
-constexpr int kSlots = 5;     // bank 2 sectors 2..6 (sectors 0-1: the preset store; 7: devspec)
-constexpr int kFirstSlot = 2; // slots are named by their bank-2 sector: 2..6
-constexpr uint32_t kWord = 32; // a flash word: the unit of programming
+constexpr int kSlots = 5;                                            // bank 2 sectors 2..6 (sectors 0-1: the preset store; 7: devspec)
+constexpr int kFirstSlot = 2;                                        // slots are named by their bank-2 sector: 2..6
+constexpr uint32_t kWord = 32;                                       // a flash word: the unit of programming
 constexpr uint32_t kHeaderAt = 256, kRecordAt = 288, kFaultAt = 320; // from the slot's end
-constexpr uint32_t kRecordMagic = 0x5343534eu; // "NSCS"
+constexpr uint32_t kRecordMagic = 0x5343534eu;                       // "NSCS"
 
 // where slots live
 class Storage {
@@ -41,17 +41,17 @@ public:
 	// the address the slot's image runs at (the board: its flash address, which the image is
 	// relocated to); 0 where the image isn't run in place (Virtual: the OS loads it)
 	virtual uint32_t base(int slot) const = 0;
-	virtual bool erase(int slot) = 0;                                           // false: failed
-	virtual bool program(int slot, uint32_t offset, const uint8_t* word) = 0;   // kWord bytes, onto erased flash
-	virtual bool read(int slot, uint32_t offset, void* out, uint32_t n) = 0;    // false: unreadable (ECC)
+	virtual bool erase(int slot) = 0;                                         // false: failed
+	virtual bool program(int slot, uint32_t offset, const uint8_t* word) = 0; // kWord bytes, onto erased flash
+	virtual bool read(int slot, uint32_t offset, void* out, uint32_t n) = 0;  // false: unreadable (ECC)
 
 protected:
 	~Storage() = default;
 };
 
 struct SlotRecord {
-	uint32_t magic;     // kRecordMagic
-	uint32_t base;      // what the image was relocated to
+	uint32_t magic; // kRecordMagic
+	uint32_t base;  // what the image was relocated to
 	uint32_t image_size;
 	uint32_t image_crc; // crc32 of the image as stored
 	uint32_t reserved[3];
@@ -96,7 +96,10 @@ bool mark_faulted(Storage& s, int slot, uint32_t pc, uint32_t cfsr);
 // The installer: one package streamed in, in pieces of any size.
 class Installer {
 public:
-	enum class Status : uint8_t { idle, running, done, failed };
+	enum class Status : uint8_t { idle,
+		running,
+		done,
+		failed };
 
 	Installer(Storage& s, const nscpkg::Target& t) :
 	    s_(s), t_(t) {}
@@ -117,7 +120,13 @@ public:
 	const nscpkg::ModuleHeader& header() const { return m_; }
 
 private:
-	enum class Phase : uint8_t { package_header, table, skip_to_image, module_header, relocs, image, rest };
+	enum class Phase : uint8_t { package_header,
+		table,
+		skip_to_image,
+		module_header,
+		relocs,
+		image,
+		rest };
 	Status fail(const char* a, const char* b = nullptr);
 	bool take(const uint8_t*& p, uint32_t& n, uint8_t* into, uint32_t want);
 	bool start_image(); // the module header checked: pick a slot and erase it

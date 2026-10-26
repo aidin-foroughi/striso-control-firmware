@@ -92,7 +92,9 @@ uint16_t u16(std::span<const uint8_t> p) { return static_cast<uint16_t>(p[0] | (
 // where they go: F a preset, i an engine package; none: a refused upload's, taken and dropped (so
 // that not one of them is read as a command)
 uint32_t upload_len = 0;
-enum class Upload : uint8_t { none, preset, module };
+enum class Upload : uint8_t { none,
+	preset,
+	module };
 Upload upload = Upload::none;
 
 #ifdef SYNTH_MODULE_STORE

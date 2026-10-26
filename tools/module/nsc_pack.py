@@ -30,8 +30,8 @@ from pathlib import Path
 PACKAGE_MAGIC, MODULE_MAGIC, FORMAT, NSC_MAGIC = 0x5043534E, 0x4D43534E, 1, 0x3143534E
 # the component ABI whose descriptor layout this reads (nsc.h nsc_desc, 32-bit pointers); a module
 # built against another is refused, so an ABI change fails here first (update NSC_DESC with it)
-NSC_ABI = 3
-NSC_DESC = struct.Struct("<2I6I2IiIiIf2i4I2i2I")  # magic, abi, id uid name short_name summary version, schema inputs, ...
+NSC_ABI = 4
+NSC_DESC = struct.Struct("<2I6I2IiIiIf2i4I2i2I")  # magic, abi, id uid name short_name summary version, schema inputs, ... presets (ABI 4 adds max_events, max_note_ids after the heroes: not read)
 KIND_MANIFEST, KIND_IMAGE, KIND_PRESET = 1, 2, 3
 BOARD_TAG = "armv7em-fpv5-d16-softfp"
 MAX_RELOCS, SLOT_IMAGE_MAX = 4096, 128 * 1024 - 256

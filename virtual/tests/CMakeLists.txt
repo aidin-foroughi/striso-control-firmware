@@ -168,8 +168,10 @@ foreach(sw "strisy;-1;1" "va;0;2" "va;3;1" "modal;0;10" "modal;2;33" "bowed;0;16
 endforeach()
 
 # --- engine packages for the module slot tests (test_module_slots.cpp) ----------------------------
-# each component's library as this PC's image in a package (tools/module/nsc_pack.py), as Striso
-# Live would install it: the tag the virtual board takes (board/module_store_host.cpp)
+# each engine's component library as this PC's image in a package (tools/module/nsc_pack.py), as
+# Striso Live would install it: built with the board's MIDI sizes, as the board's module is
+# (tools/target_render/modules.cmake), so it fits the board's arenas the slots check
+# (src/synth/module_host.hpp), under the tag the virtual board takes (board/module_store_host.cpp)
 if(WIN32)
   set(_os windows)
 elseif(APPLE)
@@ -185,13 +187,20 @@ endif()
 set(_pkgdir "${CMAKE_CURRENT_BINARY_DIR}/packages")
 set(_pkgs "")
 foreach(v accordion trumpet)
+  awva_add_component(module_${v} ${v} SHARED)
+  target_compile_definitions(module_${v} PRIVATE AWVA_MIDI_QUEUE=256 AWVA_NOTE_IDS=16 AWVA_MIDI_STEP_QUEUE=256)
+  set_target_properties(module_${v} PROPERTIES OUTPUT_NAME ${v} PREFIX "" CXX_VISIBILITY_PRESET hidden
+    LIBRARY_OUTPUT_DIRECTORY "${_pkgdir}/lib" RUNTIME_OUTPUT_DIRECTORY "${_pkgdir}/lib")
+  if(APPLE)
+    target_link_options(module_${v} PRIVATE -Wl,-exported_symbol,_nsc_entry)
+  endif()
   add_custom_command(OUTPUT "${_pkgdir}/${v}.nsc"
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "${_pkgdir}"
-    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/module/nsc_pack.py" host "$<TARGET_FILE:nsc_${v}>"
-            "${AWVA_COMPONENT_DIR}/${v}.json" ${_ptag} "${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}" "${_pkgdir}/${v}.nscm"
+    COMMAND nsc_manifest "$<TARGET_FILE:module_${v}>" "${_pkgdir}/${v}.json"
+    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/module/nsc_pack.py" host "$<TARGET_FILE:module_${v}>"
+            "${_pkgdir}/${v}.json" ${_ptag} "${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}" "${_pkgdir}/${v}.nscm"
     COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/module/nsc_pack.py" package "${_pkgdir}/${v}.nsc"
-            --image "${_ptag}=${_pkgdir}/${v}.nscm" --manifest "${AWVA_COMPONENT_DIR}/${v}.json"
-    DEPENDS nsc_${v} "${PROJECT_SOURCE_DIR}/tools/module/nsc_pack.py" VERBATIM)
+            --image "${_ptag}=${_pkgdir}/${v}.nscm" --manifest "${_pkgdir}/${v}.json"
+    DEPENDS module_${v} nsc_manifest "${PROJECT_SOURCE_DIR}/tools/module/nsc_pack.py" VERBATIM)
   list(APPEND _pkgs "${_pkgdir}/${v}.nsc")
 endforeach()
 add_custom_target(virtual_test_packages DEPENDS ${_pkgs})

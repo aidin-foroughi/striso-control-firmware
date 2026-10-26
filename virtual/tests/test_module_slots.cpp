@@ -193,18 +193,18 @@ void render_pair(Board& a, int ea, Board& x, int ex, sdk::Player& player, double
 	x.to_block();
 	sv_select_voice(a.b, ea);
 	sv_select_voice(x.b, ex);
-	std::vector<dsp::VoiceControls> vc(NV, dsp::voice_at_rest);
-	dsp::GlobalControls g = dsp::globals_at_rest;
+	std::vector<dsp::NoteControls> vc(NV, dsp::note_at_rest);
+	dsp::InstrumentControls g = dsp::instrument_at_rest;
 	const int blocks = static_cast<int>(seconds * SR / BLK);
 	std::vector<float> oa(static_cast<size_t>(blocks) * BLK), ox(oa.size());
 	for (int k = 0; k < blocks; k++) {
 		player.block(k, vc.data(), g);
 		for (int v = 0; v < NV; v++) {
-			const float c[5] = {vc[v].note, vc[v].pres, vc[v].vpres, vc[v].but_x, vc[v].but_y};
+			const float c[5] = {vc[v].pitch, vc[v].pressure, vc[v].pressure_rate, 0.0f, vc[v].timbre};
 			sv_set_engine_controls(a.b, v, c);
 			sv_set_engine_controls(x.b, v, c);
 		}
-		const float gv[8] = {g.acc_abs, g.acc_x, g.acc_y, g.acc_z, g.rot_x, g.rot_y, g.rot_z, g.pedal};
+		const float gv[8] = {g.motion.accel_g, 0.0f, 0.0f, -1.0f, g.motion.spin[0], g.motion.spin[1], g.motion.spin[2], g.sustain};
 		sv_set_engine_controls(a.b, -1, gv);
 		sv_set_engine_controls(x.b, -1, gv);
 		REQUIRE(sv_render_taps(a.b, BLK, nullptr, &oa[static_cast<size_t>(k) * BLK], nullptr) == BLK);
@@ -296,13 +296,14 @@ TEST_CASE("module slots: refusals in the firmware's words, before anything is er
 	Board a(s);
 	REQUIRE(has(install(a.b, Package(pkg_path("trumpet")).shrink(4096).b), "m ok 2 trumpet "));
 	const std::string before = console(a.b, "o");
+	const std::string abi_reply = "m err accordion: abi " + std::to_string(NSC_ABI + 1) + ", firmware has " + std::to_string(NSC_ABI);
 	struct Case {
 		const char* what;
 		void (*change)(Package&);
 		const char* reply;
 	};
 	const Case cases[] = {
-	    {"abi", [](Package& p) { p.header().abi = NSC_ABI + 1; }, "m err accordion: abi 4, firmware has 3"},
+	    {"abi", [](Package& p) { p.header().abi = NSC_ABI + 1; }, abi_reply.c_str()},
 	    {"arch", [](Package& p) {
 		     std::memset(p.header().arch, 0, sizeof p.header().arch);
 		     std::strcpy(p.header().arch, "armv7em");

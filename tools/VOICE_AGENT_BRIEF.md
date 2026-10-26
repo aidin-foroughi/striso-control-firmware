@@ -57,27 +57,29 @@ You can't listen to the board; you can render audio on the PC and analyse it.
 ## The API (see the comment at the top of `synth_strisy.cpp`, and `voice_sine.h`)
 
 In `voice_<voice>.h`, namespace `<voice>`: `typedef float real;`, `BLOCK` (= 32), `MAX_VOICES`
-(>= 6), `struct Engine` with members `strisy::GlobalControls g; strisy::VoiceControls vc[MAX_VOICES];
+(>= 6), `struct Engine` with members `awva::InstrumentControls g; awva::NoteControls vc[MAX_VOICES];
 int nvoices;`, and `init(Engine&, int sample_rate, int nvoices)`, `process(Engine&, real* out)`
-(writes BLOCK mono samples), `active_voices(const Engine&)`. Include `strisy.h` for the control
-structs and helpers. Mark functions `static inline`.
+(writes BLOCK mono samples), `active_voices(const Engine&)`. The control structs are in
+`awva/controls.h` (awva's contract: `awva/adapter.h`, `doc/engines.md`). Mark functions
+`static inline`.
 
-## What the controls mean (per voice: `e.vc[v]`, global: `e.g`; read once per block)
+## What the controls mean (per voice: `e.vc[v]`, an `awva::NoteControls`; global: `e.g`, an `awva::InstrumentControls`; read once per block)
 
-- `note`: MIDI note number, float, continuous. Already includes pitch bend from sideways key
-  movement. Small changes while a key is held are vibrato/glides; a jump of 1 semitone or more
-  usually means the voice was reassigned to a new key: treat it as a new note.
-- `pres`: key pressure, 0 when released, typically 0..1 (may slightly exceed 1). The Striso's
-  main expressive dimension: continuous, fast, precise.
-- `vpres`: pressure velocity, signed: a positive spike when a key is struck/pressed quickly,
-  negative when released quickly; magnitude roughly 0..1.
-- `but_x`: sideways tilt, -1..1 (also already applied as pitch bend in `note`).
-- `but_y`: forward/backward tilt, -1..1.
-- `g.acc_abs`: accelerometer magnitude, ~1 at rest, > 1 when shaking. `g.acc_x/y/z`: orientation
-  -1..1. `g.rot_x/y/z`: gyroscope, -1..1, exactly 0 when the motion sensor is off. `g.pedal`:
-  0..1 (default 3/16).
-- Controls update asynchronously at ~1.3 kHz. A voice has `pres > 0` while its key is held;
-  after release its last note stays until the voice is reused.
+- `pitch`: semitones, MIDI numbering (69 = A4), float, continuous: the note with its bends. Small
+  changes while a key is held are vibrato/glides; a jump of 1 semitone or more usually means the
+  voice was reassigned to a new key: treat it as a new note.
+- `pressure`: 0 when released, 0..1 (MIDI 2.0's full-scale Poly Pressure; engines take up to 1.5).
+  The Striso's main expressive dimension: continuous, fast, precise.
+- `pressure_rate`: how fast the pressure moves, about -1..1: > 0 pressing (the strike), < 0
+  lifting; never above 0 while `pressure` is 0.
+- `timbre`: -1..1, MIDI 2.0's Registered Per-Note Controller 74 (the key's forward/backward tilt).
+- `velocity`, `release`: the Note On's and Note Off's velocities, 0..1, kept until the next.
+- `gate`: 1 from the Note On to the Note Off (`pressure > 0` while it is 1).
+- `g.sustain`: the sustain pedal, 0..1. `g.motion.accel_g`: the acceleration's magnitude in g, 1
+  at rest, > 1 when shaking. `g.motion.spin[3]`: the angular rate about each axis, -1..1, exactly
+  0 when the motion sensor is off.
+- Controls update at the control rate (2 ms steps). After release a voice's last note stays until
+  the voice is reused. At rest: `awva::note_at_rest`, `awva::instrument_at_rest`.
 
 ## Tools (run from the main firmware checkout `striso-control-firmware`, Git Bash on Windows, Docker)
 

@@ -16,7 +16,7 @@
 #include <cstdlib>
 #include <cstring>
 
-#include "awva/engine.h" // (the host's controls: VoiceControls, track_key; no engine)
+#include "awva/controls.h" // (the host's controls: NoteControls, InstrumentControls; no engine)
 #include "nsc/nsc.h"
 #include "module_host.hpp"
 #include "nsc_package.h"
@@ -111,20 +111,21 @@ int main(int argc, char** argv) {
 	const int nblocks = static_cast<int>(seconds * SAMPLERATE / BLOCK);
 	Ctl v[NVOICES_MAX];
 	float g[8];
-	static awva::VoiceControls vc[NVOICES_MAX];
-	static_assert(sizeof(nsc_voice) == sizeof(awva::VoiceControls), "nsc_voice is VoiceControls");
-	for (int i = 0; i < nv; i++) vc[i] = awva::voice_at_rest;
+	// the controls as render_target.cpp gives them to the engine
+	static awva::NoteControls vc[NVOICES_MAX];
+	static_assert(sizeof(nsc_voice) == sizeof(awva::NoteControls) && sizeof(nsc_globals) == sizeof(awva::InstrumentControls),
+	    "nsc_voice is NoteControls, nsc_globals InstrumentControls");
+	for (int i = 0; i < nv; i++) vc[i] = awva::note_at_rest;
 	for (int b = 0; b < nblocks; b++) {
 		block_controls(b, v, nv, g);
 		for (int i = 0; i < nv; i++) {
-			vc[i].note = v[i].note;
-			vc[i].pres = v[i].pres;
-			vc[i].vpres = v[i].vpres;
-			vc[i].but_x = v[i].but_x;
-			vc[i].but_y = v[i].but_y;
-			awva::track_key(vc[i]);
+			vc[i].pitch = v[i].note;
+			vc[i].pressure = v[i].pres;
+			vc[i].pressure_rate = v[i].vpres;
+			vc[i].timbre = v[i].but_y;
+			vc[i].gate = vc[i].pressure > 0.0f;
 		}
-		const nsc_globals gc = {g[0], g[1], g[2], g[3], g[4], g[5], g[6], g[7]};
+		const nsc_globals gc = {g[7], g[0], {g[4], g[5], g[6]}};
 		float buf[BLOCK], buf2[BLOCK];
 		float* const outs[2] = {buf, buf2};
 		c->process_voices(state_region, reinterpret_cast<const nsc_voice*>(vc), &gc, outs);
