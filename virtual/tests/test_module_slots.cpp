@@ -77,7 +77,7 @@ struct Package {
 	std::vector<uint8_t> b;
 	explicit Package(const std::string& path) :
 	    b(read_file(path)) {}
-	nscpkg::Section section(int i) const {
+	nscpkg::Section section_at(int i) const {
 		nscpkg::Section s;
 		std::memcpy(&s, b.data() + 64 + 48 * i, sizeof s);
 		return s;
@@ -85,13 +85,13 @@ struct Package {
 	int image() const {
 		const uint32_t n = nscpkg::rd32(b.data() + 16);
 		for (uint32_t i = 0; i < n; i++)
-			if (section(static_cast<int>(i)).kind == nscpkg::KIND_IMAGE) return static_cast<int>(i);
+			if (section_at(static_cast<int>(i)).kind == nscpkg::KIND_IMAGE) return static_cast<int>(i);
 		return -1;
 	}
-	nscpkg::ModuleHeader& header() { return *reinterpret_cast<nscpkg::ModuleHeader*>(b.data() + section(image()).offset); }
+	nscpkg::ModuleHeader& header() { return *reinterpret_cast<nscpkg::ModuleHeader*>(b.data() + section_at(image()).offset); }
 	// every crc again: the module header's, its payload's, the section's, the table's, the package header's
 	void sign() {
-		const nscpkg::Section s = section(image());
+		const nscpkg::Section s = section_at(image());
 		uint8_t* p = b.data() + s.offset;
 		nscpkg::ModuleHeader& m = header();
 		m.payload_crc = nscpkg::crc32(0, p + 256, s.size - 256);
@@ -107,7 +107,7 @@ struct Package {
 	}
 	// the image cut to n bytes (no library any more: for the checks before it, and the install's own steps)
 	Package& shrink(uint32_t n) {
-		const nscpkg::Section s = section(image());
+		const nscpkg::Section s = section_at(image());
 		REQUIRE(s.offset + s.size == b.size());
 		header().image_size = n;
 		header().reloc_count = 0;
@@ -121,7 +121,7 @@ struct Package {
 		return *this;
 	}
 	void set_tag(const char* tag) {
-		nscpkg::Section s = section(image());
+		nscpkg::Section s = section_at(image());
 		std::memset(s.tag, 0, sizeof s.tag);
 		std::strncpy(s.tag, tag, sizeof s.tag - 1);
 		std::memcpy(b.data() + 64 + 48 * image(), &s, sizeof s);
@@ -370,7 +370,7 @@ TEST_CASE("module slots: a damaged image is refused at its end and leaves a part
 	Board a(s);
 	Package p(pkg_path("accordion"));
 	p.shrink(8192);
-	const nscpkg::Section sec = p.section(p.image());
+	const nscpkg::Section sec = p.section_at(p.image());
 	p.b[sec.offset + sec.size - 100] ^= 0x40; // (in the image, after the checks that come first)
 	const std::string r = install(a.b, p.b);
 	INFO(r);
@@ -460,11 +460,15 @@ TEST_CASE("module slots: a refused upload's bytes are taken and dropped, never r
 	CHECK(has(console(a.b, "o"), "slot 2 accordion "));
 }
 
-// (the console takes about 64 KB/s: two 256-byte USB buffers, 256 bytes a pass of the main loop)
-TEST_CASE("module slots: an 82 KB package installs within 2 s of board time and 4 s of the PC's") {
+// (the console takes about 64 KB/s: two 256-byte USB buffers, 256 bytes a pass of the main loop;
+// the package is cut to an 80 KB image, whatever this PC's library weighs: 82 KB on Windows,
+// 400 KB on Linux)
+TEST_CASE("module slots: an 80 KB package installs within 2 s of board time and 4 s of the PC's") {
 	Store s;
 	Board a(s);
-	const std::vector<uint8_t> pkg = read_file(pkg_path("accordion"));
+	Package p(pkg_path("accordion"));
+	REQUIRE(p.header().image_size >= 80 * 1024);
+	const std::vector<uint8_t> pkg = p.shrink(80 * 1024).b;
 	std::string cmd = "Stcis";
 	for (int i = 0; i < 4; i++) cmd += static_cast<char>((pkg.size() >> (8 * i)) & 0xff);
 	(void)drain(a.b);
