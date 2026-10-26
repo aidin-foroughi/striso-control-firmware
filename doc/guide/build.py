@@ -24,6 +24,7 @@ import sys
 import tempfile
 import time
 import datetime
+import json
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, '..', '..'))
@@ -907,25 +908,17 @@ def verify_against_firmware():
     m = re.search(r'kLegatoOn = 0x([0-9a-fA-F]{6})', read('src/synth/led_view.hpp'))
     if not m or led_hex(*(int(m.group(1)[i:i + 2], 16) for i in (0, 2, 4))) != SETTINGS_BY_ID[9].led:
         sys.exit('the legato key led differs from led_view.hpp kLegatoOn')
-    awva = 'awva/dsp/include/awva/'
-    trumpet = read(awva + 'voice_trumpet.h')
-    if 'NUM_PRESETS = 1;' not in trumpet or 'preset_name(int) { return "%s"; }' % VOICES['trumpet'][2][0] not in trumpet:
-        sys.exit('the trumpet presets differ from voice_trumpet.h')
-    for eng, hdr, array in (('va', 'voice_va.h', 'names'), ('bowed', 'voice_bowed.h', 'names'),
-                            ('brass', 'voice_brass.h', 'names'), ('ep', 'voice_ep.h', 'names'),
-                            ('modal', 'voice_modal.h', 'presets'), ('wind', 'voice_wind.h', 'preset_info'),
-                            ('accordion', 'voice_accordion.h', 'preset_names')):
-        h = read(awva + hdr)
-        n = int(re.search(r'NUM_PRESETS = (\d+)', h).group(1))
-        start = h.index(array + '[NUM_PRESETS] = {') + len(array + '[NUM_PRESETS] = ')
-        depth, end = 0, start
-        for end in range(start, len(h)):   # the initializer up to its matching brace
-            depth += (h[end] == '{') - (h[end] == '}')
-            if depth == 0:
-                break
-        names = re.findall(r'"([^"]+)"', h[start:end])
-        if names != VOICES[eng][2] or len(names) != n:
-            sys.exit('presets of %s differ from %s: %s' % (eng, hdr, names))
+    # the factory presets are awva's files, presets/<engine>/NN-<name>.preset.json in order, each with
+    # its title; the engine's NUM_PRESETS counts them
+    for eng in ('va', 'modal', 'bowed', 'wind', 'ep', 'brass', 'trumpet', 'accordion'):
+        folder = os.path.join(REPO, 'awva', 'presets', eng)
+        if not os.path.isdir(folder):
+            sys.exit('awva/presets/%s not found (the awva submodule: git submodule update --init awva)' % eng)
+        files = sorted(f for f in os.listdir(folder) if f.endswith('.preset.json'))
+        titles = [json.loads(read('awva/presets/%s/%s' % (eng, f)))['title'] for f in files]
+        n = int(re.search(r'NUM_PRESETS = (\d+)', read('awva/dsp/include/awva/voice_%s.h' % eng)).group(1))
+        if titles != VOICES[eng][2] or len(titles) != n:
+            sys.exit('presets of %s differ from awva/presets/%s (NUM_PRESETS %d): %s' % (eng, eng, n, titles))
     # tunings 1 to 8 (keys 36 .. 33): their factory colours in config_schema.hpp kTuningValues
     schema = read('src/app/config_schema.hpp')
     values = schema[schema.index('kTuningValues[kTunings][5] = {'):]
