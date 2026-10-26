@@ -102,6 +102,9 @@ inline constexpr Command<typename H::Out> kCommands[] = {
 	{'F',    5, &H::preset_write,           kStreams},     // kind, length (LE), then the bytes: "F ok <id>" | "F err <why>"
 	{'x',    2, &H::preset_delete,          kNone},        // id (LE): "x ok <id>" | "x err <why>"
 	{'O',    2, &H::preset_open,            kNone},        // id (LE): the sound loaded, "O ok <id> ..." | "O err <why>"
+	{'i',    5, &H::module_install,         kStreams},     // dest ('s' slot), length (LE), then the package: "m ..." lines
+	{'o',    0, &H::module_slots,           kNone},        // the engine-module slots: "slot <k> ..." lines, "slot end"
+	{'z',    1, &H::module_erase,           kDangerous},   // slot digit: "m erased <k>" | "m err <why>"
 #ifdef SYNTH_EXTERNAL_ENGINES
 	{'e',    0, &H::engines,                kNone},        // the loaded engines (virtual board)
 #endif

@@ -16,7 +16,7 @@
 extern "C" {
 #endif
 
-#define SV_FW_API_VERSION 5
+#define SV_FW_API_VERSION 6
 #define SV_DEVSPEC_SIZE 1024 /* 0x081e0000: devspec_id, calib_dis_force, _breakpoint, _force2 */
 #define SV_BOOTLOADER_SIGNATURE 0x71a21877u /* console.cpp kBootloaderRtcSignature */
 
@@ -32,6 +32,7 @@ typedef struct sv_shared {
 	uint32_t bank2_erases[7], bank2_writes[7]; /* per sector, since sv_create */
 	int32_t flash_cut;                 /* SV_TEST_FLASH_CUT: the power fails at this flash write (0: never) */
 	uint32_t flash_ops;                /* bank 2 writes (erases, words) since sv_create */
+	char module_store[1024];           /* the engine-module slots' file (sv_options.module_store, or a temporary one) */
 } sv_shared;
 
 typedef struct sv_fw_api {

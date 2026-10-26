@@ -1,0 +1,303 @@
+// The engine-module slots: see module_store.hpp.
+#include "module_store.hpp"
+
+#include <string.h>
+
+namespace modules {
+
+namespace {
+
+using nscpkg::ModuleHeader;
+using nscpkg::Reason;
+
+bool valid_slot(int k) { return k >= kFirstSlot && k < kFirstSlot + kSlots; }
+
+bool blank(const uint8_t* p, uint32_t n) {
+	for (uint32_t i = 0; i < n; i++)
+		if (p[i] != 0xff) return false;
+	return true;
+}
+
+Reason& hex(Reason& r, uint32_t v) {
+	char b[11] = "0x";
+	for (int i = 0; i < 8; i++) b[2 + i] = "0123456789abcdef"[(v >> (28 - 4 * i)) & 15];
+	b[10] = 0;
+	return r.s(b);
+}
+
+// crc32 of a slot's first n bytes, read in pieces; false: unreadable
+bool crc_of(Storage& s, int slot, uint32_t n, uint32_t& crc) {
+	uint8_t buf[256];
+	crc = 0;
+	for (uint32_t at = 0; at < n; at += sizeof buf) {
+		const uint32_t k = n - at < sizeof buf ? n - at : static_cast<uint32_t>(sizeof buf);
+		if (!s.read(slot, at, buf, k)) return false;
+		crc = nscpkg::crc32(crc, buf, k);
+	}
+	return true;
+}
+
+} // namespace
+
+SlotInfo inspect(Storage& s, int slot, const nscpkg::Target& t) {
+	SlotInfo info;
+	if (!valid_slot(slot)) {
+		info.state = SlotState::disabled;
+		info.reason.s("no such slot");
+		return info;
+	}
+	const uint32_t S = s.slot_bytes();
+	uint8_t h[sizeof(ModuleHeader)];
+	SlotRecord rec;
+	FaultMark fault;
+	uint8_t first[kWord];
+	if (!s.read(slot, S - kHeaderAt, h, sizeof h) || !s.read(slot, S - kRecordAt, &rec, sizeof rec) ||
+	    !s.read(slot, S - kFaultAt, &fault, sizeof fault) || !s.read(slot, 0, first, sizeof first)) {
+		info.state = SlotState::disabled;
+		info.reason.s("flash error, reinstall");
+		return info;
+	}
+	if (blank(h, sizeof h)) {
+		info.state = blank(first, sizeof first) && blank(reinterpret_cast<const uint8_t*>(&rec), sizeof rec) ? SlotState::empty : SlotState::partial;
+		return info;
+	}
+	memcpy(&info.header, h, sizeof h);
+	const ModuleHeader& m = info.header;
+	if (m.magic != nscpkg::MODULE_MAGIC || nscpkg::crc32(0, h, 252) != m.header_crc) {
+		info.state = SlotState::partial; // (a header cut short)
+		return info;
+	}
+	info.state = SlotState::disabled;
+	if (fault.magic == kFaultMagic) {
+		info.faulted = true;
+		info.pc = fault.pc;
+		info.cfsr = fault.cfsr;
+		hex(hex(info.reason.s("faulted (pc "), fault.pc).s(", cfsr "), fault.cfsr).s(")");
+		return info;
+	}
+	if (!nscpkg::check_module(m, 0, t, info.reason)) return info;
+	if (m.image_size > S - kFaultAt) {
+		info.reason.s("image larger than a slot");
+		return info;
+	}
+	if (rec.magic != kRecordMagic || nscpkg::crc32(0, &rec, 28) != rec.crc || rec.image_size != m.image_size) {
+		info.reason.s("bad slot record, reinstall");
+		return info;
+	}
+	if (rec.base != s.base(slot)) {
+		hex(hex(info.reason.s("relocated for "), rec.base).s(", the slot is at "), s.base(slot));
+		return info;
+	}
+	uint32_t crc;
+	if (!crc_of(s, slot, m.image_size, crc)) {
+		info.reason.s("flash error, reinstall");
+		return info;
+	}
+	if (crc != rec.image_crc) {
+		info.reason.s("crc");
+		return info;
+	}
+	info.state = SlotState::ok;
+	return info;
+}
+
+bool erase_slot(Storage& s, int slot) { return valid_slot(slot) && s.erase(slot); }
+
+bool mark_faulted(Storage& s, int slot, uint32_t pc, uint32_t cfsr) {
+	if (!valid_slot(slot)) return false;
+	FaultMark f;
+	if (!s.read(slot, s.slot_bytes() - kFaultAt, &f, sizeof f)) return false;
+	if (f.magic == kFaultMagic) return true; // (marked already: a word is programmed once)
+	if (!blank(reinterpret_cast<const uint8_t*>(&f), sizeof f)) return false;
+	memset(&f, 0xff, sizeof f);
+	f.magic = kFaultMagic;
+	f.pc = pc;
+	f.cfsr = cfsr;
+	return s.program(slot, s.slot_bytes() - kFaultAt, reinterpret_cast<const uint8_t*>(&f));
+}
+
+// --- the installer --------------------------------------------------------------------------------
+
+bool Installer::begin(uint32_t length) {
+	status_ = Status::running;
+	phase_ = Phase::package_header;
+	why_ = Reason();
+	length_ = length;
+	got_ = crc_all_ = have_ = 0;
+	sec_crc_ = payload_crc_ = image_at_ = next_reloc_ = image_crc_ = 0;
+	slot_ = -1;
+	base_ = 0;
+	if (length < sizeof(nscpkg::PackageHeader)) return fail("not a package (short)") == Status::running;
+	return true;
+}
+
+Installer::Status Installer::fail(const char* a, const char* b) {
+	if (why_.empty()) {
+		why_.s(a);
+		if (b) why_.s(": ").s(b);
+	}
+	status_ = Status::failed;
+	return status_;
+}
+
+void Installer::abandon(const char* why) {
+	if (status_ == Status::running) (void)fail(why);
+}
+
+// buffer bytes into `into` until it holds want; true when it does
+bool Installer::take(const uint8_t*& p, uint32_t& n, uint8_t* into, uint32_t want) {
+	const uint32_t k = want - have_ < n ? want - have_ : n;
+	memcpy(into + have_, p, k);
+	have_ += k;
+	p += k;
+	n -= k;
+	if (have_ < want) return false;
+	have_ = 0;
+	return true;
+}
+
+bool Installer::start_image() {
+	// the slot that holds this engine (replaced), else the first empty or unfinished one
+	int pick = -1;
+	for (int k = kFirstSlot; k < kFirstSlot + kSlots && pick < 0; k++) {
+		const SlotInfo in = inspect(s_, k, t_);
+		if ((in.state == SlotState::ok || in.state == SlotState::disabled) && strncmp(in.header.id, m_.id, sizeof m_.id) == 0) pick = k;
+	}
+	for (int k = kFirstSlot; k < kFirstSlot + kSlots && pick < 0; k++) {
+		const SlotState st = inspect(s_, k, t_).state;
+		if (st == SlotState::empty || st == SlotState::partial) pick = k;
+	}
+	if (pick < 0) return fail("no free slot (erase one: Stcz<slot>)"), false;
+	if (!s_.erase(pick)) return fail("erase failed"), false;
+	slot_ = pick;
+	base_ = s_.base(pick);
+	return true;
+}
+
+// one flash word of the image (len < kWord only for the last): relocated, programmed
+bool Installer::image_word(const uint8_t* src, uint32_t len) {
+	alignas(4) uint8_t w[kWord];
+	memset(w, 0xff, sizeof w);
+	nscpkg::relocate(w, src, image_at_, len, relocs_, m_.reloc_count, next_reloc_, base_);
+	image_crc_ = nscpkg::crc32(image_crc_, w, len);
+	if (!s_.program(slot_, image_at_, w)) return fail("program failed"), false;
+	image_at_ += len;
+	return true;
+}
+
+bool Installer::finish() {
+	if (sec_crc_ != sec_.crc) return fail("crc (image section)"), false;
+	if (payload_crc_ != m_.payload_crc) return fail("crc"), false;
+	uint32_t back;
+	if (!crc_of(s_, slot_, m_.image_size, back) || back != image_crc_) return fail("read-back crc"), false;
+	alignas(4) uint8_t w[kWord];
+	SlotRecord rec;
+	memset(&rec, 0xff, sizeof rec);
+	rec.magic = kRecordMagic;
+	rec.base = base_;
+	rec.image_size = m_.image_size;
+	rec.image_crc = image_crc_;
+	rec.crc = nscpkg::crc32(0, &rec, 28);
+	memcpy(w, &rec, sizeof w);
+	const uint32_t S = s_.slot_bytes();
+	if (!s_.program(slot_, S - kRecordAt, w)) return fail("program failed"), false;
+	// the header last: from here on the slot is a module
+	const uint8_t* h = reinterpret_cast<const uint8_t*>(&m_);
+	for (uint32_t i = 0; i < sizeof m_; i += kWord) {
+		memcpy(w, h + i, kWord);
+		if (!s_.program(slot_, S - kHeaderAt + i, w)) return fail("program failed"), false;
+	}
+	return true;
+}
+
+Installer::Status Installer::feed(const uint8_t* p, uint32_t n) {
+	if (status_ != Status::running) return status_;
+	if (n > length_ - got_) return fail("more bytes than announced");
+	crc_all_ = nscpkg::crc32(crc_all_, p, n);
+	uint32_t pos = got_; // the package offset of p
+	got_ += n;
+	constexpr uint32_t PH = sizeof(nscpkg::PackageHeader);
+	while (n) {
+		const uint8_t* const p0 = p;
+		switch (phase_) {
+		case Phase::package_header:
+			if (take(p, n, head_, PH)) {
+				const uint32_t ns = nscpkg::rd32(head_ + offsetof(nscpkg::PackageHeader, n_sections));
+				if (nscpkg::rd32(head_) != nscpkg::PACKAGE_MAGIC) return fail("not a package");
+				if (ns == 0 || ns > nscpkg::MAX_SECTIONS) return fail("bad section table");
+				n_sections_ = ns;
+				have_ = PH;
+				phase_ = Phase::table;
+			}
+			break;
+		case Phase::table: {
+			const uint32_t want = PH + n_sections_ * static_cast<uint32_t>(sizeof(nscpkg::Section));
+			if (take(p, n, head_, want)) {
+				Reason r;
+				if (!nscpkg::check_package(head_, want, length_, r)) return fail(r.text);
+				if (nscpkg::find_section(head_, nscpkg::KIND_IMAGE, t_.tag, &sec_) < 0) {
+					r.s("no image for ").s(t_.tag);
+					return fail(r.text);
+				}
+				phase_ = Phase::skip_to_image;
+			}
+			break;
+		}
+		case Phase::skip_to_image: {
+			const uint32_t k = sec_.offset - pos < n ? sec_.offset - pos : n;
+			p += k;
+			n -= k;
+			if (pos + k == sec_.offset) phase_ = Phase::module_header;
+			break;
+		}
+		case Phase::module_header:
+			if (take(p, n, reinterpret_cast<uint8_t*>(&m_), sizeof m_)) {
+				sec_crc_ = nscpkg::crc32(0, &m_, sizeof m_);
+				Reason r;
+				if (!nscpkg::check_module(m_, sec_.size, t_, r)) return fail(m_.id[0] && nscpkg::terminated(m_.id, sizeof m_.id) ? m_.id : "module", r.text);
+				if (m_.image_size > s_.slot_bytes() - kFaultAt) {
+					r = Reason();
+					r.s("image ").kb(m_.image_size).s(" > a slot's ").kb(s_.slot_bytes() - kFaultAt);
+					return fail(m_.id, r.text);
+				}
+				// everything the package says is checked: now a slot is erased for it
+				if (!start_image()) return status_;
+				phase_ = m_.reloc_count ? Phase::relocs : Phase::image;
+			}
+			break;
+		case Phase::relocs:
+			if (take(p, n, relocs_, 4 * m_.reloc_count)) {
+				Reason r;
+				if (!nscpkg::check_relocs(relocs_, m_.reloc_count, m_.image_size, r)) return fail(m_.id, r.text);
+				phase_ = Phase::image;
+			}
+			sec_crc_ = nscpkg::crc32(sec_crc_, p0, static_cast<uint32_t>(p - p0));
+			payload_crc_ = nscpkg::crc32(payload_crc_, p0, static_cast<uint32_t>(p - p0));
+			break;
+		case Phase::image: {
+			const uint32_t left = m_.image_size - image_at_;
+			const uint32_t want = left < kWord ? left : kWord;
+			if (take(p, n, word_, want)) {
+				if (!image_word(word_, want)) return status_;
+				if (image_at_ == m_.image_size) phase_ = Phase::rest;
+			}
+			sec_crc_ = nscpkg::crc32(sec_crc_, p0, static_cast<uint32_t>(p - p0));
+			payload_crc_ = nscpkg::crc32(payload_crc_, p0, static_cast<uint32_t>(p - p0));
+			break;
+		}
+		case Phase::rest:
+			p += n;
+			n = 0;
+			break;
+		}
+		pos += static_cast<uint32_t>(p - p0);
+	}
+	if (got_ == length_) {
+		if (phase_ != Phase::rest) return fail("package ends early");
+		if (!finish()) return status_;
+		status_ = Status::done;
+	}
+	return status_;
+}
+
+} // namespace modules

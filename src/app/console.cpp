@@ -36,6 +36,9 @@ extern "C" {
 
 #include "console.hpp"
 #include "messaging.hpp"
+#ifdef SYNTH_MODULE_STORE
+#include "module_host.hpp"
+#endif
 #include "midi_in_parser.hpp"
 #include "out_stream.hpp"
 
@@ -85,7 +88,39 @@ uint32_t addr32(const void* p) { return static_cast<uint32_t>(reinterpret_cast<u
 
 uint16_t u16(std::span<const uint8_t> p) { return static_cast<uint16_t>(p[0] | (p[1] << 8)); }
 
-uint32_t upload_len = 0; // the bytes after the last F (BoardCommands::stream_length)
+// the console's stream (console.hpp kStreams): how many bytes follow the last upload command, and
+// where they go: F a preset, i an engine package; none: a refused upload's, taken and dropped (so
+// that not one of them is read as a command)
+uint32_t upload_len = 0;
+enum class Upload : uint8_t { none, preset, module };
+Upload upload = Upload::none;
+
+#ifdef SYNTH_MODULE_STORE
+// the engine-module installer (Stci, module_store.hpp): one package at a time, fed in pieces of up
+// to 256 bytes; its replies go where Stci's went
+modules::Installer installer{modules::storage(), modules::target()};
+uint8_t module_chunk[256];
+uint32_t module_chunk_n = 0;
+bool install_reported = false; // its last line printed (the rest of its bytes are dropped)
+BaseSequentialStream* install_out = nullptr;
+
+void install_feed() {
+	const uint32_t before = installer.received();
+	const modules::Installer::Status st = installer.feed(module_chunk, module_chunk_n);
+	module_chunk_n = 0;
+	if (install_reported) return;
+	if (st == modules::Installer::Status::failed) {
+		install_reported = true;
+		chprintf(install_out, "m err %s\r\n", installer.reason());
+	} else if (st == modules::Installer::Status::running && installer.received() / 4096 != before / 4096) {
+		chprintf(install_out, "m %lu %08lx\r\n", static_cast<unsigned long>(installer.received()), static_cast<unsigned long>(installer.running_crc()));
+	} else if (st == modules::Installer::Status::done) {
+		install_reported = true;
+		const nscpkg::ModuleHeader& m = installer.header();
+		chprintf(install_out, "m ok %d %s %s %lu\r\n", installer.slot(), m.id, m.version, static_cast<unsigned long>(m.abi));
+	}
+}
+#endif
 
 // The handlers of console::kCommands. Each writes its reply to `o`.
 struct BoardCommands {
@@ -377,12 +412,124 @@ struct BoardCommands {
 		const uint32_t len = static_cast<uint32_t>(p[1]) | (static_cast<uint32_t>(p[2]) << 8) | (static_cast<uint32_t>(p[3]) << 16) |
 		    (static_cast<uint32_t>(p[4]) << 24);
 		upload_len = ::presets_write_begin(o.stream(), p[0], len);
+		upload = Upload::preset;
 	}
+	// the stream after F or i (console.hpp kStreams), to its upload
 	static uint32_t stream_length() { return upload_len; }
-	static void stream_byte(uint8_t c) { ::presets_write_byte(c); }
-	static void stream_end(Reply& o, bool complete) { ::presets_write_end(o.stream(), complete ? 1 : 0); }
+	static void stream_byte(uint8_t c) {
+		switch (upload) {
+		case Upload::preset: ::presets_write_byte(c); break;
+		case Upload::module: module_byte(c); break;
+		case Upload::none: break; // (a refused upload's bytes)
+		}
+	}
+	static void stream_end(Reply& o, bool complete) {
+		if (upload == Upload::preset) ::presets_write_end(o.stream(), complete ? 1 : 0);
+		if (upload == Upload::module) module_end(complete);
+		upload = Upload::none;
+	}
 	static void preset_delete(Reply& o, const Request& r) { ::presets_delete(o.stream(), u16(r.payload)); }
 	static void preset_open(Reply& o, const Request& r) { ::presets_open(o.stream(), u16(r.payload)); }
+#ifdef SYNTH_MODULE_STORE
+	// Stci: an engine package follows (dest 's': into a slot; length, 32 bit LE): "m begin ok
+	// <image tag> <free slots>", then while it comes "m <bytes> <crc32 so far>" every 4 KB, and at
+	// the end "m ok <slot> <id> <version> <abi>" or, at the first problem, "m err <reason>" (its
+	// remaining bytes are still taken and dropped; so are a refused one's). research/board_engine_modules.md section 4.2.
+	static void module_install(Reply& o, const Request& r) {
+		BaseSequentialStream* out = o.stream();
+		const std::span<const uint8_t> p = r.payload;
+		const uint32_t length = p[1] | p[2] << 8 | p[3] << 16 | static_cast<uint32_t>(p[4]) << 24;
+		// the package's bytes are taken whatever the answer: refused, they are dropped
+		upload_len = length;
+		upload = Upload::none;
+		if (p[0] != 's') {
+			chprintf(out, "m err dest %c: only 's' (a slot)\r\n", p[0] >= 0x20 && p[0] < 0x7f ? p[0] : '?');
+			return;
+		}
+		if (installer.status() == modules::Installer::Status::running) {
+			chprintf(out, "m err busy\r\n");
+			return;
+		}
+		if (!installer.begin(length)) {
+			chprintf(out, "m err %s\r\n", installer.reason());
+			return;
+		}
+		int free = 0;
+		for (int k = modules::kFirstSlot; k < modules::kFirstSlot + modules::kSlots; k++) {
+			const modules::SlotState st = modules::inspect(modules::storage(), k, modules::target()).state;
+			free += st == modules::SlotState::empty || st == modules::SlotState::partial;
+		}
+		chprintf(out, "m begin ok %s %d\r\n", modules::target().tag, free);
+		upload = Upload::module;
+		module_chunk_n = 0;
+		install_reported = false;
+		install_out = out;
+	}
+	static void module_byte(uint8_t c) {
+		module_chunk[module_chunk_n++] = c;
+		if (module_chunk_n == sizeof module_chunk || installer.received() + module_chunk_n == installer.length()) install_feed();
+	}
+	// every byte came (the last piece was fed with it), or the stream stopped coming
+	static void module_end(bool complete) {
+		if (complete) return;
+		installer.abandon("timeout");
+		module_chunk_n = 0;
+		if (!install_reported) chprintf(install_out, "m err timeout\r\n");
+		install_reported = true;
+	}
+
+	// Stco: the slots, a line each, then "slot end": "slot <k> empty", "slot <k> partial" (an
+	// install that didn't finish), "slot <k> <id> <version> <abi> <bytes> ok" or the same with
+	// "disabled: <reason>" for one that may not run (its bytes kept)
+	static void module_slots(Reply& o, const Request& /*r*/) {
+		BaseSequentialStream* out = o.stream();
+		for (int k = modules::kFirstSlot; k < modules::kFirstSlot + modules::kSlots; k++) {
+			const modules::SlotInfo in = modules::inspect(modules::storage(), k, modules::target());
+			if (in.state == modules::SlotState::empty || in.state == modules::SlotState::partial) {
+				chprintf(out, "slot %d %s\r\n", k, in.state == modules::SlotState::empty ? "empty" : "partial");
+				continue;
+			}
+			const nscpkg::ModuleHeader& m = in.header;
+			if (in.state == modules::SlotState::ok)
+				chprintf(out, "slot %d %s %s %lu %lu ok\r\n", k, m.id, m.version, static_cast<unsigned long>(m.abi), static_cast<unsigned long>(m.image_size));
+			else if (m.magic == nscpkg::MODULE_MAGIC)
+				chprintf(out, "slot %d %s %s %lu %lu disabled: %s\r\n", k, m.id, m.version, static_cast<unsigned long>(m.abi),
+				    static_cast<unsigned long>(m.image_size), in.reason.text);
+			else
+				chprintf(out, "slot %d - - - - disabled: %s\r\n", k, in.reason.text);
+		}
+		chprintf(out, "slot end\r\n");
+	}
+
+	// Stcz: erase a slot (one digit): "m erased <k>" or "m err <reason>"
+	static void module_erase(Reply& o, const Request& r) {
+		BaseSequentialStream* out = o.stream();
+		const int k = r.payload[0] - '0';
+		if (installer.status() == modules::Installer::Status::running) {
+			chprintf(out, "m err busy\r\n");
+		} else if (k < modules::kFirstSlot || k >= modules::kFirstSlot + modules::kSlots) {
+			chprintf(out, "m err no slot %c (slots %d..%d)\r\n", r.payload[0] >= 0x20 && r.payload[0] < 0x7f ? r.payload[0] : '?',
+			    modules::kFirstSlot, modules::kFirstSlot + modules::kSlots - 1);
+		} else if (!modules::erase_slot(modules::storage(), k)) {
+			chprintf(out, "m err erase failed\r\n");
+		} else {
+			chprintf(out, "m erased %d\r\n", k);
+		}
+	}
+#else
+	// no slot store in this build yet (the board's comes with its bank-2 flash driver, M4): a
+	// package's bytes are taken and dropped
+	static void module_install(Reply& o, const Request& r) {
+		const std::span<const uint8_t> p = r.payload;
+		upload_len = p[1] | p[2] << 8 | p[3] << 16 | static_cast<uint32_t>(p[4]) << 24;
+		upload = Upload::none;
+		chprintf(o.stream(), "m err no module store\r\n");
+	}
+	static void module_byte(uint8_t /*c*/) {}
+	static void module_end(bool /*complete*/) {}
+	static void module_slots(Reply& o, const Request& /*r*/) { chprintf(o.stream(), "slot end\r\n"); }
+	static void module_erase(Reply& o, const Request& /*r*/) { chprintf(o.stream(), "m err no module store\r\n"); }
+#endif
 
 	// a raw key scan recording: 2 ASCII digits, the seconds to record (StcR05), or 00: send the
 	// last recording (tools/record_raw.py; key_scanner.h)

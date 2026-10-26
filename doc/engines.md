@@ -133,6 +133,22 @@ Then measure:
 - **Dispatch.** `Engines::visit(k, ...)` is a chain of compares the compiler inlines. There are no function pointers, so the build's stack check follows every call.
 - **Presets.** Every preset of every engine is one entry of the voice list.
 
+### Engine modules (research/board_engine_modules.md)
+
+An awva engine can also be built as a **module**: its component (`nsc/shim.h`, `NSC_DEFINE_ENTRY`) compiled with the synth file's exact flags, plus `-mword-relocations -fno-threadsafe-statics`, and linked at 0 by `tools/module/module.ld`. The linker refuses `.data`, `.bss`, `.init_array` and a GOT. `tools/module/nsc_pack.py` then turns the ELF into the board's image payload (`<id>.nscm`):
+- the module header (256 bytes);
+- the R_ARM_ABS32 offsets, the only relocation it accepts;
+- the image.
+
+It also packs payloads into a package (`<id>.nsc`). The format, its checks and the relocator are `src/synth/nsc_package.h`.
+- **The gate** (`ctest -L target_module`, preset firmware, `--target target_renders`): `tools/target_render/render_module.cpp` loads each engine's package on QEMU, checks it as the board would, relocates it into a slot at a non-zero address 32 bytes at a time, and renders through `process_voices()`. Every render equals the compiled-in engine's `tests/golden/target_renders.txt` hash.
+- **The slots** (`src/synth/module_store.{hpp,cpp}`, the same code on the board and on Virtual) are bank 2 sectors 2..6. Virtual keeps them in a file (`sv_options.module_store`) and takes the package's library for its own PC. A module that passes every check is listed after the compiled-in engines at the next boot.
+- **The console:**
+  - `Stci` + dest `s` + length (u32 LE), then the package's raw bytes. The replies are `m begin ok <tag> <free>`, then `m <bytes> <crc>` every 4 KB, then `m ok <slot> <id> <version> <abi>` or `m err <reason>`. The bytes are the console's one upload stream (`kStreams`, as `F`): an upload that stops arriving gives `m err timeout`, and a refused one's bytes are taken and dropped, never read as commands.
+  - `Stco` lists the slots: `slot <k> empty|partial`, or `slot <k> <id> <version> <abi> <bytes> ok|disabled: <reason>`, then `slot end`.
+  - `Stcz<k>` erases one: `m erased <k>`.
+  - The board answers `m err no module store` until its flash driver comes (M4).
+
 ### MIDI in and the keys
 
 What plays the internal synth reaches the engines as their controls (`awva::NoteControls`) two ways:

@@ -71,6 +71,8 @@ typedef struct sv_options {
 	const uint8_t* bank2;   /* flash bank 2's sectors 0-6 to start with (from sv_get_bank2: the preset store,
 	                           the modules), NULL: erased */
 	uint32_t bank2_len;     /* bytes of it (at most SV_BANK2_SIZE) */
+	const char* module_store; /* the engine-module slots (Stci/Stco/Stcz: the board's bank-2 slots), kept in
+	                             this file; NULL: a temporary file, deleted with the board */
 } sv_options;
 
 SV_API int32_t sv_api_version(void);
@@ -223,6 +225,9 @@ SV_API int32_t sv_drive_path(sv_board* b, char* out, int32_t max);
 #define SV_TEST_FLASH_OPS 5
 #define SV_TEST_FLASH_ERASES 6
 #define SV_TEST_FLASH_WRITES 7
+/* SV_TEST_MODULE_FAULT: marks engine-module slot arg faulted, as the fault handler records the
+ * module that was running when the board faulted (pc 0x1234, cfsr 0x5678): it lists as disabled */
+#define SV_TEST_MODULE_FAULT 8
 SV_API int32_t sv_test(sv_board* b, int32_t what, int32_t arg);
 
 #ifdef __cplusplus
