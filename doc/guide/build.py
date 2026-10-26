@@ -183,8 +183,8 @@ SETTINGS = [
     SKey(21, G_SENS, ['velo-', 'city'], led='#ff00ff', knob='velocity, 0 to 2'),
     SKey(6, G_SENS, ['bend', '(x)'], led='#ff0000', knob='pitch bend, 0 to 4'),
     SKey(8, G_SENS, ['tilt', '(y)'], led='#8000ff', knob='tilt, 0 to 3'),
-    # 9: mono legato on/off (led_view.hpp kLegatoOn)
-    SKey(9, G_SYSTEM, ['legato'], led=led_hex(0, 0x40, 0x20)),
+    # 9: mono on/off, the internal synth (led_view.hpp kMonoOn)
+    SKey(9, G_SYSTEM, ['Mono'], led=led_hex(0, 0x40, 0x20)),
 ] + [
     # 18 20 22 24 26 28 13 15 16 ("future use" on the official v2.2 card)
     SKey(bid, G_VOICE, VOICE_CARD_LINES.get(eng, [VOICES[eng][0]]), led=led_hex(*rgb), knob='preset', bold=(eng == 'strisy'))
@@ -651,8 +651,8 @@ the preset. Tuning keys: a fine tuning offset, also for 12TET. Volume: 0 to 127.
 MPE bend: 12, 24, 48 or 96 semitones. Msg rate: the MIDI message interval, 1 to 15 ms.</p>
 <p class="caption"><b>Switches.</b> Presets 1 to 8 load stored settings. Tunings 1 to 8 are named as the factory sets
 them. Panic sends all notes off. Send cfg sends the MPE configuration again. <b>Flip 180&deg;</b> turns the layout
-around. <b>Legato</b> switches mono legato on the internal synth on or off: one voice, a key pressed while another
-is held slurs to it, and its release returns to the held one. <b>Reset</b> restarts the board: hold settings, press
+around. <b>Mono</b> (the grey key) switches the internal synth's mono on or off: one voice, played by every held key;
+each note slurs or re-attacks as played. <b>Reset</b> restarts the board: hold settings, press
 Reset (red LED), then release settings. Blank keys do
 nothing yet.</p>
 ''' % (card_svg(126), ''.join(
@@ -915,9 +915,9 @@ def verify_against_firmware():
         m = re.search(r'uint32_t led = 0x([0-9a-fA-F]{6});', traits)
         if not m or tuple(int(m.group(1)[i:i + 2], 16) for i in (0, 2, 4)) != tuple(rgb):
             sys.exit('voice key %d (%s) differs from the engine\'s colour' % (bid, eng))
-    m = re.search(r'kLegatoOn = 0x([0-9a-fA-F]{6})', read('src/synth/led_view.hpp'))
+    m = re.search(r'kMonoOn = 0x([0-9a-fA-F]{6})', read('src/synth/led_view.hpp'))
     if not m or led_hex(*(int(m.group(1)[i:i + 2], 16) for i in (0, 2, 4))) != SETTINGS_BY_ID[9].led:
-        sys.exit('the legato key led differs from led_view.hpp kLegatoOn')
+        sys.exit('the mono key led differs from led_view.hpp kMonoOn')
     # the factory presets are awva's files, presets/<engine>/NN-<name>.preset.json in order, each with
     # its title; the engine's NUM_PRESETS counts them
     for eng in ('va', 'modal', 'bowed', 'wind', 'ep', 'brass', 'trumpet', 'accordion'):
