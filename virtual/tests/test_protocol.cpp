@@ -21,6 +21,7 @@
 #include <initializer_list>
 #include <limits>
 #include <fstream>
+#include <map>
 #include <regex>
 #include <sstream>
 #include <string>
@@ -413,25 +414,41 @@ struct Fields {
 	}
 };
 
-// parameter lists: header and every line field for field; values only counted
+// parameter lists, matched by name: every parameter of the board's recording is the virtual board's,
+// its group, range and kind the same (values only counted); a parameter the engine has gained since
+// the recording (awva adds them, e.g. life) is listed, not failed; the header's target and name match
 void compare_params(const std::string& name, const std::string& board, const std::string& virt, int* value_diffs) {
 	const auto a = vt::lines(board), b = vt::lines(virt);
 	CAPTURE(name);
-	REQUIRE(a.size() == b.size());
-	CHECK(a[0] == b[0]);
+	REQUIRE(!a.empty());
+	REQUIRE(!b.empty());
+	const Fields ha(a[0]), hb(b[0]);
+	REQUIRE(ha.t.size() >= 3);
+	REQUIRE(hb.t.size() >= 3);
+	for (int k : {0, 1, 2}) CHECK(ha.t[k] == hb.t[k]); // "params <target> <name>" (the count may grow)
+	std::map<std::string, std::string> virt_by_name;
+	for (size_t i = 1; i < b.size(); i++) {
+		const Fields fb(b[i]);
+		if (fb.t.size() == 7) virt_by_name[fb.t[1]] = b[i];
+	}
 	for (size_t i = 1; i < a.size(); i++) {
-		if (a[i].empty() && b[i].empty()) continue;
-		const Fields fa(a[i]), fb(b[i]);
+		if (a[i].empty()) continue;
+		const Fields fa(a[i]);
 		CAPTURE(a[i]);
-		CAPTURE(b[i]);
 		REQUIRE(fa.t.size() == 7);
-		REQUIRE(fb.t.size() == 7);
-		for (int k : {0, 1, 2, 3, 4, 6}) CHECK(fa.t[k] == fb.t[k]); // index name group min max kind
+		const auto it = virt_by_name.find(fa.t[1]);
+		CHECK_MESSAGE(it != virt_by_name.end(), "the board's parameter " << fa.t[1] << " is gone");
+		if (it == virt_by_name.end()) continue;
+		const Fields fb(it->second);
+		CAPTURE(it->second);
+		for (int k : {2, 3, 4, 6}) CHECK(fa.t[k] == fb.t[k]); // group min max kind
 		if (fa.t[5] != fb.t[5]) {
 			++*value_diffs;
-			MESSAGE(name << " value differs: board [" << a[i] << "] virtual [" << b[i] << "]");
+			MESSAGE(name << " value differs: board [" << a[i] << "] virtual [" << it->second << "]");
 		}
+		virt_by_name.erase(it);
 	}
+	for (const auto& [param, line] : virt_by_name) MESSAGE(name << ": new since the board's recording: " << line);
 }
 
 std::string digits_masked(const std::string& s) { return std::regex_replace(s, std::regex("[0-9]+"), "#"); }

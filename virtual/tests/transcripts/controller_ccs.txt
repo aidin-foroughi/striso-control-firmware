@@ -1,8 +1,8 @@
 > StcY
-Y 1 voice=1 midi=mpe ch=2 voices=10 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 legato=0
+Y 1 voice=1 midi=mpe midikey=0 ch=2 voices=10 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 ~ midi a board's motion
 ~ midi a board's volume knob
 ~ midi knobs on channel 1
 ~ midi knobs on channel 2
 > StcY
-Y 1 voice=1 midi=mpe ch=2 voices=10 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 legato=0
+Y 1 voice=1 midi=mpe midikey=0 ch=2 voices=10 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0

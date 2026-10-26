@@ -71,7 +71,7 @@ synth blocks 810 avg 0 peak 0 budget 266666 cycles
   64 accordion:bandoneon
   65 accordion:harmonium
 > Stcp
-params 0 va:classic 55
+params 0 va:classic 56
 0 gain level 3F000000 40A00000 40133333 0
 1 pres_lin level 00000000 3F800000 3E99999A 0
 2 pres_sq level 00000000 3FC00000 3F333333 0
@@ -127,6 +127,7 @@ params 0 va:classic 55
 52 gyro_chorus mod 00000000 3F800000 3E6147AE 0
 53 vibrato mod 00000000 3FC00000 3EB33333 0
 54 vib_hz mod 3F800000 41100000 40A9999A 0
+55 life mod 00000000 3F800000 00000000 0
 > Stcf
 params 1 fx 28
 0 drive drive 00000000 3F800000 00000000 0

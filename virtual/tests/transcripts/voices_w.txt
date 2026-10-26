@@ -21,7 +21,7 @@ no voice 300
 > StcW\xFF\xFF
 no voice 65535
 > Stcp
-params 0 accordion:harmonium 42
+params 0 accordion:harmonium 43
 0 level register 00000000 40800000 3FE66666 0
 1 r16 register 00000000 3FC00000 00000000 0
 2 r8 register 00000000 3FC00000 3F800000 0
@@ -64,3 +64,4 @@ params 0 accordion:harmonium 42
 39 rev_pedal expr 00000000 3F800000 00000000 2
 40 rev_shake expr 00000000 3F800000 00000000 2
 41 rev_ms expr 41A00000 43960000 42A00000 0
+42 life expr 00000000 3F800000 00000000 0
