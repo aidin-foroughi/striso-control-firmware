@@ -6,6 +6,12 @@
 # Usage: [FW_DIR=<checkout>] tools/tidy.sh [files...]   (default: all of the above)
 # Not tests/test_config_store.cpp: bugprone-unchecked-optional-access and bugprone-assert-side-effect
 # hang clang-tidy 15 on it (research/STATUS.md backlog).
+# Without bugprone-unchecked-optional-access everywhere (both .clang-tidy, ours and awva's): clang-tidy
+# 15's dataflow analysis for it doesn't terminate on awva's sdk/tools/awva_render.cpp at awva f701fcc
+# (step 9; alone it ran 1 h 50 min), as on test_config_store.cpp; every other check takes seconds
+# there. Bring it back with a clang-tidy that bounds the analysis (LLVM 16 and later).
+# Each file has a time limit (tools/clang_tidy_timeout.sh, TIDY_FILE_TIMEOUT, 300 s): a check that
+# doesn't terminate fails the gate in minutes, naming the file.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 source "$HERE/docker_env.sh"
@@ -23,6 +29,7 @@ fi
 for f in \"\${F[@]}\"; do
   grep -qF \"/\${f#./}\\\"\" build/host/compile_commands.json || { echo \"tidy.sh: \$f is not in build/host/compile_commands.json\" >&2; exit 2; }
 done
-run-clang-tidy -quiet -p build/host \"\${F[@]}\" 2>&1 | grep -v '^clang-tidy-15 \|^[0-9]* warnings\? generated\|Suppressed\|Use -header-filter\|^$' || true
-run-clang-tidy -quiet -p build/host \"\${F[@]}\" > /dev/null 2>&1"
+T=(-quiet -p build/host -clang-tidy-binary tools/clang_tidy_timeout.sh -checks=-bugprone-unchecked-optional-access)
+run-clang-tidy \"\${T[@]}\" \"\${F[@]}\" 2>&1 | grep -v '^clang-tidy-15 \|^[0-9]* warnings\? generated\|Suppressed\|Use -header-filter\|^$\|^tools/clang_tidy_timeout.sh ' || true
+run-clang-tidy \"\${T[@]}\" \"\${F[@]}\" > /dev/null 2>&1"
 echo "clang-tidy: clean"
