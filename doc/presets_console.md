@@ -27,7 +27,7 @@ Each preset has an id from 1 to 65535:
 
 A factory id stays the same when presets are added to other engines. It changes only if the engine list's order changes.
 
-**The store can be off.** On the board the store exists only in a firmware built with `STRISO_PRESET_STORE=ON`, which is off by default and needs a guarded hardware test before it is turned on (`doc/preset_store.md`). Without it, factory presets work (list, text, open), and every user-preset command answers `... store off`. The virtual board always has the store.
+**The store can be off.** On the board the store exists only in a firmware built with `STRISO_BANK2_WRITES=ON`, which is off by default and needs a guarded hardware test before it is turned on (`doc/preset_store.md`). Without it, factory presets work (list, text, open), and every user-preset command answers `... store off`. The virtual board always has the store.
 
 ## `StcJ`: the list
 

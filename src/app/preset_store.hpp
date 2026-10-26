@@ -1,6 +1,6 @@
 // The board's preset store (doc/preset_store.md): the user's sound presets, each an awva-preset/1
 // text (awva/preset.h) as the host sent it or the board saved it, in two flash sectors that take
-// turns. HAL free: the flash is a template parameter (the board's bank 2, preset_flash.cpp; the
+// turns. HAL free: the flash is a template parameter (the board's bank 2, bank2_flash.h; the
 // virtual board's RAM; the tests' simulated flash with power cuts, tests/test_preset_store.cpp).
 //
 // A sector: a header word, then records, each a header word and its text in whole flash words,

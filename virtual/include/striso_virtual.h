@@ -68,6 +68,9 @@ typedef struct sv_options {
 	int32_t boot_ms;        /* virtual time sv_create runs the boot for: 0 the default 1000, < 0 none */
 	const char* engine_dir; /* engine components (awva/component, .dll/.dylib/.so) to load, listed after the
 	                           compiled-in engines ('v'); NULL: none */
+	const uint8_t* bank2;   /* flash bank 2's sectors 0-6 to start with (from sv_get_bank2: the preset store,
+	                           the modules), NULL: erased */
+	uint32_t bank2_len;     /* bytes of it (at most SV_BANK2_SIZE) */
 } sv_options;
 
 SV_API int32_t sv_api_version(void);
@@ -195,6 +198,10 @@ SV_API int32_t sv_get_state(sv_board* b, sv_state* out);
 /* The config area as the board has it now (SV_FLASH_SIZE bytes): keep it to start a board with
  * the same settings later. Returns the bytes copied. */
 SV_API int32_t sv_get_flash(sv_board* b, uint8_t* out, int32_t max);
+/* Flash bank 2's sectors 0-6 as the board has them now (SV_BANK2_SIZE bytes: the preset store, the
+ * engine modules): keep them to start a board with them later (sv_options.bank2). */
+#define SV_BANK2_SIZE 0xe0000
+SV_API int32_t sv_get_bank2(sv_board* b, uint8_t* out, int32_t max);
 /* The bootloader's update drive directory (exists while sv_usb_state is SV_USB_BOOTLOADER):
  * INFO_UF2.TXT, CONFIG.UF2; a UF2 written there that covers the config area is flashed and the
  * board restarts. Returns the length of the path (0 when not in the bootloader). */
@@ -204,15 +211,18 @@ SV_API int32_t sv_drive_path(sv_board* b, char* out, int32_t max);
 
 /* Test hooks: SV_TEST_FX_INIT re-initialises the master effects (fx::init) so a render starts as
  * the host renderers do; SV_TEST_MOTION_OFF stops the motion thread writing the globals;
- * SV_TEST_RESET resets the board (as a power cycle: the flash stays); SV_TEST_PRESET_CUT: the power
- * fails at the arg-th flash write of the preset store from now (1: the next; a word half written,
- * an erase half done), then the board restarts; SV_TEST_PRESET_OPS returns the preset store's
- * flash writes so far. */
+ * SV_TEST_RESET resets the board (as a power cycle: the flash stays). Flash bank 2 (the preset
+ * store, engine modules): SV_TEST_FLASH_CUT makes the power fail at the arg-th write from now (1:
+ * the next; a word half written, an erase half done), then the board restarts; SV_TEST_FLASH_OPS
+ * returns the writes (erases and words) so far; SV_TEST_FLASH_ERASES / _WRITES those of sector arg
+ * (0-6). */
 #define SV_TEST_FX_INIT 1
 #define SV_TEST_MOTION_OFF 2
 #define SV_TEST_RESET 3
-#define SV_TEST_PRESET_CUT 4
-#define SV_TEST_PRESET_OPS 5
+#define SV_TEST_FLASH_CUT 4
+#define SV_TEST_FLASH_OPS 5
+#define SV_TEST_FLASH_ERASES 6
+#define SV_TEST_FLASH_WRITES 7
 SV_API int32_t sv_test(sv_board* b, int32_t what, int32_t arg);
 
 #ifdef __cplusplus

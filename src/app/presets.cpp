@@ -1,6 +1,6 @@
 /*
  * The sound presets on the board (presets.h): the console's preset commands over the preset store
- * (preset_store.hpp on PresetFlash) and the synth (synth_presets.hpp). The texts are awva-preset/1
+ * (preset_store.hpp on bank 2's sectors 0 and 1, bank2_flash.h) and the synth (synth_presets.hpp). The texts are awva-preset/1
  * (awva/preset.h): a user preset is stored as it came, checked first (it reads, and its engine is
  * on this board).
  *
@@ -20,14 +20,28 @@ extern "C" {
 }
 
 #include "awva/preset.h"
-#include "preset_flash.h"
+#include "bank2_flash.h"
 #include "preset_store.hpp"
 #include "presets.h"
 #include "synth_presets.hpp"
 
 namespace {
 
-using Store = preset_store::Store<PresetFlash>;
+// the store's two sectors: bank 2's sectors 0 and 1 (bank2_flash.h). It is there only when the
+// build writes bank 2 (STRISO_BANK2_WRITES): without, it isn't even read.
+struct StoreFlash {
+	static constexpr uint32_t kSectorBytes = bank2::kSectorBytes;
+	static constexpr bool kOn = bank2::kWrites;
+	static bank2::Sector sector(int s) { return s == 0 ? bank2::Sector::presets_a : bank2::Sector::presets_b; }
+	static bool read(int s, uint32_t off, void* dst, uint32_t n) { return bank2::read(sector(s), off, dst, n) == bank2::Status::ok; }
+	static bool erase(int s) { return bank2::erase(sector(s)) == bank2::Status::ok; }
+	static bool program(int s, uint32_t off, const void* word) {
+		uint8_t w[bank2::kWord];
+		std::memcpy(w, word, sizeof w);
+		return bank2::program(sector(s), off, w) == bank2::Status::ok;
+	}
+};
+using Store = preset_store::Store<StoreFlash>;
 namespace preset = awva::preset;
 
 Store store;
@@ -134,7 +148,7 @@ void open(BaseSequentialStream* out, uint16_t id) {
 		if (out) chprintf(out, "O ok %u voice %d exact\r\n", static_cast<unsigned>(id), n);
 		return;
 	}
-	if (!PresetFlash::kOn) {
+	if (!StoreFlash::kOn) {
 		if (out) chprintf(out, "O err store off\r\n");
 		return;
 	}
@@ -175,7 +189,7 @@ void open(BaseSequentialStream* out, uint16_t id) {
 extern "C" {
 
 void presets_init(void) {
-	if (PresetFlash::kOn) store.mount();
+	if (StoreFlash::kOn) store.mount();
 }
 
 void presets_list(void* chp) {
@@ -191,7 +205,7 @@ void presets_list(void* chp) {
 		chprintf(out, "|\r\n");
 		count++;
 	}
-	if (!PresetFlash::kOn) {
+	if (!StoreFlash::kOn) {
 		chprintf(out, "J store off\r\n");
 	} else {
 		for (int i = 0; i < store.count(); i++) {
@@ -233,7 +247,7 @@ void presets_print(void* chp, uint16_t id) {
 		chprintf(out, "j end\r\n");
 		return;
 	}
-	if (!PresetFlash::kOn) {
+	if (!StoreFlash::kOn) {
 		chprintf(out, "j err store off\r\n");
 		return;
 	}
@@ -249,7 +263,7 @@ void presets_print(void* chp, uint16_t id) {
 
 uint32_t presets_write_begin(void* chp, uint8_t kind, uint32_t len) {
 	up = Upload{kind, len, 0, nullptr};
-	if (!PresetFlash::kOn) up.refused = "store off";
+	if (!StoreFlash::kOn) up.refused = "store off";
 	else if (kind != 1 && kind != 2) up.refused = "kind";
 	else if (kind == 1 && len > preset_store::kMaxText) up.refused = "too long";
 	else if (kind == 2 && len > kMaxSave) up.refused = "too long";
@@ -327,7 +341,7 @@ void presets_delete(void* chp, uint16_t id) {
 		chprintf(out, "x err factory %u\r\n", static_cast<unsigned>(id));
 		return;
 	}
-	if (!PresetFlash::kOn) {
+	if (!StoreFlash::kOn) {
 		chprintf(out, "x err store off\r\n");
 		return;
 	}

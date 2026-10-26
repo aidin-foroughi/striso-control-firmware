@@ -22,10 +22,10 @@ option(STRISO_SYNTH_LTO "compile the synth DSP file with LTO too (OFF: a normal 
 option(STRISO_LISTING "write an objdump -S listing next to the ELF" OFF)
 option(STRISO_USB_AUDIO_PRE_VOLUME "USB audio gets the synth before the volume control, at a fixed gain (config.h)" OFF)
 option(STRISO_KERNEL_STATS "ChibiOS kernel statistics (CH_DBG_STATISTICS): StcU shows the longest lock sections" ON)
-# THE FIRST APPLICATION CODE THAT WRITES FLASH (bank 2, sectors 0-1: src/app/preset_flash.cpp). Off:
-# the preset store isn't there (no flash register touched, bank 2 not read). On only for the
-# guarded hardware test of doc/preset_store.md.
-option(STRISO_PRESET_STORE "the user's sound presets in flash bank 2 (writes flash: see doc/preset_store.md first)" OFF)
+# THE ONLY APPLICATION CODE THAT WRITES FLASH: bank 2 sectors 0-6 (src/app/bank2_flash.h: the sound
+# preset store in 0-1, engine modules in 2-6; never sector 7, the devspec). Off: no flash register is
+# touched, the preset store isn't there. On only for the guarded hardware test (doc/preset_store.md).
+option(STRISO_BANK2_WRITES "the application writes flash bank 2 (presets, modules: see doc/preset_store.md first)" OFF)
 find_program(FAUST_EXECUTABLE faust)
 if(FAUST_EXECUTABLE)
   set(_faust_default ON)
@@ -139,8 +139,8 @@ endif()
 if(STRISO_USB_AUDIO_PRE_VOLUME)
   list(APPEND _defs USB_AUDIO_PRE_VOLUME=1)
 endif()
-if(STRISO_PRESET_STORE)
-  list(APPEND _defs STRISO_PRESET_STORE=1)
+if(STRISO_BANK2_WRITES)
+  list(APPEND _defs STRISO_BANK2_WRITES=1)
 endif()
 set(_kernel_stats_src "")
 if(STRISO_KERNEL_STATS)

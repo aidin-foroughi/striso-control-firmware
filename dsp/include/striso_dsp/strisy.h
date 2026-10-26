@@ -217,7 +217,8 @@ static inline void process_voice(Engine& e, int v) {
 	const real p2 = fastpow2(0.083333333333333329f * c.note);
 	const real periodf = e.c_period / p2;
 	// (at least 1: above about note 138, the highest key bent up, the period is under a sample)
-	const int period = (int)(periodf < 1.0f ? 1.0f : periodf < (real)TABLESIZE ? periodf : (real)TABLESIZE);
+	const int period = (int)(periodf < 1.0f ? 1.0f : periodf < (real)TABLESIZE ? periodf :
+	                                                                             (real)TABLESIZE);
 	const real fperiod = (real)period;
 	const real inc = e.c_inc * (p2 * fperiod);
 	const real freq = 8.1757989159999997f * p2;
