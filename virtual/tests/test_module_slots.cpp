@@ -310,9 +310,9 @@ TEST_CASE("module slots: refusals in the firmware's words, before anything is er
 	     },
 	        "m err accordion: arch armv7em, this is "},
 	    {"float abi", [](Package& p) { std::strcpy(p.header().float_abi, "hard"); }, "m err accordion: float abi hard, this is none"},
-	    {"state", [](Package& p) { p.header().state_bytes = 130 * 1024; }, "m err accordion: state 130 KB > 24 KB"},
-	    {"stream", [](Package& p) { p.header().fast_bytes = 130 * 1024; }, "m err accordion: stream 130 KB > 100 KB"},
-	    {"bulk", [](Package& p) { p.header().large_bytes = 200 * 1024; }, "m err accordion: bulk 200 KB > 160 KB"},
+	    {"hot", [](Package& p) { p.header().hot_bytes = 130 * 1024; }, "m err accordion: hot 130 KB > 24 KB"},
+	    {"stream", [](Package& p) { p.header().stream_bytes = 130 * 1024; }, "m err accordion: stream 130 KB > 100 KB"},
+	    {"bulk", [](Package& p) { p.header().bulk_bytes = 200 * 1024; }, "m err accordion: bulk 200 KB > 160 KB"},
 	    {"voices", [](Package& p) { p.header().max_voices = 4; }, "m err accordion: voices 4 < 10"},
 	    {"channels", [](Package& p) { p.header().channels = 3; }, "m err accordion: channels 3"},
 	    {"relocations", [](Package& p) { p.header().reloc_count = 5000; }, "m err accordion: relocations 5000 > 4096"},
@@ -461,14 +461,14 @@ TEST_CASE("module slots: a refused upload's bytes are taken and dropped, never r
 }
 
 // (the console takes about 64 KB/s: two 256-byte USB buffers, 256 bytes a pass of the main loop;
-// the package is cut to an 80 KB image, whatever this PC's library weighs: 82 KB on Windows,
+// the package is cut to a 64 KB image, whatever this PC's library weighs: 80 KB on Windows,
 // 400 KB on Linux)
-TEST_CASE("module slots: an 80 KB package installs within 2 s of board time and 4 s of the PC's") {
+TEST_CASE("module slots: a 64 KB package installs within 2 s of board time and 4 s of the PC's") {
 	Store s;
 	Board a(s);
 	Package p(pkg_path("accordion"));
-	REQUIRE(p.header().image_size >= 80 * 1024);
-	const std::vector<uint8_t> pkg = p.shrink(80 * 1024).b;
+	REQUIRE(p.header().image_size >= 64 * 1024);
+	const std::vector<uint8_t> pkg = p.shrink(64 * 1024).b;
 	std::string cmd = "Stcis";
 	for (int i = 0; i < 4; i++) cmd += static_cast<char>((pkg.size() >> (8 * i)) & 0xff);
 	(void)drain(a.b);

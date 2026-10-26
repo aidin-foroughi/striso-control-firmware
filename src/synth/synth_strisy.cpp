@@ -180,10 +180,12 @@ static volatile int engine_live = -1;  // the engine whose object the arena hold
 static void engine_init(int k) {
 	if (auto* x = external(k)) {
 		const nsc_desc& d = *x->c->desc;
-		memset(x->state, 0, d.state_bytes); // (a fresh instance, as an arena share is zeroed)
-		if (d.fast_bytes) memset(x->fast, 0, d.fast_bytes);
-		if (d.large_bytes) memset(x->large, 0, d.large_bytes);
-		x->c->init(x->state, x->fast, x->large, SAMPLINGFREQ, VOICECOUNT);
+		memset(x->state, 0, d.hot_bytes); // (a fresh instance, as an arena share is zeroed)
+		if (d.stream_bytes) memset(x->fast, 0, d.stream_bytes);
+		if (d.bulk_bytes) memset(x->large, 0, d.bulk_bytes);
+		// the board's rate and voices, MIDI at the key scan's 2 ms (process_voices takes none)
+		const nsc_config cfg = {SAMPLINGFREQ, 500, VOICECOUNT};
+		x->c->init(x->state, x->fast, x->large, &cfg);
 		return;
 	}
 	Engines::start(k, engines, engines_fast, engines_large,
@@ -562,7 +564,7 @@ static int engine_of(const char* id) {
 
 uint32_t synth_engine_colour(const char* engine) {
 	const int k = engine_of(engine);
-	if (const auto* x = external(k)) return x->c->desc->led;
+	if (const auto* x = external(k)) return x->c->desc->colour;
 	const awva::EngineInfo* in = Engines::info(k);
 	return in ? in->led : 0;
 }
