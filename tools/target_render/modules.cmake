@@ -56,6 +56,9 @@ endif()
 # only word-sized absolute relocations, no guard variables
 set(_mod_flags ${_mcflags} ${_opt_synth} "$<$<COMPILE_LANGUAGE:CXX>:-std=c++20;-fno-exceptions;-fno-rtti>"
   -fno-threadsafe-statics -mword-relocations
+  # no errno from a math function GCC computes itself: sqrt is the FPU's vsqrt alone, never a call
+  # to the library's errno wrapper (newlib's errno is writable static data, which a module can't have)
+  -fno-math-errno
   # the MIDI side's tables at the board's sizes (awva's build knobs, from its midi-sizes change on;
   # an awva without them ignores them): events a block, host note ids, messages a control step
   -DAWVA_MIDI_QUEUE=256 -DAWVA_NOTE_IDS=16 -DAWVA_MIDI_STEP_QUEUE=256)
@@ -64,7 +67,7 @@ set(_mod_link ${_mcflags} ${_opt_synth} -nostartfiles -nostdlib -static -Wl,-q -
   $<$<VERSION_GREATER_EQUAL:${CMAKE_C_COMPILER_VERSION},12>:-Wl,--no-warn-rwx-segments>)
 # newlib's math error hooks without errno (module_rt.c: a module has no writable statics), not an
 # LTO object: the library's objects refer to them
-set_source_files_properties("${_mdir}/module_rt.c" PROPERTIES COMPILE_OPTIONS "-fno-lto;-fno-math-errno") # (no errno: sqrt is the FPU's alone)
+set_source_files_properties("${_mdir}/module_rt.c" PROPERTIES COMPILE_OPTIONS "-fno-lto")
 set(_modules "")
 set(_module_engines "")
 foreach(v IN LISTS AWVA_ENGINES)
