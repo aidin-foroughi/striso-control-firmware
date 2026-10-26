@@ -215,7 +215,7 @@ set(_modal2_gen "${CMAKE_CURRENT_BINARY_DIR}/modal2_generated")
 file(MAKE_DIRECTORY "${_modal2_gen}")
 add_custom_command(OUTPUT "${_modal2_gen}/defaults_modal.h" COMMAND awva_defaults modal "${_modal2_gen}/defaults_modal.h"
   DEPENDS awva_defaults VERBATIM)
-add_library(modal2 SHARED loaded/modal2.cpp "${_modal2_gen}/defaults_modal.h" "${AWVA_COMPONENT_SOURCE_DIR}/../sdk/src/midi_voices.cpp")
+add_library(modal2 SHARED loaded/modal2.cpp "${_modal2_gen}/defaults_modal.h")
 target_link_libraries(modal2 PRIVATE nsc_options)
 target_include_directories(modal2 PRIVATE "${_modal2_gen}")
 target_compile_definitions(modal2 PRIVATE ${_board_midi})
@@ -232,11 +232,11 @@ target_include_directories(nsc_fixture_abi99 PRIVATE "${AWVA_DIR}/component/incl
 add_library(nsc_fixture_noentry SHARED fixtures/nsc_noentry.c)
 set_target_properties(nsc_fixture_abi99 nsc_fixture_noentry PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY "${_pkgdir}/lib" RUNTIME_OUTPUT_DIRECTORY "${_pkgdir}/lib")
 foreach(f abi99 noentry)
-  file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/fixture_${f}.json" "{\"id\": \"${f}\", \"uid\": \"test.fixture.${f}\", \"abi\": 4, \"version\": \"fixture\", \"schema_hash\": \"00000000\", \"led\": \"101010\", \"channels\": 1, \"max_voices\": 16, \"state_bytes\": 0, \"fast_bytes\": 0, \"large_bytes\": 0}\n")
+  file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/fixture_${f}.json" "{\"id\": \"${f}\", \"uid\": \"test.fixture.${f}\", \"abi\": 5, \"version\": \"fixture\", \"schema_hash\": \"00000000\", \"colour\": \"101010\", \"channels\": 1, \"max_voices\": 16, \"hot_bytes\": 0, \"stream_bytes\": 0, \"bulk_bytes\": 0}\n")
   _test_package(${f} nsc_fixture_${f} MANIFEST "${CMAKE_CURRENT_BINARY_DIR}/fixture_${f}.json")
 endforeach()
 # and bytes no OS loads as a library, in a package that installs (its header is fine)
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/fixture_junk.json" "{\"id\": \"junk\", \"uid\": \"test.fixture.junk\", \"abi\": 4, \"version\": \"fixture\", \"schema_hash\": \"00000000\", \"led\": \"101010\", \"channels\": 1, \"max_voices\": 16, \"state_bytes\": 0, \"fast_bytes\": 0, \"large_bytes\": 0}
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/fixture_junk.json" "{\"id\": \"junk\", \"uid\": \"test.fixture.junk\", \"abi\": 5, \"version\": \"fixture\", \"schema_hash\": \"00000000\", \"colour\": \"101010\", \"channels\": 1, \"max_voices\": 16, \"hot_bytes\": 0, \"stream_bytes\": 0, \"bulk_bytes\": 0}
 ")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/fixture_junk.lib" "not a library")
 add_custom_command(OUTPUT "${_pkgdir}/junk.awvapkg"

@@ -33,7 +33,7 @@ extern "C" NSC_EXPORT const nsc_component* nsc_entry(void) {
 	d.uid = "test.fixture.loadedva";
 	d.name = "Loaded VA";
 	d.short_name = "ldva";
-	d.led = 0x103040;
+	d.colour = 0x103040;
 	c.desc = &d;
 	return &c;
 }

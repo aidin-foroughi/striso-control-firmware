@@ -65,9 +65,6 @@ set(_mod_flags ${_mcflags} ${_opt_synth} "$<$<COMPILE_LANGUAGE:CXX>:-std=c++20;-
 set(_mod_link ${_mcflags} ${_opt_synth} -nostartfiles -nostdlib -static -Wl,-q -Wl,--gc-sections
   -Wl,--undefined=nsc_entry "-T${_mdir}/module.ld"
   $<$<VERSION_GREATER_EQUAL:${CMAKE_C_COMPILER_VERSION},12>:-Wl,--no-warn-rwx-segments>)
-# newlib's math error hooks without errno (module_rt.c: a module has no writable statics), not an
-# LTO object: the library's objects refer to them
-set_source_files_properties("${_mdir}/module_rt.c" PROPERTIES COMPILE_OPTIONS "-fno-lto")
 set(_modules "")
 set(_module_engines "")
 foreach(v IN LISTS AWVA_ENGINES)
@@ -86,8 +83,7 @@ foreach(v IN LISTS AWVA_ENGINES)
 
 NSC_DEFINE_ENTRY(awva::engines::${v})
 ")
-  add_executable(nsc_module_${v} "${_g}/component.cpp" "${_g}/defaults_${v}.h" "${AWVA_DIR}/sdk/src/midi_voices.cpp"
-    "${_mdir}/module_rt.c")
+  add_executable(nsc_module_${v} "${_g}/component.cpp" "${_g}/defaults_${v}.h")
   target_include_directories(nsc_module_${v} PRIVATE ${STRISO_DSP_INCLUDE_DIRS} "${AWVA_DIR}/sdk/include" "${_g}")
   target_compile_definitions(nsc_module_${v} PRIVATE "NSC_VERSION=\"${_mver}\"")
   target_compile_options(nsc_module_${v} PRIVATE ${_mod_flags})

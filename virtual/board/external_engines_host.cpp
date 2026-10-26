@@ -82,8 +82,8 @@ void remove_file(const std::filesystem::path& p) {
 
 // a slot's module header against the component its library gives
 bool described(const nsc_desc& d, const nscpkg::ModuleHeader& h) {
-	return std::strncmp(d.id, h.id, sizeof h.id) == 0 && d.schema_hash == h.schema_hash && d.state_bytes == h.state_bytes &&
-	    d.fast_bytes == h.fast_bytes && d.large_bytes == h.large_bytes && d.max_voices == h.max_voices && d.channels == h.channels;
+	return std::strncmp(d.id, h.id, sizeof h.id) == 0 && d.schema_hash == h.schema_hash && d.hot_bytes == h.hot_bytes &&
+	    d.stream_bytes == h.stream_bytes && d.bulk_bytes == h.bulk_bytes && d.max_voices == h.max_voices && d.channels == h.channels;
 }
 
 // header: the slot's module header; temp: the slot's image as a file (removed with the library)
@@ -137,7 +137,7 @@ void try_load(Outcome& o, const std::filesystem::path& p, const nscpkg::ModuleHe
 	for (int i = 0; i < d.num_params; i++)
 		l->params.push_back({d.params[i].name, d.params[i].group, d.params[i].min, d.params[i].max, static_cast<strisy::ParamKind>(d.params[i].kind)});
 	l->values.assign(static_cast<size_t>(d.num_params) + 1, 0.0f);
-	l->x = {c, l->in.state, l->in.fast, l->in.large, l->params.data(), l->values.data(), -1, 0, 0};
+	l->x = {c, l->in.state, l->in.stream, l->in.bulk, l->params.data(), l->values.data(), -1, 0, 0};
 	o.loaded = l;
 	loaded.push_back(l);
 }
@@ -209,7 +209,8 @@ uint32_t synth_external_preset_text(int i, int preset, char* out, uint32_t cap) 
 	nsc_instance in{};
 	if (nsc_instance_new(x->c, &in) != 0) return 0;
 	uint32_t n = 0;
-	if (x->c->init(in.state, in.fast, in.large, 48000, 1) == 0) {
+	const nsc_config cfg = {48000, 0, 1};
+	if (x->c->init(in.state, in.stream, in.bulk, &cfg) == 0) {
 		x->c->set_preset(in.state, preset);
 		n = x->c->save_preset(in.state, x->c->desc->presets[preset].name, out, cap);
 	}
@@ -228,7 +229,7 @@ void synth_engines_report(void* chp) {
 			const SynthExternal& x = o.loaded->x;
 			const nsc_desc& d = *x.c->desc;
 			if (x.count > 0) {
-				const uint32_t led = d.led; // ABI 3: every engine declares its colour
+				const uint32_t led = d.colour; // every engine declares its colour
 				chprintf(out, "e ok %d %d %06lx %s %s\r\n", x.first, x.count, static_cast<unsigned long>(led & 0xffffffu), d.id, o.file.c_str());
 			}
 			if (x.left_out > 0) chprintf(out, "e err full %s|%d\r\n", o.file.c_str(), x.left_out);

@@ -234,12 +234,16 @@ TEST_CASE("external engines: strisy takes 44100 Hz up (below 32 kHz it goes non-
 	REQUIRE(nsc_load((std::string(NSC_COMPONENT_DIR) + "/strisy" + lib_ext()).c_str(), &lib) == 0);
 	const nsc_desc& d = *lib.c->desc;
 	CHECK(d.min_rate == 44100);
-	std::vector<uint8_t> state(d.state_bytes + 64), fast(d.fast_bytes + 64), large(d.large_bytes + 64);
+	std::vector<uint8_t> state(d.hot_bytes + 64), fast(d.stream_bytes + 64), large(d.bulk_bytes + 64);
 	const auto aligned = [](std::vector<uint8_t>& m) { return static_cast<void*>(m.data() + (64 - reinterpret_cast<uintptr_t>(m.data()) % 64) % 64); };
-	CHECK(lib.c->init(aligned(state), aligned(fast), aligned(large), 11025, NV) == -1);
-	CHECK(lib.c->init(aligned(state), aligned(fast), aligned(large), 32000, NV) == -1);
-	CHECK(lib.c->init(aligned(state), aligned(fast), aligned(large), 44099, NV) == -1);
-	CHECK(lib.c->init(aligned(state), aligned(fast), aligned(large), 44100, NV) == 0);
+	const auto init = [&](int32_t rate) {
+		const nsc_config cfg = {rate, 0, NV};
+		return lib.c->init(aligned(state), aligned(fast), aligned(large), &cfg);
+	};
+	CHECK(init(11025) == -1);
+	CHECK(init(32000) == -1);
+	CHECK(init(44099) == -1);
+	CHECK(init(44100) == 0);
 	// (finite at 44100: awva's component test and the conformance suite play every engine at its min_rate)
 	nsc_unload(&lib);
 }
@@ -248,9 +252,10 @@ TEST_CASE("external engines: strisy plays the highest note bent fully up (its pe
 	nsc_library lib{};
 	REQUIRE(nsc_load((std::string(NSC_COMPONENT_DIR) + "/strisy" + lib_ext()).c_str(), &lib) == 0);
 	const nsc_desc& d = *lib.c->desc;
-	std::vector<uint8_t> state(d.state_bytes + 64), fast(d.fast_bytes + 64), large(d.large_bytes + 64);
+	std::vector<uint8_t> state(d.hot_bytes + 64), fast(d.stream_bytes + 64), large(d.bulk_bytes + 64);
 	const auto aligned = [](std::vector<uint8_t>& m) { return static_cast<void*>(m.data() + (64 - reinterpret_cast<uintptr_t>(m.data()) % 64) % 64); };
-	REQUIRE(lib.c->init(aligned(state), aligned(fast), aligned(large), SR, NV) == 0);
+	const nsc_config cfg = {SR, 0, NV};
+	REQUIRE(lib.c->init(aligned(state), aligned(fast), aligned(large), &cfg) == 0);
 	// note 127 at full velocity on every channel, bent fully up and pressed fully, for 1 s
 	std::vector<nsc_event> ev;
 	for (uint32_t ch = 0; ch < 16; ch++) {
@@ -263,7 +268,7 @@ TEST_CASE("external engines: strisy plays the highest note bent fully up (its pe
 	for (int c = 0; c < d.channels; c++) o[static_cast<size_t>(c)] = &buf[static_cast<size_t>(c) * NSC_BLOCK];
 	bool finite = true;
 	for (int b = 0; b < SR / NSC_BLOCK; b++) {
-		lib.c->process(aligned(state), b == 0 ? ev.data() : nullptr, b == 0 ? static_cast<int32_t>(ev.size()) : 0, o.data());
+		lib.c->process(aligned(state), NSC_BLOCK, b == 0 ? ev.data() : nullptr, b == 0 ? static_cast<int32_t>(ev.size()) : 0, o.data());
 		for (float x : buf) finite = finite && std::isfinite(x);
 	}
 	CHECK(finite);

@@ -90,12 +90,14 @@ int main(int argc, char** argv) {
 	const nsc_component* c = entry();
 	const nsc_desc* d = c ? c->desc : nullptr;
 	if (!d || d->magic != NSC_MAGIC || d->abi != NSC_ABI) return fail(m.id, "nsc_entry gave no component of this ABI");
-	if (std::strcmp(d->id, m.id) != 0 || d->state_bytes != m.state_bytes || d->fast_bytes != m.fast_bytes || d->large_bytes != m.large_bytes ||
+	if (std::strcmp(d->id, m.id) != 0 || d->hot_bytes != m.hot_bytes || d->stream_bytes != m.stream_bytes || d->bulk_bytes != m.bulk_bytes ||
 	    d->schema_hash != m.schema_hash || d->max_voices != m.max_voices || d->channels != m.channels)
 		return fail(m.id, "the module header doesn't describe its component");
-	if (d->state_bytes > sizeof state_region || d->fast_bytes > sizeof fast_region || d->large_bytes > sizeof large_region)
+	if (d->hot_bytes > sizeof state_region || d->stream_bytes > sizeof fast_region || d->bulk_bytes > sizeof large_region)
 		return fail(m.id, "regions larger than the renderer's");
-	if (c->init(state_region, fast_region, large_region, SAMPLERATE, nv) != 0) return fail(m.id, "init refused");
+	// as the board's synth runs a module: its rate, MIDI at its 2 ms scan (unused by process_voices), its voices
+	const nsc_config cfg = {SAMPLERATE, 500, nv};
+	if (c->init(state_region, fast_region, large_region, &cfg) != 0) return fail(m.id, "init refused");
 	if (preset >= 0 && preset < d->num_presets) c->set_preset(state_region, preset);
 
 	FILE* f = std::fopen(argv[1], "wb");
