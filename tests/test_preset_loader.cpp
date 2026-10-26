@@ -36,7 +36,7 @@ struct RecordingBoard {
 	}
 	void midinote_mode(midinote_mode_t m) { say("midinote " + std::to_string(m)); }
 	void jack2(jack2_mode_t m) { say("jack " + std::to_string(m)); }
-	void legato(bool on) { say(on ? "legato on" : "legato off"); }
+	void mono(bool on) { say(on ? "mono on" : "mono off"); }
 	void sound(int id) { say("sound " + std::to_string(id)); }
 	[[nodiscard]] int flipdir() const { return flip_dir; }
 	void flip() {

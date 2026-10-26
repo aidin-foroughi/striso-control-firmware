@@ -574,6 +574,13 @@ const char* synth_engine_short_name(const char* engine) {
 	return in ? in->short_name : nullptr;
 }
 
+int synth_engine_mono_family(const char* engine) {
+	const int k = engine_of(engine);
+	if (external(k)) return static_cast<int>(awva::MonoFamily::finger); // (the component ABI has no family)
+	const awva::EngineInfo* in = Engines::info(k);
+	return static_cast<int>(in ? in->mono : awva::MonoFamily::finger);
+}
+
 void synth_profile_print(void* chp) {
 	static const char* names[8] = {"global", "voice setup", "1a control", "2b lp+bp", "2a osc", "2c body", "master", "1b coefs"};
 	uint32_t p[8], blocks, total = 0;

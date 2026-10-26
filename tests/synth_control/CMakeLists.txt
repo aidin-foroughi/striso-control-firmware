@@ -42,7 +42,7 @@ set(STRISO_SYNTH_CONTROL_SCENARIOS
   sc22_free_transpose_range sc22_octave_release sc23_panic sc24_knob_y0 sc25_midiparam_first
   sc27_dials sc29_cc65 sc30_mode_messages sc31_steal_dup sc35_tuning_overflow
   sc37_blink sc38_no_synth settings_whitelist console_dials
-  legato_up legato_down legato_retrigger legato_chord legato_preset
+  mono_roll mono_back mono_attack mono_chord mono_style mono_preset
   mi_mpe_note mi_mpe_initial mi_one_channel mi_zone mi_steal mi_no_echo mi_modes mi_render)
 # scenarios of bugs not fixed yet, expected to fail (WILL_FAIL): each fix removed its entry, none
 # is left (the review's open findings have no scenario here)
@@ -74,7 +74,7 @@ list(SORT _recordings)
 foreach(rec IN LISTS _recordings)
   get_filename_component(rn "${rec}" NAME_WE)
   string(REGEX REPLACE "^play_" "" rn "${rn}")
-  foreach(mode mpe normal mono legato)
+  foreach(mode mpe normal midimono mono)
     set(name control_replay.${rn}.${mode})
     set(args replay "${rec}" --mode ${mode} --golden-name ${name})
     if(STRISO_GOLDEN)

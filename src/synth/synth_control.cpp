@@ -50,7 +50,7 @@ extern "C" {
 #include "striso_dsp/ump_out.h"
 #include "ump_stream.hpp"
 #include "awva/voice_allocator.h"
-#include "awva/legato.h"
+#include "awva/mono.h"
 
 #include <array>
 #include <bit>
@@ -204,6 +204,8 @@ void set_midi_mode(midi_mode_t mode);
 void set_midi2(void);
 float config_but(int but, int type, float adjust);
 static volatile bool reset_on_release = false;  // settings + key 67, see synth_tick()
+// mono's control step: synth_tick's period (app.cpp's main loop, every 2 ms)
+static constexpr float kMonoTickSeconds = 0.002f;
 
 typedef enum {
     STATE_OFF = 0,
@@ -424,10 +426,11 @@ class Instrument {
         int voices[MAX_VOICECOUNT];
         // the internal synth's voices: which key (or MIDI in note) plays each (voice_allocator.h)
         awva::voices::VoiceAllocator<BUTTONCOUNT + MIDI_IN_NOTES, VOICECOUNT> synth_alloc;
-        // mono legato (legato.h): the internal synth on one voice, the held notes slur (the preset
-        // setting "mono", settings key 9; off by default)
-        bool legato = false;
-        awva::voices::Legato<16> legato_notes;
+        // mono (awva/mono.h): the internal synth on one voice, played by every held key (the preset
+        // setting "mono", settings key 9; off by default), in the current engine's style
+        bool mono = false;
+        awva::voices::Mono<16> mono_notes;
+        int mono_voice_entry = -1; // the voice entry whose style mono_notes has
         int portamento_buttons[MAX_PORTAMENTO_BUTTONS];
         float notegen0 = 12.00;
         float notegen1 = 7.00;
@@ -1162,9 +1165,8 @@ class Instrument {
         // the internal voice for a new note of but (voice_allocator.h's rule); -1 if none
         int get_synth_voice(int but) {
 #ifdef USE_INTERNAL_SYNTH
-            if (legato) {
-                // mono legato: the one voice, taken over without an attack while a note is held
-                // (write_synth_voice gives it the newest held note's pitch)
+            if (mono) {
+                // mono: every key on the one voice (mono_step plays it from every held key)
                 synth_alloc.take(but, 0);
                 return 0;
             }
@@ -1275,8 +1277,8 @@ class Instrument {
         // note id's controls to its voice (if it still has one)
         void write_synth_voice(int id, const awva::NoteControls& n) {
 #ifdef USE_INTERNAL_SYNTH
-            if (legato) {
-                write_legato_voice(id, n);
+            if (mono) {
+                mono_notes.note(id, n);
                 return;
             }
             const int voice = synth_alloc.voice(id);
@@ -1293,37 +1295,37 @@ class Instrument {
 #endif
         }
 
-        // mono legato: the one voice plays the newest held note, at the strongest held note's
-        // pressure; a release returns to the newest still held (no new attack); the last
-        // note's release is the voice's
-        void write_legato_voice(int id, const awva::NoteControls& n) {
+        // mono, a control step (the main loop's 2 ms tick, through IDI_MONO_TICK, on this
+        // thread): the one voice from every held key (awva/mono.h), in the style of the current
+        // voice's engine (its MonoFamily; a loaded engine and strisy: finger)
+        void mono_step(float seconds) {
 #ifdef USE_INTERNAL_SYNTH
-            legato_notes.note(id, n);
-            if (!synth_interface) return;
-            awva::NoteControls s = n;
-            if (legato_notes.empty()) {
-                if (synth_alloc.voice(id) < 0) return;  // (a note the voice had left: nothing)
-            } else {
-                const int top = legato_notes.top();
-                if (synth_alloc.voice(top) < 0) synth_alloc.take(top, 0);
-                s = legato_notes.signals();
+            if (!mono) return;
+            const int entry = synth_current_voice();
+            if (entry != mono_voice_entry) {
+                mono_voice_entry = entry;
+                const int family = synth_engine_mono_family(synth_voice_name(entry, nullptr));
+                mono_notes.set_style(awva::voices::MonoStyle::of(static_cast<awva::MonoFamily>(family)));
             }
+            mono_notes.step(seconds);
+            if (!synth_interface) return;
+            const awva::NoteControls& s = mono_notes.voice();
             *(synth_interface->note[0])  = s.pitch;
             *(synth_interface->pres[0])  = s.pressure;
             *(synth_interface->vpres[0]) = s.pressure_rate;
             *(synth_interface->but_y[0]) = s.timbre;
 #else
-            (void)id;
-            (void)n;
+            (void)seconds;
 #endif
         }
 
-        // mono legato on or off: the held notes are forgotten (a key held across the switch is
-        // new to the stack at its next message), the voices beyond the first go quiet in mono
-        void set_legato(bool on) {
-            if (on == legato) return;
-            legato = on;
-            legato_notes.clear();
+        // mono on or off: the held keys are forgotten (a key held across the switch is new to
+        // the player at its next message), the voices beyond the first go quiet in mono
+        void set_mono(bool on) {
+            if (on == mono) return;
+            mono = on;
+            mono_notes.clear();
+            mono_voice_entry = -1;
 #ifdef USE_INTERNAL_SYNTH
             if (on && synth_interface) {
                 for (int v = 1; v < VOICECOUNT; v++) {
@@ -1341,7 +1343,7 @@ class Instrument {
         // the internal sound of note id's voice ends
         void silence_synth_voice(int but) {
 #ifdef USE_INTERNAL_SYNTH
-            if (legato) legato_notes.note(but, awva::NoteControls{});
+            if (mono) mono_notes.note(but, awva::NoteControls{});
             const int voice = synth_alloc.voice(but);
             if (voice >= 0 && synth_interface) {
                 *(synth_interface->pres[voice])  = 0.0f;
@@ -1757,6 +1759,7 @@ int synth_message(int size, int* msg) {
             dis.midi_in.tick(h);
         }
         if (id == IDI_UMP_OUT_RETRY) (void)dis.ump_offs_flush();
+        if (id == IDI_MONO_TICK) dis.mono_step(kMonoTickSeconds);
         if (id == IDI_UMP_IN && size >= 4) {
             const auto word = [](int hi, int lo) { return (uint32_t)(uint16_t)hi << 16 | (uint16_t)lo; };
             midi_in_message2(word(msg[0], msg[1]), word(msg[2], msg[3]));
@@ -1870,7 +1873,7 @@ struct InstrumentBoard {
     void set_midi2() { ::set_midi2(); }
     void midinote_mode(midinote_mode_t m) { config.midinote_mode = m; }
     void jack2(jack2_mode_t m) { aux_jack_switch_mode_setting(m); }
-    void legato(bool on) { in.set_legato(on); }
+    void mono(bool on) { in.set_mono(on); }
     void sound(int id) { presets_request_sound(id); }
     int flipdir() const { return in.flipdir; }
     void flip() { in.flip(); }
@@ -1972,10 +1975,10 @@ using settings_keys::kDanger;
 static constexpr settings_keys::Key settings_key_table[] = {
     {0, kSwitch, kMidi, kConsole, -1, "MPE", "MPE MIDI mode", "number of MPE voices, 1 to 15", Action::mpe},
     {2, kSwitch, kMidi, kConsole, -1, "Poly", "Normal MIDI mode (all notes on one channel)", "MIDI channel, 1 to 16", Action::normal},
-    {4, kSwitch, kMidi, kConsole, -1, "Mono", "Mono (glissando) MIDI mode", "MIDI channel, 1 to 16", Action::mono},
+    {4, kSwitch, kMidi, kConsole, -1, "Mono", "MIDI mono: the Mono (glissando) MIDI mode", "MIDI channel, 1 to 16", Action::midimono},
     {6, kDial, kSens, 0, -1, "Bend", "Pitch bend sensitivity (sideways tilt)", "0 to 4, steps of 1/4", Action::bend},
     {8, kDial, kSens, 0, -1, "Tilt", "Tilt (forward/back) sensitivity", "0 to 3, steps of 1/8", Action::tilt},
-    {9, kSwitch, kLayout, kConsole, -1, "Legato", "Mono legato: one internal voice, a key pressed while one is held slurs to it, its release returns to the held one (on/off)", "", Action::legato},
+    {9, kSwitch, kLayout, kConsole, -1, "Mono", "Mono: one internal voice; each note slurs or re-attacks as played", "", Action::mono},
 #ifdef USE_INTERNAL_SYNTH
     {10, kSwitch, kVoice, kConsole, -1, "", "", SK_VOICE_KNOB, Action::voice},
 #endif
@@ -2401,7 +2404,7 @@ struct SettingsKeyActions {
     float normal(const Key&, int type, float adjust) { // Normal MIDI mode
         return channel_mode(MIDI_MODE_POLY, type, adjust);
     }
-    float mono(const Key&, int type, float adjust) { // Mono (glissando) MIDI mode
+    float midimono(const Key&, int type, float adjust) { // MIDI mono: the Mono (glissando) MIDI mode
         return channel_mode(MIDI_MODE_MONO, type, adjust);
     }
     // a one-channel mode, knob: the channel
@@ -2424,9 +2427,9 @@ struct SettingsKeyActions {
         } return 0;
     }
     // row 2:  1  3  5  7  9 11
-    float legato(const Key&, int type, float) { // mono legato on/off (the internal synth)
-        if (type == 0) dis.set_legato(!dis.legato);
-        led_rgb(dis.legato ? led_view::kLegatoOn : led_view::kLegatoOff);
+    float mono(const Key&, int type, float) { // mono on/off (the internal synth)
+        if (type == 0) dis.set_mono(!dis.mono);
+        led_rgb(dis.mono ? led_view::kMonoOn : led_view::kMonoOff);
         return 0;
     }
     float flip(const Key&, int type, float) { // debug setting for easy testing
@@ -3049,7 +3052,7 @@ typedef struct {
     float pres, velo, tilt, bend;
     int32_t zero_offset;
     float volume, pedal;
-    int32_t message_interval, alt, portamento, flipdir, debug, legato;
+    int32_t message_interval, alt, portamento, flipdir, debug, mono;
     int32_t led[3];
     uint32_t updown;
     uint32_t voice_keys;  // the voice map's hash (Stca)
@@ -3097,7 +3100,7 @@ static void observe(observed_state_t* o) {
     o->portamento = dis.portamento;
     o->flipdir = dis.flipdir;
     o->debug = config.debug;
-    o->legato = dis.legato ? 1 : 0;
+    o->mono = dis.mono ? 1 : 0;
     for (int i = 0; i < 3; i++) o->led[i] = last_color[i];
     o->updown = led_updown_get();
 #ifdef USE_INTERNAL_SYNTH
@@ -3137,7 +3140,7 @@ static void put_fixed(char* buf, size_t size, float v, int decimals) {
 
 /*
  * StcY: the board's state in one line, the counter first (what Stcy says now):
- *   Z <counter> voice=<n> midi=<mpe|poly|mono> ch=<n> voices=<n> bend=<semitones> tuning=<index>
+ *   Z <counter> voice=<n> midi=<mpe|poly|midimono> ch=<n> voices=<n> bend=<semitones> tuning=<index>
  *     fine=<cents> transpose=<semitones> pres=<f> velo=<f> tilt=<f> bendsens=<f> thres=<f>
  *     vol=<0..127> sustain=<f> rate=<ms> alt=<0|1> porta=<0|1> flip=<0|1> led=<rrggbb>
  *     updown=<up2 up down down2: 0 off, 1 dim, 2 on>
@@ -3148,14 +3151,14 @@ static void put_fixed(char* buf, size_t size, float v, int decimals) {
  * other tunings); pres velo tilt bendsens thres: the touch parameters (target 2, as Stcg lists them);
  * vol: the volume (CC7); sustain: the synth's pedal value; rate: the MIDI message interval; alt: the
  * Settings button is held; porta: glissando on (mono mode keeps it on); led: the indicator colour as
- * last set (r g b, a blink not shown); legato: mono legato on (settings key 9, the preset setting
- * "mono"). Floats with 3 decimals, fine with 2.
+ * last set (r g b, a blink not shown); mono: the internal synth's mono on (settings key 9, the preset
+ * setting "mono"). Floats with 3 decimals, fine with 2.
  */
 void synth_state_print(void* chp) {
     BaseSequentialStream* out = (BaseSequentialStream*)chp;
     const uint32_t counter = synth_state_counter();
     const observed_state_t& o = state_last;
-    static const char* const modes[] = {"mpe", "poly", "mono"};
+    static const char* const modes[] = {"mpe", "poly", "midimono"};
     // static: only the console (the main thread) prints the state, and main's stack is 1 KB
     static char fine[16], transpose[16], pres[16], velo[16], tilt[16], bend[16], thres[16], sustain[16];
     put_fixed(fine, sizeof fine, (o.note_offset - o.tuning_note_offset) * 100.0f, 2);
@@ -3177,11 +3180,11 @@ void synth_state_print(void* chp) {
     const int mode = o.midi_mode >= 0 && o.midi_mode <= 2 ? o.midi_mode : 0;
     chprintf(out, "Y %lu voice=%d midi=%s ch=%d voices=%d bend=%d tuning=%d fine=%s transpose=%s "
                   "pres=%s velo=%s tilt=%s bendsens=%s thres=%s vol=%d sustain=%s rate=%d alt=%d porta=%d "
-                  "flip=%d led=%02x%02x%02x updown=%s legato=%d\r\n",
+                  "flip=%d led=%02x%02x%02x updown=%s mono=%d\r\n",
              (unsigned long)counter, (int)o.voice, modes[mode], (int)o.channel_offset + 1, (int)o.voicecount,
              (int)(o.bend_range + 0.5f), (int)o.tuning, fine, transpose, pres, velo, tilt, bend, thres,
              (int)(o.volume + 0.5f), sustain, (int)o.message_interval, (int)o.alt, o.portamento ? 1 : 0,
-             o.flipdir < 0 ? 1 : 0, rgb[0], rgb[1], rgb[2], updown, (int)o.legato);
+             o.flipdir < 0 ? 1 : 0, rgb[0], rgb[1], rgb[2], updown, (int)o.mono);
 }
 
 // the general settings at boot, out of line: main calls synth_control_init, and main's stack is
@@ -3231,6 +3234,9 @@ void synth_tick(void) {
     }
     if (dis.ump_offs_waiting) {
         (void)messaging::send(Source::internal, IDI_UMP_OUT_RETRY);  // MIDI 2.0 out's Note Offs waiting
+    }
+    if (dis.mono) {
+        (void)messaging::send(Source::internal, IDI_MONO_TICK);  // mono's control step (a full queue: the next tick)
     }
     // system reset (settings + key 67) waits for the settings button to be released: reset while it's
     // held and the UF2 bootloader sees its button and stays in update mode

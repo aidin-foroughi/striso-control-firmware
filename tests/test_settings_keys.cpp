@@ -34,8 +34,8 @@ struct Recorder {
 	}
 	float mpe(const Key& k, int t, float a) { return rec("mpe", k, t, a); }
 	float normal(const Key& k, int t, float a) { return rec("normal", k, t, a); }
+	float midimono(const Key& k, int t, float a) { return rec("midimono", k, t, a); }
 	float mono(const Key& k, int t, float a) { return rec("mono", k, t, a); }
-	float legato(const Key& k, int t, float a) { return rec("legato", k, t, a); }
 	float flip(const Key& k, int t, float a) { return rec("flip", k, t, a); }
 	float threshold(const Key& k, int t, float a) { return rec("threshold", k, t, a); }
 	float pressure(const Key& k, int t, float a) { return rec("pressure", k, t, a); }
@@ -78,7 +78,7 @@ TEST_CASE("settings keys: the table's rules") {
 	// a voice key is in the voice group, and only voice keys are
 	const Key voice_elsewhere[] = {row(13, Action::voice, settings_keys::kSens)};
 	CHECK_FALSE(settings_keys::well_formed(voice_elsewhere));
-	const Key other_in_voice[] = {row(13, Action::legato, settings_keys::kVoice)};
+	const Key other_in_voice[] = {row(13, Action::mono, settings_keys::kVoice)};
 	CHECK_FALSE(settings_keys::well_formed(other_in_voice));
 	const Key long_label[] = {row(13, Action::voice, settings_keys::kVoice, -1, "trumpet")};
 	CHECK_FALSE(settings_keys::well_formed(long_label));

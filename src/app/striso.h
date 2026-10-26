@@ -53,6 +53,7 @@ Button message:
 #define IDI_UMP_OUT_RETRY 4   // MIDI 2.0 out's Note Offs wait for room in the USB queue (synth_tick)
 #define IDI_UMP_IN 3          // a MIDI 2.0 channel voice message: its 2 words as 4 halves (UmpInMsgHandler)
 #define IDI_SET_DIAL 5        // set a settings dial: dial, its steps (console StcT, synth_dial_set)
+#define IDI_MONO_TICK 7       // mono's control step, the 2 ms tick (synth_tick, Instrument::mono_step)
 #define IDI_VOICE_KEY 6       // put an engine on a voice key: the key, the voice entry's low and high byte (console StcA)
 
 // control numbers [0-127]

@@ -93,6 +93,9 @@ int synth_open_voice(int n);
 // has no such engine.
 uint32_t synth_engine_colour(const char* engine);
 const char* synth_engine_short_name(const char* engine);
+// how the engine's one voice goes note to note in mono (awva::MonoFamily: 0 glide, 1 finger, 2 struck),
+// from its descriptor; a loaded engine, and an engine with none: 1 (finger)
+int synth_engine_mono_family(const char* engine);
 
 // Live parameters. target 0: the current voice's engine, target 1: the master effects.
 // Print the list as lines "index name group min max value kind", min/max/value as the 8 hex digits

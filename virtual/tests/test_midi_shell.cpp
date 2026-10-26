@@ -115,7 +115,8 @@ void compare(std::span<const sdk::MidiEvent> performance, const char* path) {
 	vt::Board bd;
 	REQUIRE(sv_select_voice(bd.b, 0) == 0); // strisy (the engine doesn't matter: the controls)
 	bd.run_ms(SETTLE_MS);
-	sdk::Shell shell(awva_engine_strisy(), SR, NV, false);
+	// the shell as the board runs MIDI in: its control steps at the board's 2 ms scan (500 Hz)
+	sdk::Shell shell(awva_engine_strisy(), sdk::HostConfig{SR, 500, NV}, false);
 	std::vector<float> l(SR * SETTLE_MS / 1000), r(l.size());
 	shell.process(l.data(), r.data(), static_cast<int>(l.size()));
 

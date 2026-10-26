@@ -228,10 +228,10 @@ TEST_CASE("state: StcY has every field, its counter is Stcy's, idle reads don't 
 	const Z z = state(bd);
 	MESSAGE(z.line);
 	for (const char* k : {"voice", "midi", "ch", "voices", "bend", "tuning", "fine", "transpose", "pres", "velo", "tilt",
-	         "bendsens", "thres", "vol", "sustain", "rate", "alt", "porta", "flip", "led", "updown", "legato"})
+	         "bendsens", "thres", "vol", "sustain", "rate", "alt", "porta", "flip", "led", "updown", "mono"})
 		CHECK_MESSAGE(z.f.count(k) == 1, "no " << k);
 	CHECK(z.f.size() == 22);
-	CHECK(z["legato"] == "0");
+	CHECK(z["mono"] == "0");
 	CHECK(z["voice"] == "1");
 	CHECK(z["midi"] == "mpe");
 	CHECK(z["ch"] == "2");
@@ -342,15 +342,15 @@ TEST_CASE("state: every switch StcK may press changes what StcY shows (or is pan
 			CHECK(bd.cmd(k_cmd(k.id)) == "K ok 63\r\n");
 			continue;
 		}
-		if (k.label == "Legato") { // a toggle: on, then off again
+		if (k.id == 9) { // mono, a toggle: on, then off again (key 4's label is Mono too: MIDI mono)
 			const Z off = state(bd);
 			REQUIRE(bd.cmd(k_cmd(k.id), 30) == "K ok " + std::to_string(k.id) + "\r\n");
 			const Z on = state(bd);
-			CHECK(off["legato"] == "0");
-			CHECK(on["legato"] == "1");
+			CHECK(off["mono"] == "0");
+			CHECK(on["mono"] == "1");
 			CHECK(on.counter > off.counter);
 			REQUIRE(bd.cmd(k_cmd(k.id), 30) == "K ok " + std::to_string(k.id) + "\r\n");
-			CHECK(state(bd)["legato"] == "0");
+			CHECK(state(bd)["mono"] == "0");
 			pressed++;
 			continue;
 		}
@@ -373,9 +373,9 @@ TEST_CASE("state: every switch StcK may press changes what StcY shows (or is pan
 		if (k.group == "preset") CHECK(after["vol"] == std::to_string(10 + 10 * std::atoi(k.label.c_str() + 1)));
 		if (k.id == 0) CHECK(after["midi"] == "mpe");
 		if (k.id == 2) CHECK(after["midi"] == "poly");
-		if (k.id == 4) CHECK(after["midi"] == "mono");
+		if (k.id == 4) CHECK(after["midi"] == "midimono");
 		pressed++;
 	}
 	// MIDI modes, one voice key per engine of this firmware (StcX lists only those), tunings, presets
-	CHECK(pressed == 3 + 1 + AWVA_ENGINE_ENGINES + 9 + 8); // midi, legato, voices, tunings, presets
+	CHECK(pressed == 3 + 1 + AWVA_ENGINE_ENGINES + 9 + 8); // midi, mono, voices, tunings, presets
 }

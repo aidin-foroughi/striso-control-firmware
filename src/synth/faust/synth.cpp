@@ -1115,6 +1115,11 @@ const char* synth_engine_short_name(const char* engine) {
 	return 0;
 }
 
+int synth_engine_mono_family(const char* engine) {
+	(void)engine;
+	return 1; // finger
+}
+
 void synth_params_print(void *chp, int target) {
 	chprintf((BaseSequentialStream *)chp, "params %d faust 0\r\n", target);
 }

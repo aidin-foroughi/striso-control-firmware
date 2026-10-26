@@ -7,7 +7,7 @@
 //   test_synth_control <scenario>       one scenario per process (the firmware's state is global);
 //                                       exit 1 if one of its checks fails (ctest synth_control.*)
 //   test_synth_control list             the scenario names
-//   test_synth_control replay <take.csv> [--mode mpe|normal|mono|legato] [--trace FILE] [--expect HASH]
+//   test_synth_control replay <take.csv> [--mode mpe|normal|midimono|mono] [--trace FILE] [--expect HASH]
 //                                       [--golden-name N]
 //   test_synth_control settings <presets|keys|leds> [--trace FILE] [--expect HASH] [--golden-name N]
 //       every settings preset in every tuning, every settings key: the state after each step;
@@ -120,6 +120,8 @@ const char* synth_engine_short_name(const char* engine) {
 	if (engine && std::string(engine) == "va") return "va";
 	return nullptr;
 }
+static int engine_family = 1; // the current engine's MonoFamily (finger; t_mono_style sets others)
+int synth_engine_mono_family(const char* /*engine*/) { return engine_family; }
 uint32_t synth_params_signature(void) { return 0; }
 int buttonKeyCount(void) { return 61; }
 float buttonGetKeyFactor(int /*n*/) { return 1.0f; }
@@ -1433,8 +1435,8 @@ static int replay(int argc, char** argv) {
 	synth_control_init();
 	midi_config();
 	if (std::string(mode) == "normal") stck(2);
-	else if (std::string(mode) == "mono") stck(4);
-	else if (std::string(mode) == "legato") stck(9); // MPE, mono legato on
+	else if (std::string(mode) == "midimono") stck(4);
+	else if (std::string(mode) == "mono") stck(9); // MPE, the internal synth's mono on
 	else if (std::string(mode) != "mpe") {
 		std::fprintf(stderr, "unknown mode %s\n", mode);
 		return 2;
@@ -1531,8 +1533,10 @@ static int replay(int argc, char** argv) {
 	return rc;
 }
 
-// ----------------------------------------------------------------------------------- mono legato
-// (settings key 9, the preset setting "mono": the internal synth on one voice, legato.h)
+// ------------------------------------------------------------------------------------------- mono
+// (settings key 9, the preset setting "mono": the internal synth on one voice, played by every held
+// key, awva/mono.h; its slurs and re-articulations are awva's to test, these are the board's part:
+// the key, one voice, the player stepped by synth_tick, the style of the current engine)
 
 // the voices other than the first are quiet (mono)
 static bool others_quiet() {
@@ -1542,87 +1546,93 @@ static bool others_quiet() {
 }
 static float pitch_of(int but) { return dis.buttons[but].note; }
 static bool about(float a, float b) { return std::fabs(a - b) < 2e-3f; } // (pressures are key codes / 8191)
-static void legato_on() {
+static void mono_on() {
 	config_but(9, 0, 0);
-	EXPECT(dis.legato, "settings key 9 turns mono legato on");
+	EXPECT(dis.mono, "settings key 9 turns mono on");
 }
 
-// a key pressed while one is held takes the voice over: its pitch, the gate held (no attack), the
-// dynamic of the strongest key; then the older key lifts and the newer one plays on
-static void t_legato_up() {
-	legato_on();
+// a roll from one key to the next: the voice keeps sounding (its level carried), one voice, and the
+// pitch ends on the new key; the last release ends the note
+static void t_mono_roll() {
+	mono_on();
 	const int a = K(20), b = K(27); // a fifth up
 	key(a, 0.6f, 0.4f);
 	key(a, 0.6f, 0.0f);
+	ticks(5);
 	EXPECT(near(vc[0].note, pitch_of(a)) && vc[0].pres > 0.5f, "a: note %g pres %g", vc[0].note, vc[0].pres);
-	key(b, 0.1f, 0.5f); // pressed while a is held
-	EXPECT(near(vc[0].note, pitch_of(b)), "b took the voice: note %g, b %g", vc[0].note, pitch_of(b));
-	EXPECT(about(vc[0].pres, 0.6f), "the dynamic is a's (the stronger): pres %g", vc[0].pres);
-	EXPECT(std::fabs(vc[0].vpres) < 2e-3f, "b's strike doesn't tongue the slur: vpres %g", vc[0].vpres);
-	EXPECT(others_quiet(), "one voice");
+	key(b, 0.1f, 0.0f); // pressed gently while a is held: a slur
 	float lowest = 1.0f;
 	for (int i = 1; i <= 6; i++) { // a lifts, b goes down
 		key(a, 0.6f - 0.1f * static_cast<float>(i), -0.1f);
-		key(b, 0.1f + 0.1f * static_cast<float>(i), 0.1f);
+		key(b, 0.1f + 0.1f * static_cast<float>(i), 0.0f);
+		ticks(5);
 		lowest = std::fmin(lowest, vc[0].pres);
-		EXPECT(near(vc[0].note, pitch_of(b)), "step %d: b's pitch", i);
+		EXPECT(others_quiet(), "step %d: one voice", i);
 	}
-	EXPECT(lowest > 0.3f, "the gate stays open and the level carries over: lowest pres %g", lowest);
-	EXPECT(about(vc[0].pres, 0.7f), "b's pressure now: %g", vc[0].pres);
+	ticks(100); // the pitch's move is over (at most 150 ms)
+	EXPECT(lowest > 0.3f, "the level carries over the roll: lowest pres %g", lowest);
+	EXPECT(near(vc[0].note, pitch_of(b)), "b has the voice: note %g, b %g", vc[0].note, pitch_of(b));
+	EXPECT(about(vc[0].pres, 0.7f), "b's pressure: %g", vc[0].pres);
 	key(b, 0.0f, -0.3f);
+	ticks(1);
 	EXPECT(vc[0].pres == 0.0f, "the last release ends the note: pres %g", vc[0].pres);
 	EXPECT(others_quiet(), "one voice");
 }
 
-// releasing the newer key while the older one is held returns to the older one, without an attack
-static void t_legato_down() {
-	legato_on();
+// a stronger key held over another takes the voice; released, the held one has it again, no gap
+static void t_mono_back() {
+	mono_on();
 	const int a = K(30), b = K(23);
 	key(a, 0.5f, 0.4f);
 	key(a, 0.5f, 0.0f);
-	key(b, 0.7f, 0.4f);
-	key(b, 0.7f, 0.0f);
-	EXPECT(near(vc[0].note, pitch_of(b)) && about(vc[0].pres, 0.7f), "b sounds: note %g pres %g", vc[0].note, vc[0].pres);
-	key(b, 0.3f, -0.2f);
-	EXPECT(about(vc[0].pres, 0.5f), "b lifting below a: a's dynamic, pres %g", vc[0].pres);
+	ticks(5);
+	key(b, 0.9f, 0.0f);
+	ticks(100);
+	EXPECT(near(vc[0].note, pitch_of(b)), "b, the stronger, has the voice: note %g, b %g", vc[0].note, pitch_of(b));
 	key(b, 0.0f, -0.2f); // b released, a still held
+	float lowest = 1.0f;
+	for (int i = 0; i < 100; i++) {
+		ticks(1);
+		lowest = std::fmin(lowest, vc[0].pres);
+	}
 	EXPECT(near(vc[0].note, pitch_of(a)), "back to a: note %g, a %g", vc[0].note, pitch_of(a));
-	EXPECT(about(vc[0].pres, 0.5f), "no gap: pres %g", vc[0].pres);
+	EXPECT(lowest > 0.0f && about(vc[0].pres, 0.5f), "no gap: lowest pres %g, now %g", lowest, vc[0].pres);
 	EXPECT(others_quiet(), "one voice");
 	key(a, 0.0f, -0.2f);
+	ticks(1);
 	EXPECT(vc[0].pres == 0.0f, "a released: pres %g", vc[0].pres);
 }
 
-// with nothing held a new key is a new attack (the gate closed in between); a key's own repeat too
-static void t_legato_retrigger() {
-	legato_on();
+// with nothing held a new key is a new attack
+static void t_mono_attack() {
+	mono_on();
 	const int a = K(30), b = K(32);
 	key(a, 0.5f, 0.5f);
+	ticks(2);
 	key(a, 0.0f, -0.3f);
+	ticks(1);
 	EXPECT(vc[0].pres == 0.0f, "released: pres %g", vc[0].pres);
 	key(b, 0.4f, 0.6f);
+	ticks(1);
 	EXPECT(near(vc[0].note, pitch_of(b)) && about(vc[0].pres, 0.4f) && vc[0].vpres > 0.5f, "a new attack: note %g pres %g vpres %g",
 	    vc[0].note, vc[0].pres, vc[0].vpres);
 	EXPECT(others_quiet(), "one voice");
 	key(b, 0.0f, -0.3f);
+	ticks(1);
 }
 
-// a chord in mono: one voice, the newest key's pitch; the releases walk back down the stack
-static void t_legato_chord() {
-	legato_on();
+// a chord in mono is one voice; off again, chords are chords
+static void t_mono_chord() {
+	mono_on();
 	const int keys[3] = {K(20), K(24), K(27)};
 	for (int k : keys) key(k, 0.5f, 0.3f);
-	EXPECT(near(vc[0].note, pitch_of(keys[2])), "the newest key: note %g", vc[0].note);
-	EXPECT(others_quiet(), "a chord is one voice in mono");
-	key(keys[1], 0.0f, -0.2f); // a middle key: nothing changes
-	EXPECT(near(vc[0].note, pitch_of(keys[2])) && vc[0].pres > 0.0f, "still the newest: note %g", vc[0].note);
-	key(keys[2], 0.0f, -0.2f);
-	EXPECT(near(vc[0].note, pitch_of(keys[0])) && vc[0].pres > 0.0f, "back to the one still held: note %g", vc[0].note);
-	key(keys[0], 0.0f, -0.2f);
+	ticks(10);
+	EXPECT(vc[0].pres > 0.0f && others_quiet(), "a chord is one voice in mono: pres %g", vc[0].pres);
+	for (int k : keys) key(k, 0.0f, -0.2f);
+	ticks(1);
 	EXPECT(vc[0].pres == 0.0f, "all released");
-	// off again: chords are chords
 	config_but(9, 0, 0);
-	EXPECT(!dis.legato, "settings key 9 turns it off");
+	EXPECT(!dis.mono, "settings key 9 turns it off");
 	for (int k : keys) key(k, 0.5f, 0.3f);
 	int sounding = 0;
 	for (int v = 0; v < VOICECOUNT; v++) sounding += vc[v].pres > 0.0f;
@@ -1630,15 +1640,31 @@ static void t_legato_chord() {
 	for (int k : keys) key(k, 0.0f, -0.2f);
 }
 
+// the player's style is the current voice's engine's family (synth_engine_mono_family), taken when
+// mono goes on and when the voice changes
+static void t_mono_style() {
+	engine_family = 0; // glide
+	mono_on();
+	ticks(1);
+	EXPECT(dis.mono_notes.style().family == awva::MonoFamily::glide, "glide, the engine's family");
+	config_but(9, 0, 0);
+	engine_family = 2; // struck
+	config_but(9, 0, 0);
+	ticks(1);
+	EXPECT(dis.mono_notes.style().family == awva::MonoFamily::struck, "struck, the engine's family");
+	config_but(9, 0, 0);
+	engine_family = 1;
+}
+
 // the preset setting: "mono on" in a preset turns it on, "off" (preset 1's default) off
-static void t_legato_preset() {
+static void t_mono_preset() {
 	set_cfg("sP2mono", "on");
 	load_preset(2);
-	EXPECT(dis.legato, "preset 2 (mono on)");
+	EXPECT(dis.mono, "preset 2 (mono on)");
 	load_preset(3); // blank: unchanged
-	EXPECT(dis.legato, "preset 3 (blank) leaves it");
+	EXPECT(dis.mono, "preset 3 (blank) leaves it");
 	load_preset(1);
-	EXPECT(!dis.legato, "preset 1 (mono off)");
+	EXPECT(!dis.mono, "preset 1 (mono off)");
 }
 
 // StcK's whitelist: the settings_key_table rows flagged kConsole (settings_key_allowed) are the
@@ -1958,11 +1984,12 @@ static const Scenario scenarios[] = {
     {"sc37_blink", t_sc37_blink},
     {"sc38_no_synth", t_sc38_no_synth},
     {"settings_whitelist", t_settings_whitelist},
-    {"legato_up", t_legato_up},
-    {"legato_down", t_legato_down},
-    {"legato_retrigger", t_legato_retrigger},
-    {"legato_chord", t_legato_chord},
-    {"legato_preset", t_legato_preset},
+    {"mono_roll", t_mono_roll},
+    {"mono_back", t_mono_back},
+    {"mono_attack", t_mono_attack},
+    {"mono_chord", t_mono_chord},
+    {"mono_style", t_mono_style},
+    {"mono_preset", t_mono_preset},
     {"mi_mpe_note", t_mi_mpe_note},
     {"mi_mpe_initial", t_mi_mpe_initial},
     {"mi_one_channel", t_mi_one_channel},
