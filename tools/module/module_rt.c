@@ -6,11 +6,9 @@
  * imports nothing). The hooks run only on an overflow, an underflow, a division by zero or an
  * invalid argument, never on the values engines compute their tables from.
  *
- * sqrt and sqrtf too: GCC computes them with the FPU's vsqrt and calls the library only to set
- * errno for a negative argument; newlib's wrappers (w_sqrt.c, wf_sqrt.c) return the FPU's square
- * root, the default NaN there, and set errno. Here the same value, without errno. Any other math
- * function that reaches errno (newlib's other w_*.c wrappers: fmod, log10, hypot, ...) still fails
- * the module's link. Compiled without LTO: the library's objects, which are not LTO objects, refer
+ * Any other math function that reaches errno (newlib's w_*.c wrappers: fmod, log10, hypot, ...)
+ * still fails the module's link; sqrt never does, the modules being built with -fno-math-errno
+ * (GCC's vsqrt alone). Compiled without LTO: the library's objects, which are not LTO objects, refer
  * to these names. */
 #include <math.h>
 #include <stdint.h>
@@ -41,6 +39,3 @@ float __math_may_uflowf(uint32_t sign) { return __math_xflowf(sign, 0x1.4p-75f);
 float __math_oflowf(uint32_t sign) { return __math_xflowf(sign, 0x1p97f); }
 float __math_divzerof(uint32_t sign) { return barrierf(sign ? -1.0f : 1.0f) / 0.0f; }
 float __math_invalidf(float x) { return (x - x) / (x - x); }
-
-double sqrt(double x) { return __builtin_sqrt(x); }
-float sqrtf(float x) { return __builtin_sqrtf(x); }
