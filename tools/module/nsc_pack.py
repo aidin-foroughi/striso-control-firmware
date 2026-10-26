@@ -154,6 +154,31 @@ def stack_of(elf_path, elf, roots, objdump, stackcheck):
     return depth, per
 
 
+def board_limits(path):
+    """The board's arenas and the synth stack to spare, from src/synth/module_host.hpp (the one place
+    the firmware says them): {name: bytes}."""
+    text = Path(path).read_text()
+    out = {}
+    for name in ("kStateArena", "kFastArena", "kLargeArena", "kStackSpare"):
+        m = re.search(name + r"\s*=\s*([0-9]+)(?:\s*\*\s*([0-9]+))?", text)
+        if not m:
+            die(f"{path}: no {name}")
+        out[name] = int(m.group(1)) * (int(m.group(2)) if m.group(2) else 1)
+    return out
+
+
+def check_limits(path, state_b, fast_b, large_b, stack):
+    """A module the board would refuse is refused here, at the build, in the board's words."""
+    lim = board_limits(path)
+    kb = lambda n: (n + 1023) // 1024
+    for what, need, have in (("state", state_b, lim["kStateArena"]), ("stream", fast_b, lim["kFastArena"]),
+                             ("bulk", large_b, lim["kLargeArena"])):
+        if need > have:
+            die(f"{what} {kb(need)} KB > {kb(have)} KB: the board's arena ({path})")
+    if stack > lim["kStackSpare"]:
+        die(f"stack {stack} > {lim['kStackSpare']}: the synth thread's spare ({path})")
+
+
 def cmd_module(a):
     elf = Elf(a.elf)
     if elf.type != 2:
@@ -249,6 +274,8 @@ def cmd_module(a):
     # presets by index, set_preset). The deepest of all is printed with the rest.
     audio = {k: v for k, v in per_fn.items() if k not in ("load_preset", "save_preset")}
     stack = max(audio.values()) if audio else deepest
+    if a.limits:
+        check_limits(a.limits, state_b, fast_b, large_b, stack)
     f = dict(abi=abi, arch="armv7em", fpu="fpv5-d16", float_abi="softfp", toolchain=toolchain_of(elf), image_size=size,
              reloc_count=len(relocs), entry_offset=entry["value"], stack_bytes=stack, state_bytes=state_b, fast_bytes=fast_b,
              large_bytes=large_b, max_voices=max_voices, channels=channels, led=led, schema_hash=schema, id=string(p_id),
@@ -344,6 +371,7 @@ def main():
     p.add_argument("--objdump")
     p.add_argument("--stackcheck")
     p.add_argument("--nsc-h", help="awva's nsc.h: its NSC_ABI must be the one this packager reads")
+    p.add_argument("--limits", help="src/synth/module_host.hpp: refuse a module over the board's arenas or stack")
     p = sub.add_parser("host")
     for k in ("library", "manifest", "tag", "toolchain", "out"):
         p.add_argument(k)

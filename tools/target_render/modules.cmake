@@ -46,7 +46,10 @@ endif()
 # the synth DSP's flags (fw_synth: _mcflags, _opt_synth, the C++ options), and what a module adds:
 # only word-sized absolute relocations, no guard variables
 set(_mod_flags ${_mcflags} ${_opt_synth} "$<$<COMPILE_LANGUAGE:CXX>:-std=c++20;-fno-exceptions;-fno-rtti>"
-  -fno-threadsafe-statics -mword-relocations)
+  -fno-threadsafe-statics -mword-relocations
+  # the MIDI side's tables at the board's sizes (awva's build knobs, from its midi-sizes change on;
+  # an awva without them ignores them): events a block, host note ids, messages a control step
+  -DAWVA_MIDI_QUEUE=256 -DAWVA_NOTE_IDS=16 -DAWVA_MIDI_STEP_QUEUE=256)
 set(_mod_link ${_mcflags} ${_opt_synth} -nostartfiles -nostdlib -static -Wl,-q -Wl,--gc-sections
   -Wl,--undefined=nsc_entry "-T${_mdir}/module.ld"
   $<$<VERSION_GREATER_EQUAL:${CMAKE_C_COMPILER_VERSION},12>:-Wl,--no-warn-rwx-segments>)
@@ -79,8 +82,11 @@ NSC_DEFINE_ENTRY(awva::engines::${v})
   add_custom_command(TARGET nsc_module_${v} POST_BUILD
     COMMAND "${Python3_EXECUTABLE}" "${_mdir}/nsc_pack.py" module "$<TARGET_FILE:nsc_module_${v}>" "${_mout}/${v}.nscm"
             --objdump "${CMAKE_OBJDUMP}" --stackcheck "${STRISO_STACKCHECK}" --nsc-h "${AWVA_DIR}/component/include/nsc/nsc.h"
+            --limits "${PROJECT_SOURCE_DIR}/src/synth/module_host.hpp"
     COMMAND "${Python3_EXECUTABLE}" "${_mdir}/nsc_pack.py" package "${_mout}/${v}.nsc" --image "armv7em-fpv5-d16-softfp=${_mout}/${v}.nscm"
     BYPRODUCTS "${_mout}/${v}.nscm" "${_mout}/${v}.nsc" VERBATIM)
+  # (a change of the board's limits packs every module again)
+  set_property(TARGET nsc_module_${v} APPEND PROPERTY LINK_DEPENDS "${PROJECT_SOURCE_DIR}/src/synth/module_host.hpp")
   list(APPEND _modules nsc_module_${v})
   list(APPEND _module_engines ${v})
 endforeach()

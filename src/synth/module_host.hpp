@@ -13,6 +13,9 @@ namespace modules {
 // today's largest module's, rounded up (state 49 KB: the shim's State, mostly its MIDI side; fast
 // 100 KB: bowed; large 160 KB: reed), and the synth thread's stack to spare for a module (the 4 KB
 // synth stack less the host's own frame)
+// (D2, decided: the state arena becomes 24 KB when the awva pin has the board's MIDI sizes, 256 /
+// 16 / 256: the largest module's state is then 21.7 KB; at today's pin's sizes it is 49.6 KB.)
+// tools/module/nsc_pack.py reads these four lines: a module over them fails its build.
 constexpr uint32_t kStateArena = 64 * 1024, kFastArena = 100 * 1024, kLargeArena = 160 * 1024;
 constexpr uint32_t kStackSpare = 3200;
 
