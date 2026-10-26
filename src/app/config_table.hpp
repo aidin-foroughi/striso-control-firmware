@@ -168,9 +168,10 @@ struct KeyName {
 
 	constexpr bool operator==(const KeyName&) const = default;
 	constexpr char operator[](std::size_t i) const { return static_cast<char>(bits >> (8 * i)); }
-	// the key with character i set to c
+	// the key with character i (0..7) set to c
 	constexpr KeyName with(std::size_t i, char c) const {
-		return {(bits & ~(uint64_t{0xff} << (8 * i))) | uint64_t{static_cast<uint8_t>(c)} << (8 * i)};
+		const std::size_t s = 8 * (i & 7); // (i is 0..7: the mask says so to the analyzer)
+		return {(bits & ~(uint64_t{0xff} << s)) | uint64_t{static_cast<uint8_t>(c)} << s};
 	}
 	// the key with key number key's name (3 characters) at character i
 	constexpr KeyName with_key_name(std::size_t i, int key) const {

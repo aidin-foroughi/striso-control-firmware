@@ -211,7 +211,7 @@ TEST_CASE("console: V stops the stream before its reply, nothing else does") {
 
 TEST_CASE("console: unknown codes and bytes outside a prefix do nothing") {
 	Fixture f;
-	f.send("hello Stc! St c S t c StcJ Stc\r\n V K Q");
+	f.send("hello Stc! St c S t c StcG Stc\r\n V K Q");
 	CHECK(f.out.calls.empty());
 	CHECK(f.con.idle());
 }
@@ -305,7 +305,7 @@ std::string upload(uint8_t kind, uint32_t n) {
 
 TEST_CASE("console: an upload's bytes are taken whole and are never commands, then commands again") {
 	Fixture f;
-	const std::string body = "StcB StcC {\"x\": \"StcD\"}";
+	const std::string body = R"(StcB StcC {"x": "StcD"})";
 	f.send(upload(1, static_cast<uint32_t>(body.size())) + body + "StcV");
 	REQUIRE(f.out.calls.size() == 3);
 	CHECK(f.out.calls[0].handler == "preset_write");

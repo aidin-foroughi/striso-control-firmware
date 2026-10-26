@@ -265,7 +265,8 @@ TEST_CASE("presets: what an upload refuses (its bytes are taken whole all the sa
 	std::string utf8 = pad;
 	const size_t at = utf8.find("\"pad\"");
 	REQUIRE(at != std::string::npos);
-	utf8.replace(at, 5, "\"p\xC3\xA4d\"");
+	utf8.replace(at, 5, "\"p\xC3\xA4"
+	                    "d\""); // ("d" apart: a hex escape takes every hex digit after it)
 	CHECK(lines(b.send(upload(1, utf8), 60)) == std::vector<std::string>{"F err not ascii " + std::to_string(at + 2)});
 	CHECK(lines(b.send(upload(2, save("caf\xC3\xA9")), 60)) == std::vector<std::string>{"F err not ascii 14"});
 	CHECK(lines(b.send(upload(2, save("plain", "\x80")), 60)) == std::vector<std::string>{"F err not ascii 35"});

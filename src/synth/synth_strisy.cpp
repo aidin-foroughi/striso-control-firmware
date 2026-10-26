@@ -592,9 +592,17 @@ const char* factory_text(uint16_t id) {
 	return t;
 }
 
+// engine k's parameters a preset holds: a loaded component's own last one, output, is not one of
+// them (awva component: its preset_hash leaves it out too)
+[[nodiscard]] static int preset_param_count(int k) {
+	const int n = engine_param_count(k);
+	if (external(k) && n > 0 && same_name(engine_param_desc(k, n - 1)->name, "output")) return n - 1;
+	return n;
+}
+
+// a preset's params_hash for engine k (awva/preset.h schema_hash, as the SDK and the component)
 [[nodiscard]] static uint32_t schema_hash(int k) {
-	if (auto* x = external(k)) return x->c->desc->schema_hash;
-	return awva::preset::schema_hash(engine_param_count(k), [k](int i) { return engine_param_desc(k, i); });
+	return awva::preset::schema_hash(preset_param_count(k), [k](int i) { return engine_param_desc(k, i); });
 }
 
 bool save(int n, awva::preset::Preset& p) {
@@ -619,7 +627,7 @@ bool save(int n, awva::preset::Preset& p) {
 		});
 	}
 	p.num_params = 0;
-	for (int i = 0; i < engine_param_count(k); i++) {
+	for (int i = 0; i < preset_param_count(k); i++) {
 		const float* v = engine_param_ptr(k, i);
 		if (v == nullptr) return false;
 		(void)p.add_param(engine_param_desc(k, i)->name, *v);
@@ -637,7 +645,7 @@ int load(const awva::preset::Preset& p, awva::preset::Resolved& r, int* entry) {
 	}
 	if (load_pending) return -2;
 	const int k = entries[n].engine;
-	const int count = engine_param_count(k);
+	const int count = preset_param_count(k);
 	if (count > LOAD_PARAMS) {
 		r.refused = true;
 		return -1;
@@ -645,7 +653,7 @@ int load(const awva::preset::Preset& p, awva::preset::Resolved& r, int* entry) {
 	static float keep[LOAD_PARAMS]; // (what resolve gives a parameter p lacks: load_named says)
 	auto desc = [k](int i) { return engine_param_desc(k, i); };
 	awva::preset::resolve(p, entries[n].engine_name, schema_hash(k), count, desc, keep, load_values, r);
-	for (int i = 0; i < count; i++) load_named[i] = p.param(desc(i)->name) != nullptr ? 1 : 0;
+	for (int i = 0; i < LOAD_PARAMS; i++) load_named[i] = i < count && p.param(desc(i)->name) != nullptr ? 1 : 0;
 	load_entry = n;
 	std::atomic_thread_fence(std::memory_order_seq_cst); // (the values before the flag the synth thread reads first)
 	load_pending = 1;
