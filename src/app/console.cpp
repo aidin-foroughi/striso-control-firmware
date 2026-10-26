@@ -574,7 +574,7 @@ void PExReceiveByte(unsigned char c) { (void)board_console.feed(c, chVTGetSystem
 // PExReceive's parts, each out of line: the console's handlers run below the first (the bytes),
 // and the others' frames (an upload's end, MIDI in's messages) would be on their paths of main's
 // stack (1 KB) too
-__attribute__((noinline)) static void console_pass(void) {
+__attribute__((noinline)) static void console_pass() {
 	// the console's bytes from the host, a bounded share a pass (the byte: static, not in the
 	// frame below the handlers)
 	static uint8_t c;
@@ -583,17 +583,17 @@ __attribute__((noinline)) static void console_pass(void) {
 	}
 }
 
-__attribute__((noinline)) static void console_poll(void) {
+__attribute__((noinline)) static void console_poll() {
 	board_console.poll(chVTGetSystemTimeX()); // (an upload that stopped: its reply now)
 }
 
-__attribute__((noinline)) static void marker_pass(void) {
+__attribute__((noinline)) static void marker_pass() {
 	// the reply to a latency marker, once it went out
 	reply.begin();
 	usb_audio_marker_poll(reply.stream());
 }
 
-__attribute__((noinline)) static void midi_in_pass(void) {
+__attribute__((noinline)) static void midi_in_pass() {
 	// USB MIDI events from the host, a whole transfer at a time (midi_in_parser.hpp). The copy is
 	// static: on main's stack (1 KB) it would add to every path below main (only main calls this).
 	static uint8_t ev[MIDI_USB_BUFFERS_SIZE];
