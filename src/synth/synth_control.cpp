@@ -1693,7 +1693,7 @@ static void dial_apply(int dial, int steps) {
 
 // StcT 255: the dials, their ranges and steps (what dial_steps clamps to)
 static void dial_list(BaseSequentialStream* out) {
-    char lo[16], hi[16], st[16];
+    static char lo[16], hi[16], st[16]; // (static: the console's, main's stack is 1 KB)
     for (int d = 0; d < kDials; d++) {
         if (d == kDialBend) {
             chprintf(out, "T dial %d %s values 12 24 48 96\r\n", d, dial_names[d]);
@@ -1708,12 +1708,10 @@ static void dial_list(BaseSequentialStream* out) {
             put_fixed(lo, sizeof lo, min_v, decimals);
             put_fixed(hi, sizeof hi, max_v, decimals);
             put_fixed(st, sizeof st, step_v, 3);
+            chprintf(out, "T dial %d %s %s %s %s\r\n", d, dial_names[d], lo, hi, st);
         } else {
-            chsnprintf(lo, sizeof lo, "%d", (int)min_v);
-            chsnprintf(hi, sizeof hi, "%d", (int)max_v);
-            chsnprintf(st, sizeof st, "%d", (int)step_v);
+            chprintf(out, "T dial %d %s %d %d %d\r\n", d, dial_names[d], (int)min_v, (int)max_v, (int)step_v);
         }
-        chprintf(out, "T dial %d %s %s %s %s\r\n", d, dial_names[d], lo, hi, st);
     }
     chprintf(out, "T end\r\n");
 }
@@ -1732,11 +1730,13 @@ void synth_dial_set(int dial, float value, void* chp) {
     }
     const float v = dial_value(dial, steps);
     // as StcY prints it: the integers as integers, sustain with 3 decimals, fine with 2
-    char buf[16];
-    if (dial == kDialSustain) put_fixed(buf, sizeof buf, v, 3);
-    else if (dial == kDialFine) put_fixed(buf, sizeof buf, v, 2);
-    else chsnprintf(buf, sizeof buf, "%d", (int)v);
-    chprintf(out, "T %s %s\r\n", dial_names[dial], buf);
+    static char buf[16]; // (static: the console's, main's stack is 1 KB)
+    if (dial == kDialSustain || dial == kDialFine) {
+        put_fixed(buf, sizeof buf, v, dial == kDialSustain ? 3 : 2);
+        chprintf(out, "T %s %s\r\n", dial_names[dial], buf);
+    } else {
+        chprintf(out, "T %s %d\r\n", dial_names[dial], (int)v);
+    }
 }
 
 int synth_message(int size, int* msg) {
@@ -2185,7 +2185,9 @@ void synth_settings_keys_print(void* chp) {
     for (const settings_keys::Key& key : settings_key_table) {
         const settings_keys::Key* k = &key;
         if (!settings_key_present(k)) continue;
-        char led[8] = "-", flags[4] = "-";
+        static char led[8], flags[4]; // (static, as the others)
+        strcpy(led, "-");
+        strcpy(flags, "-");
         const char* engine = nullptr;
         int f = 0;
         if (settings_key_allowed(k->id)) flags[f++] = 'k';
@@ -2231,8 +2233,9 @@ void synth_settings_keys_print(void* chp) {
                 tit = title;
             }
         }
-        chprintf(out, "X %d %s %s %s %s %s %s|%s|%s\r\n", k->id, kinds[k->kind], groups[k->group],
-                 engine ? engine : "-", led, flags, lab, tit, k->knob);
+        // (in two writes, the line's bytes as one: fewer arguments in this frame)
+        chprintf(out, "X %d %s %s %s ", k->id, kinds[k->kind], groups[k->group], engine ? engine : "-");
+        chprintf(out, "%s %s %s|%s|%s\r\n", led, flags, lab, tit, k->knob);
     }
     chprintf(out, "X end\r\n");
 }
@@ -2322,6 +2325,63 @@ static void config_key_text(settings::KeyName key, char (&out)[9]) {
     out[n] = 0;
 }
 
+// Stca, printed from small frames: what a line needs is worked out out of line (into these, static:
+// the console, the main thread, only), the printing frames are on the replies' paths of main's
+// stack (1 KB)
+static char vk_factory[voice_keys::kText + 1], vk_name[9], vk_value[9];
+static voice_keys::Found vk_found;
+
+// slot s: its engine and preset found in the voice list (vk_found), its factory engine (vk_factory)
+__attribute__((noinline)) static void voice_key_line(int s) {
+    vk_found = voice_key_find(s);
+    voice_keys::read_text(settings::ConfigTable({}, settings::defaults()), voice_keys::config_key(s, 'a'),
+                          voice_keys::config_key(s, 'b'), vk_factory);
+}
+
+// slot s's part p: the edit the user's page needs (-1: none), its key's name and value (vk_name,
+// vk_value)
+__attribute__((noinline)) static int voice_key_edit(int s, std::size_t p) {
+    std::array<char, 8> want;
+    const std::optional<voice_keys::Edit> e = voice_keys::edit_of(voice_map, settings::ConfigTable(settings::user_page(), {}),
+                                                                  settings::ConfigTable({}, settings::defaults()), s, p, want);
+    if (!e) return -1;
+    config_key_text(voice_keys::config_key(s, voice_keys::kParts[p]), vk_name);
+    const std::string_view v = settings::trimmed(std::string_view(want.data(), 8));
+    const size_t len = v.size() < 8 ? v.size() : 8;
+    memcpy(vk_value, v.data(), len);
+    vk_value[len] = 0;
+    return static_cast<int>(*e);
+}
+
+// a line per slot; the numbers as chprintf writes them, not chsnprintf'd first (chvprintf's paths
+// include every stream's write: from here as deep as a reply)
+__attribute__((noinline)) static void voice_keys_print_slots(BaseSequentialStream* out) {
+    for (int s = 0; s < voice_keys::kSlots; s++) {
+        const voice_keys::Slot& x = voice_map.slot(s);
+        voice_key_line(s);
+        const voice_keys::Found& f = vk_found;
+        chprintf(out, "a %d %s ", (int)voice_keys::kKeys[s], voice_keys::state_name(f.state));
+        if (voice_key_plays(f.state))
+            chprintf(out, "%06lx %s %s %d %d %d ", (unsigned long)(synth_engine_colour(x.engine) & 0xffffffu),
+                     x.engine[0] ? x.engine : "-", x.preset[0] ? x.preset : "-", f.first, f.count, f.first + voice_key_index(s, f));
+        else
+            chprintf(out, "- %s %s - - - ", x.engine[0] ? x.engine : "-", x.preset[0] ? x.preset : "-");
+        chprintf(out, "%s\r\n", vk_factory[0] ? vk_factory : "-");
+    }
+}
+
+// the record edits that keep the map (voice_keys::edits, a part at a time)
+__attribute__((noinline)) static void voice_keys_print_edits(BaseSequentialStream* out) {
+    for (int s = 0; s < voice_keys::kSlots; s++) {
+        for (std::size_t p = 0; p < voice_keys::kParts.size(); p++) {
+            const int e = voice_key_edit(s, p);
+            if (e == static_cast<int>(voice_keys::Edit::set)) chprintf(out, "a set %s %s\r\n", vk_name, vk_value);
+            else if (e == static_cast<int>(voice_keys::Edit::blank)) chprintf(out, "a blank %s\r\n", vk_name);
+            else if (e == static_cast<int>(voice_keys::Edit::restore)) chprintf(out, "a default %s\r\n", vk_name);
+        }
+    }
+}
+
 /*
  * Stca: the voice keys, then the config edits that would keep them (the app writes these records
  * into the board's settings: Save to Striso):
@@ -2338,36 +2398,8 @@ static void config_key_text(settings::KeyName key, char (&out)[9]) {
 void synth_voice_keys_print(void* chp) {
     BaseSequentialStream* out = (BaseSequentialStream*)chp;
     chprintf(out, "a slots %d\r\n", voice_keys::kSlots);
-    // static: the console (the main thread) only, and main's stack is 1 KB
-    static char factory[voice_keys::kText + 1], colour[8], first[8], count[8], at[8], name[9], value[9];
-    const settings::ConfigTable defaults({}, settings::defaults());
-    for (int s = 0; s < voice_keys::kSlots; s++) {
-        const voice_keys::Slot& x = voice_map.slot(s);
-        const voice_keys::Found f = voice_key_find(s);
-        voice_keys::read_text(defaults, voice_keys::config_key(s, 'a'), voice_keys::config_key(s, 'b'), factory);
-        strcpy(colour, "-");
-        strcpy(first, "-");
-        strcpy(count, "-");
-        strcpy(at, "-");
-        if (voice_key_plays(f.state)) {
-            chsnprintf(colour, sizeof colour, "%06lx", (unsigned long)(synth_engine_colour(x.engine) & 0xffffffu));
-            chsnprintf(first, sizeof first, "%d", f.first);
-            chsnprintf(count, sizeof count, "%d", f.count);
-            chsnprintf(at, sizeof at, "%d", f.first + voice_key_index(s, f));
-        }
-        chprintf(out, "a %d %s %s %s %s %s %s %s %s\r\n", (int)voice_keys::kKeys[s], voice_keys::state_name(f.state), colour,
-                 x.engine[0] ? x.engine : "-", x.preset[0] ? x.preset : "-", first, count, at, factory[0] ? factory : "-");
-    }
-    const settings::ConfigTable user(settings::user_page(), {});
-    voice_keys::edits(voice_map, user, defaults, [out](settings::KeyName key, voice_keys::Edit e, std::string_view v) {
-        config_key_text(key, name);
-        const size_t len = v.size() < 8 ? v.size() : 8;
-        memcpy(value, v.data(), len);
-        value[len] = 0;
-        if (e == voice_keys::Edit::set) chprintf(out, "a set %s %s\r\n", name, value);
-        else if (e == voice_keys::Edit::blank) chprintf(out, "a blank %s\r\n", name);
-        else chprintf(out, "a default %s\r\n", name);
-    });
+    voice_keys_print_slots(out);
+    voice_keys_print_edits(out);
     chprintf(out, "a end\r\n");
 }
 #endif
@@ -3122,20 +3154,42 @@ uint32_t synth_state_counter(void) {
     return state_counter;
 }
 
-// a float as text with 2 or 3 decimals, rounded (chprintf has no floats here)
+// a float as text with 2 or 3 decimals, rounded (chprintf has no floats here): "nan", else
+// [-]<int>.<decimals digits>, no sign on 0 ("0.00", "0.000"); cut to fit size as chsnprintf cuts.
+// The digits by hand, not chsnprintf: chvprintf's paths include every stream's write, and from the
+// console's handlers that counts as deep as a reply (main's stack, 1 KB; tools/stackcheck.py).
 static void put_fixed(char* buf, size_t size, float v, int decimals) {
-    const int32_t scale = decimals == 2 ? 100 : 1000;
+    if (size == 0) return;
+    char t[16]; // at most "-2000000.000"
+    int n = 0;
     if (!(v == v)) {
-        chsnprintf(buf, size, "nan");
-        return;
+        t[n++] = 'n';
+        t[n++] = 'a';
+        t[n++] = 'n';
+    } else {
+        const int32_t scale = decimals == 2 ? 100 : 1000;
+        const bool neg = v < 0.0f;
+        const float a = neg ? -v : v;
+        const uint32_t q = a < 2.0e6f ? (uint32_t)(a * scale + 0.5f) : 2000000u * scale;
+        uint32_t ip = q / scale, fp = q % scale;
+        if (neg && q != 0) t[n++] = '-';
+        char d[10];
+        int nd = 0;
+        do {
+            d[nd++] = (char)('0' + ip % 10);
+            ip /= 10;
+        } while (ip != 0);
+        while (nd > 0) t[n++] = d[--nd];
+        t[n++] = '.';
+        for (int i = decimals == 2 ? 1 : 2; i >= 0; i--) {
+            d[i] = (char)('0' + fp % 10);
+            fp /= 10;
+        }
+        for (int i = 0; i < (decimals == 2 ? 2 : 3); i++) t[n++] = d[i];
     }
-    const bool neg = v < 0.0f;
-    const float a = neg ? -v : v;
-    const uint32_t q = a < 2.0e6f ? (uint32_t)(a * scale + 0.5f) : 2000000u * scale;
-    const uint32_t ip = q / scale, fp = q % scale;
-    if (q == 0) chsnprintf(buf, size, decimals == 2 ? "0.00" : "0.000");
-    else if (decimals == 2) chsnprintf(buf, size, "%s%lu.%02lu", neg ? "-" : "", (unsigned long)ip, (unsigned long)fp);
-    else chsnprintf(buf, size, "%s%lu.%03lu", neg ? "-" : "", (unsigned long)ip, (unsigned long)fp);
+    if ((size_t)n > size - 1) n = (int)(size - 1);
+    memcpy(buf, t, (size_t)n);
+    buf[n] = 0;
 }
 
 /*
@@ -3171,22 +3225,25 @@ void synth_state_print(void* chp) {
     put_fixed(bend, sizeof bend, synth_touch_get(3), 3);
     put_fixed(thres, sizeof thres, synth_touch_get(4), 3);
     put_fixed(sustain, sizeof sustain, o.pedal, 3);
-    int rgb[3];
+    static int rgb[3];
     for (int i = 0; i < 3; i++) rgb[i] = clamp(o.led[i], 0, 255);
-    char updown[5];
+    static char updown[5];
     for (int i = 0; i < 4; i++) {
         const uint32_t s = (o.updown >> (4 * i)) & 0xf;  // led.c: up2 is the lowest nibble
         updown[i] = s == 0 ? '0' : (s == 0xf ? '2' : '1');
     }
     updown[4] = 0;
     const int mode = o.midi_mode >= 0 && o.midi_mode <= 2 ? o.midi_mode : 0;
-    chprintf(out, "Y %lu voice=%d midi=%s midikey=%d ch=%d voices=%d bend=%d tuning=%d fine=%s transpose=%s "
-                  "pres=%s velo=%s tilt=%s bendsens=%s thres=%s vol=%d sustain=%s rate=%d alt=%d porta=%d "
-                  "flip=%d led=%02x%02x%02x updown=%s mono=%d\r\n",
-             (unsigned long)counter, (int)o.voice, modes[mode], mode_keys[mode], (int)o.channel_offset + 1, (int)o.voicecount,
-             (int)(o.bend_range + 0.5f), (int)o.tuning, fine, transpose, pres, velo, tilt, bend, thres,
-             (int)(o.volume + 0.5f), sustain, (int)o.message_interval, (int)o.alt, o.portamento ? 1 : 0,
-             o.flipdir < 0 ? 1 : 0, rgb[0], rgb[1], rgb[2], updown, (int)o.mono);
+    // (in four writes, the line's bytes as one: fewer arguments in this frame, which is on the
+    // console's paths of main's stack)
+    chprintf(out, "Y %lu voice=%d midi=%s midikey=%d ch=%d voices=%d ", (unsigned long)counter, (int)o.voice, modes[mode],
+             mode_keys[mode], (int)o.channel_offset + 1, (int)o.voicecount);
+    chprintf(out, "bend=%d tuning=%d fine=%s transpose=%s pres=%s ", (int)(o.bend_range + 0.5f), (int)o.tuning, fine, transpose,
+             pres);
+    chprintf(out, "velo=%s tilt=%s bendsens=%s thres=%s vol=%d sustain=%s ", velo, tilt, bend, thres, (int)(o.volume + 0.5f),
+             sustain);
+    chprintf(out, "rate=%d alt=%d porta=%d flip=%d led=%02x%02x%02x updown=%s mono=%d\r\n", (int)o.message_interval,
+             (int)o.alt, o.portamento ? 1 : 0, o.flipdir < 0 ? 1 : 0, rgb[0], rgb[1], rgb[2], updown, (int)o.mono);
 }
 
 // the general settings at boot, out of line: main calls synth_control_init, and main's stack is

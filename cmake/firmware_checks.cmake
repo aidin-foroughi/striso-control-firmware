@@ -96,11 +96,13 @@ set(_indirect
   # chprintf(stream): the stream's put/write, a driver's or the console's reply stream (OutStream)
   "--indirect=chprintf=_put,_write,_ZN9OutStream.*E(9vmt_write|7vmt_put)E.*"
   "--indirect=chvprintf=_put,_write,_ZN9OutStream.*E(9vmt_write|7vmt_put)E.*" # (not inlined: chsnprintf)
-  --indirect main=_readt                   # PExReceive (inlined): chnReadTimeout
+  --indirect console_pass=_readt           # PExReceive's console half: chnReadTimeout
   # the console (console.cpp): the command table's handlers, the reply stream's timed writes
   "--indirect=_ZN7console7ConsoleIN12_GLOBAL__N_113BoardCommandsEE3runERKNS_7CommandI9OutStreamI13BulkUSBDriverEEE=_ZN12_GLOBAL__N_113BoardCommands.*"
   --indirect _ZN9OutStreamI13BulkUSBDriverE3putEh=_putt
   --indirect _ZN9OutStreamI13BulkUSBDriverE5writeEPKhj=_writet
+  --indirect _ZN9OutStreamI13BulkUSBDriverE7vmt_putEPvh=_putt
+  --indirect _ZN9OutStreamI13BulkUSBDriverE9vmt_writeEPvPKhj=_writet
   --indirect obqPostFullBufferS=obnotify   # USB bulk/MIDI output queues
   --indirect ibqReleaseEmptyBufferS=ibnotify
   "--indirect=oqWriteTimeout=notify[0-9]*" # serial (DIN MIDI) queues

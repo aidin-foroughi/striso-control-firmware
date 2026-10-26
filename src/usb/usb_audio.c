@@ -437,10 +437,13 @@ __attribute__((noinline)) void usb_audio_print_status(void *chp) {
     int32_t lvl_min, lvl_max;
   } s;
   static __typeof__(st) t;
-  uint32_t level, crit_thd = 0, crit_isr = 0, lost, repeats;
-  int32_t lvl_f, target;
-  uint8_t alt;
-  bool tone, priming;
+  /* (static as well: this frame is on the console's paths of main's stack, 1 KB) */
+  static uint32_t level, crit_thd, crit_isr, lost, repeats;
+  static int32_t lvl_f, target;
+  static uint8_t alt;
+  static bool tone, priming;
+  crit_thd = 0;
+  crit_isr = 0;
 
   chSysLock();
   lost = ua.lost;

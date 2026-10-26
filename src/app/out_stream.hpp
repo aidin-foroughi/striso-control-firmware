@@ -33,23 +33,27 @@ public:
 	// replies cut short since boot
 	[[nodiscard]] uint32_t timeouts() const { return timeouts_; }
 
-	// not inlined: the channel's method is called through its vmt here and only here (the build's
-	// stack check is told where these indirect calls go, cmake/firmware_checks.cmake)
-	__attribute__((noinline)) size_t write(const uint8_t* bp, size_t n) {
+	// not inlined: the channel's method is called through its vmt here, and in the stream's
+	// methods below, and only there (the build's stack check is told where these indirect calls
+	// go, cmake/firmware_checks.cmake)
+	__attribute__((noinline)) size_t write(const uint8_t* bp, size_t n) { return write_here(bp, n); }
+	__attribute__((noinline)) msg_t put(uint8_t b) { return put_here(b); }
+
+private:
+	[[gnu::always_inline]] size_t write_here(const uint8_t* bp, size_t n) {
 		if (stalled_ || n == 0) return 0;
 		const size_t w = chnWriteTimeout(chn_, bp, n, timeout_);
 		if (w < n) stall();
 		return w;
 	}
 
-	__attribute__((noinline)) msg_t put(uint8_t b) {
+	[[gnu::always_inline]] msg_t put_here(uint8_t b) {
 		if (stalled_) return MSG_TIMEOUT;
 		const msg_t m = chnPutTimeout(chn_, b, timeout_);
 		if (m != MSG_OK) stall();
 		return m;
 	}
 
-private:
 	void stall() {
 		stalled_ = true;
 		timeouts_++;
@@ -58,9 +62,10 @@ private:
 	// base_ is the first member of this standard-layout class: the stream's methods get its
 	// address, which is the OutStream's
 	static OutStream* self(void* ip) { return reinterpret_cast<OutStream*>(ip); }
-	static size_t vmt_write(void* ip, const uint8_t* bp, size_t n) { return self(ip)->write(bp, n); }
+	// (the writes themselves, not calls of write and put: one frame less on chprintf's paths)
+	static size_t vmt_write(void* ip, const uint8_t* bp, size_t n) { return self(ip)->write_here(bp, n); }
 	static size_t vmt_read(void* /*ip*/, uint8_t* /*bp*/, size_t /*n*/) { return 0; }
-	static msg_t vmt_put(void* ip, uint8_t b) { return self(ip)->put(b); }
+	static msg_t vmt_put(void* ip, uint8_t b) { return self(ip)->put_here(b); }
 	static msg_t vmt_get(void* /*ip*/) { return MSG_RESET; }
 	static constexpr BaseSequentialStreamVMT kVmt = {0, &vmt_write, &vmt_read, &vmt_put, &vmt_get};
 

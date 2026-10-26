@@ -219,23 +219,30 @@ enum class Edit : uint8_t {
 	restore, // drop the user's record (the value is the default)
 };
 
+// Slot s's part p (kParts): the edit that makes the user's page hold the map's value, if the page
+// doesn't yet. want: the value's 8 characters (the edit's value is them trimmed). user: the
+// user's page alone; defaults: the defaults alone.
+inline std::optional<Edit> edit_of(const Map& map, const settings::ConfigTable& user, const settings::ConfigTable& defaults, int s,
+    std::size_t p, std::array<char, 8>& want) {
+	const Slot& x = map.slot(s);
+	const settings::KeyName key = config_key(s, kParts[p]);
+	want = value_of(p < 2 ? x.engine : x.preset, static_cast<int>(p % 2));
+	const std::string_view w = settings::trimmed(std::string_view(want.data(), 8));
+	const std::string_view d = defaults.text(key).value_or("");
+	const auto u = user.text(key);
+	if (w == d) return u ? std::optional<Edit>(Edit::restore) : std::nullopt;
+	if (!u || *u != w) return w.empty() ? Edit::blank : Edit::set;
+	return std::nullopt;
+}
+
 // For every value of the map that the user's page doesn't hold yet: emit(key, edit, value).
-// user: the user's page alone; defaults: the defaults alone.
 template <class Emit>
 void edits(const Map& map, const settings::ConfigTable& user, const settings::ConfigTable& defaults, Emit emit) {
 	for (int s = 0; s < kSlots; s++) {
-		const Slot& x = map.slot(s);
 		for (std::size_t p = 0; p < kParts.size(); p++) {
-			const settings::KeyName key = config_key(s, kParts[p]);
-			const std::array<char, 8> want = value_of(p < 2 ? x.engine : x.preset, static_cast<int>(p % 2));
-			const std::string_view w = settings::trimmed(std::string_view(want.data(), 8));
-			const std::string_view d = defaults.text(key).value_or("");
-			const auto u = user.text(key);
-			if (w == d) {
-				if (u) emit(key, Edit::restore, w);
-			} else if (!u || *u != w) {
-				emit(key, w.empty() ? Edit::blank : Edit::set, w);
-			}
+			std::array<char, 8> want;
+			if (const std::optional<Edit> e = edit_of(map, user, defaults, s, p, want))
+				emit(config_key(s, kParts[p]), *e, settings::trimmed(std::string_view(want.data(), 8)));
 		}
 	}
 }

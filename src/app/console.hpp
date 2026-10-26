@@ -225,10 +225,13 @@ private:
 
 	// not inlined: the handlers are called through the table here and only here (the build's
 	// stack check is told where these indirect calls go, cmake/firmware_checks.cmake)
+	// The request is a member, not a temporary in run's frame: that frame is on every handler's
+	// path (main's stack on the board, 1 KB), and run isn't re-entered (a handler doesn't feed).
 	__attribute__((noinline)) const Cmd* run(const Cmd& cmd) {
 		out_.begin();
 		if ((cmd.flags & kStopsStream) != 0) H::stop_stream();
-		cmd.run(out_, Request{code_, std::span<const uint8_t>(payload_, cmd.payload_len)});
+		request_ = Request{code_, std::span<const uint8_t>(payload_, cmd.payload_len)};
+		cmd.run(out_, request_);
 		if ((cmd.flags & kStreams) != 0) {
 			stream_left_ = H::stream_length();
 			if (stream_left_ > 0) state_ = State::stream;
@@ -245,6 +248,7 @@ private:
 	const Cmd* pending_ = nullptr;
 	uint32_t stream_left_ = 0;
 	uint8_t payload_[kMaxPayload] = {};
+	Request request_{};
 };
 
 } // namespace console
