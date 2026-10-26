@@ -49,6 +49,7 @@ struct TestCommands {
 	static void threads(Out& o, const Req& r) { o.add("threads", r); }
 	static void tuning(Out& o, const Req& r) { o.add("tuning", r); }
 	static void settings_key(Out& o, const Req& r) { o.add("settings_key", r); }
+	static void set_dial(Out& o, const Req& r) { o.add("set_dial", r); }
 	static void settings_layout(Out& o, const Req& r) { o.add("settings_layout", r); }
 	static void state(Out& o, const Req& r) { o.add("state", r); }
 	static void state_counter(Out& o, const Req& r) { o.add("state_counter", r); }
@@ -116,7 +117,7 @@ TEST_CASE("console table: every command of the protocol, its payload length") {
 		REQUIRE(entry(static_cast<uint8_t>(c)) != nullptr);
 		CHECK(entry(static_cast<uint8_t>(c))->payload_len == 0);
 	}
-	const std::pair<char, int> with_payload[] = {{'K', 1}, {'Q', 6}, {'t', 3}, {'l', 1}, {'R', 2}, {'W', 2}};
+	const std::pair<char, int> with_payload[] = {{'K', 1}, {'Q', 6}, {'t', 3}, {'l', 1}, {'R', 2}, {'W', 2}, {'T', 5}};
 	for (const auto& cn : with_payload) {
 		const char c = cn.first;
 		const int n = cn.second;
@@ -127,7 +128,7 @@ TEST_CASE("console table: every command of the protocol, its payload length") {
 	CHECK(std::size(console::kCommands<TestCommands>) == no_payload.size() + std::size(with_payload) + 1);
 	for (int c = 0x80; c <= 0xFF; c++) CHECK(entry(static_cast<uint8_t>(c)) == entry(0x80));
 	for (int c = 0; c < 0x80; c++) {
-		if (no_payload.find(static_cast<char>(c)) == std::string::npos && std::string("KQtlRW").find(static_cast<char>(c)) == std::string::npos) {
+		if (no_payload.find(static_cast<char>(c)) == std::string::npos && std::string("KQtlRWT").find(static_cast<char>(c)) == std::string::npos) {
 			CAPTURE(c);
 			CHECK(entry(static_cast<uint8_t>(c)) == nullptr);
 		}
@@ -167,7 +168,8 @@ TEST_CASE("console: a command per prefix, payloads taken whole, the request's co
 	f.send("StcQ" + bytes({0, 5, 0x53, 0x74, 0x63, 0x43}));
 	f.send("Stct072StcR05Stcl1");
 	f.send("Stc" + bytes({0x83}));
-	REQUIRE(f.out.calls.size() == 7);
+	f.send("StcT" + bytes({3, 0x00, 0x00, 0xc8, 0x42})); // the volume to 100.0f
+	REQUIRE(f.out.calls.size() == 8);
 	CHECK(f.out.calls[0] == Call{"version", 'V', {}});
 	CHECK(f.out.calls[1] == Call{"settings_key", 'K', {42}});
 	CHECK(f.out.calls[2] == Call{"set_param", 'Q', {0, 5, 0x53, 0x74, 0x63, 0x43}});
@@ -175,7 +177,8 @@ TEST_CASE("console: a command per prefix, payloads taken whole, the request's co
 	CHECK(f.out.calls[4] == Call{"scanner_record", 'R', {'0', '5'}});
 	CHECK(f.out.calls[5] == Call{"audio_latency", 'l', {'1'}});
 	CHECK(f.out.calls[6] == Call{"select_voice", 0x83, {}});
-	CHECK(f.out.begins == 7);
+	CHECK(f.out.calls[7] == Call{"set_dial", 'T', {3, 0x00, 0x00, 0xc8, 0x42}});
+	CHECK(f.out.begins == 8);
 	CHECK(f.con.idle());
 }
 

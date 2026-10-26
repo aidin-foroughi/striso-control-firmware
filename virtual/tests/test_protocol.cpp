@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <fstream>
 #include <regex>
 #include <sstream>
@@ -200,6 +201,48 @@ TEST_CASE("protocol: StcN in the tunings of the settings card (StcK)") {
 		s.cmd("N", 40);
 	}
 	check_transcript("tunings", s.text);
+}
+
+std::string dial(int d, float value) {
+	uint32_t u;
+	std::memcpy(&u, &value, 4);
+	std::string s = "StcT";
+	s += static_cast<char>(d);
+	for (int k = 0; k < 4; k++) s += static_cast<char>((u >> (8 * k)) & 0xff);
+	return s;
+}
+
+TEST_CASE("protocol: StcT, the settings dials set from the console: clamped, answered, StcY after") {
+	Session s;
+	s.send(dial(255, 0.0f)); // the list: the dials, their ranges and steps
+	s.cmd("Y");
+	// each dial: a value in range (StcY shows it), then past its ends (the dial's own range and
+	// steps) and back to where it was; in the modes that use them: Normal for the channel, MPE for
+	// the voices and the bend range
+	const auto turn = [&](int d, std::initializer_list<float> values) {
+		bool first = true;
+		for (float v : values) {
+			s.send(dial(d, v));
+			if (first) s.cmd("Y");
+			first = false;
+		}
+	};
+	s.send(k(2));
+	turn(0, {5.0f, 40.0f, 0.0f, 2.0f});
+	s.send(k(0));
+	turn(1, {4.0f, 20.0f, 10.0f});
+	turn(2, {30.0f, 200.0f, 1.0f, 48.0f});
+	turn(3, {100.0f, 127.6f, -3.0f, 90.0f});
+	turn(4, {0.5f, 1.5f, 0.1875f});
+	turn(5, {7.0f, 0.0f, 99.0f, 1.0f});
+	turn(6, {10.0f, -500.0f, 0.0f});
+	s.cmd("Y");
+	// no such dial, no number: refused, nothing changes (the counter stays)
+	s.send(dial(7, 1.0f));
+	s.send(dial(254, 1.0f));
+	s.send(dial(3, std::numeric_limits<float>::quiet_NaN()));
+	s.cmd("Y");
+	check_transcript("dials", s.text);
 }
 
 TEST_CASE("protocol: StcK's whitelist: every settings key, ok or refused") {

@@ -168,6 +168,17 @@ struct BoardCommands {
 		chprintf(o.stream(), "K %s %d\r\n", ok ? "ok" : "err", r.payload[0]);
 	}
 
+	// turn a settings dial to a value (synth_dial_set in synth_control.cpp): the dial, then the
+	// value as float32 little endian
+	static void set_dial(Reply& o, const Request& r) {
+		const std::span<const uint8_t> p = r.payload;
+		const uint32_t u = static_cast<uint32_t>(p[1]) | (static_cast<uint32_t>(p[2]) << 8) |
+		    (static_cast<uint32_t>(p[3]) << 16) | (static_cast<uint32_t>(p[4]) << 24);
+		float v;
+		std::memcpy(&v, &u, sizeof v);
+		synth_dial_set(p[0], v, o.stream());
+	}
+
 	// the settings-key layout (read only): "X keys <n>", a line per key, "X end"
 	static void settings_layout(Reply& o, const Request& /*r*/) { synth_settings_keys_print(o.stream()); }
 

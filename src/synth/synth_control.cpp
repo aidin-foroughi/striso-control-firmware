@@ -1618,6 +1618,141 @@ int synth_settings_key(int id) {
     return messaging::send(Source::internal, IDI_SETTINGS_KEY, id);
 }
 
+/*
+ * StcT <dial> <value>: a settings dial turned to a value from the USB console (Striso Live's MIDI
+ * out sliders), as turning the dial on the instrument does: the same variables, the same MIDI
+ * messages (the volume's CC 7, the sustain pedal, the MPE configuration) and the leds as releasing
+ * Settings leaves them. The value is in the unit StcY shows (its field names are the dials'):
+ *   0 ch       the MIDI channel, 1..16 (MPE: the first member channel)
+ *   1 voices   the MPE channels, 1..15 (and no further than channel 16)
+ *   2 bend     the MPE pitch bend range: the dial's 12, 24, 48 or 96 semitones (the nearest)
+ *   3 vol      the volume (CC 7), 0..127
+ *   4 sustain  the sustain / decay pedal, 0..1
+ *   5 rate     the MIDI message interval, 1..15 ms
+ *   6 fine     the fine tuning against the tuning, in cents: -100..100, in the dial's steps of
+ *              1/32 semitone
+ * The console clamps (dial_steps: the dial's own steps, a small integer, as a message value is 16
+ * bit) and answers with the value; the change itself is queued for the key handling thread
+ * (IDI_SET_DIAL, the steps), as StcK's, so it never races the keys.
+ * StcY then shows it, and its counter (Stcy) goes up.
+ * StcT 255 (any value) lists the dials, so a host shows them in the board's ranges:
+ *   T dial <n> <name> <min> <max> <step>    a dial of even steps
+ *   T dial <n> <name> values <v> <v> ...    a dial of these values
+ *   T end
+ */
+static void put_fixed(char* buf, size_t size, float v, int decimals); // (below, StcY's)
+
+enum Dial { kDialCh, kDialVoices, kDialBend, kDialVol, kDialSustain, kDialRate, kDialFine, kDials };
+static const char* const dial_names[kDials] = {"ch", "voices", "bend", "vol", "sustain", "rate", "fine"};
+
+// the dial's step for v, in its own range: the channel, voices, bend range, volume and rate as
+// integers, the sustain in thousandths, the fine tuning in 1/32 semitones (3.125 cents)
+static int dial_steps(int dial, float v) {
+    switch (dial) {
+    case kDialCh: return clamp((int)lroundf(v), 1, 16);
+    case kDialVoices: return clamp((int)lroundf(v), 1, min(15, 16 - dis.midi_channel_offset));
+    case kDialBend: {
+        int best = 12;
+        for (int r : {24, 48, 96})
+            if (fabsf(v - (float)r) < fabsf(v - (float)best)) best = r;
+        return best;
+    }
+    case kDialVol: return clamp((int)lroundf(v), 0, 127);
+    case kDialSustain: return clamp((int)lroundf(v * 1000.0f), 0, 1000);
+    case kDialRate: return clamp((int)lroundf(v), 1, 15);
+    case kDialFine: return clamp((int)lroundf(v * 0.32f), -32, 32);
+    default: return 0;
+    }
+}
+
+// the value of a dial's step, in StcY's unit
+static float dial_value(int dial, int steps) {
+    if (dial == kDialSustain) return (float)steps / 1000.0f;
+    if (dial == kDialFine) return (float)steps / 0.32f;
+    return (float)steps;
+}
+
+// in the key handling thread: the dial set as its key's action would
+static void dial_apply(int dial, int steps) {
+    const float v = dial_value(dial, steps);
+    switch (dial) {
+    case kDialCh:
+        dis.midi_channel_offset = (int)v - 1;
+        dis.channels_changed();
+        midi_config();
+        break;
+    case kDialVoices:
+        dis.voicecount = (int)v;
+        dis.channels_changed();
+        midi_config();
+        break;
+    case kDialBend:
+        dis.midi_bend_range = v;
+        midi_config();
+        break;
+    case kDialVol:
+        if ((int)(volume_linear + 0.5f) != (int)v) MidiSend3(MIDI_CONTROL_CHANGE | dis.control_channel(), MIDI_C_MAIN_VOLUME, (int)v);
+        set_volume(v);
+        break;
+    case kDialSustain:
+        *dis.synth_pedal() = v;
+        pedal.send(v * 128 * 4, dis.control_channel());
+        break;
+    case kDialRate: config.message_interval = (int)v; break;
+    case kDialFine: dis.note_offset = dis.tuning_note_offset + v / 100.0f; break;
+    default: return;
+    }
+    update_leds();
+}
+
+// StcT 255: the dials, their ranges and steps (what dial_steps clamps to)
+static void dial_list(BaseSequentialStream* out) {
+    char lo[16], hi[16], st[16];
+    for (int d = 0; d < kDials; d++) {
+        if (d == kDialBend) {
+            chprintf(out, "T dial %d %s values 12 24 48 96\r\n", d, dial_names[d]);
+            continue;
+        }
+        const int decimals = d == kDialSustain ? 3 : 2;
+        const bool fractional = d == kDialSustain || d == kDialFine;
+        const float min_v = d == kDialFine ? -100.0f : (d == kDialCh || d == kDialVoices || d == kDialRate) ? 1.0f : 0.0f;
+        const float max_v = d == kDialCh ? 16.0f : d == kDialVoices || d == kDialRate ? 15.0f : d == kDialVol ? 127.0f : d == kDialSustain ? 1.0f : 100.0f;
+        const float step_v = d == kDialSustain ? 0.001f : d == kDialFine ? 3.125f : 1.0f;
+        if (fractional) {
+            put_fixed(lo, sizeof lo, min_v, decimals);
+            put_fixed(hi, sizeof hi, max_v, decimals);
+            put_fixed(st, sizeof st, step_v, 3);
+        } else {
+            chsnprintf(lo, sizeof lo, "%d", (int)min_v);
+            chsnprintf(hi, sizeof hi, "%d", (int)max_v);
+            chsnprintf(st, sizeof st, "%d", (int)step_v);
+        }
+        chprintf(out, "T dial %d %s %s %s %s\r\n", d, dial_names[d], lo, hi, st);
+    }
+    chprintf(out, "T end\r\n");
+}
+
+void synth_dial_set(int dial, float value, void* chp) {
+    BaseSequentialStream* out = (BaseSequentialStream*)chp;
+    if (dial == 255) {
+        dial_list(out);
+        return;
+    }
+    const bool ok = dial >= 0 && dial < kDials && value == value;
+    const int steps = ok ? dial_steps(dial, value) : 0;
+    if (!ok || !messaging::send(Source::internal, IDI_SET_DIAL, dial, steps)) {
+        chprintf(out, "T err %d\r\n", dial);
+        return;
+    }
+    const float v = dial_value(dial, steps);
+    // as StcY prints it: the integers as integers, sustain with 3 decimals, fine with 2
+    char buf[16];
+    if (dial == kDialSustain) put_fixed(buf, sizeof buf, v, 3);
+    else if (dial == kDialFine) put_fixed(buf, sizeof buf, v, 2);
+    else chsnprintf(buf, sizeof buf, "%d", (int)v);
+    chprintf(out, "T %s %s\r\n", dial_names[dial], buf);
+}
+
 int synth_message(int size, int* msg) {
     static float note_offset_old;
     float fmsg[7];
@@ -1628,6 +1763,7 @@ int synth_message(int size, int* msg) {
 
     if (src == ID_INTERNAL) {  // requests queued for this thread: StcK, MIDI in, its tick
         if (id == IDI_SETTINGS_KEY && size >= 1) settings_key_press(msg[0]);
+        if (id == IDI_SET_DIAL && size >= 2) dial_apply(msg[0], msg[1]);
         if (id == IDI_MIDI_IN && size >= 3) midi_in_message(msg[0], msg[1], msg[2]);
         if (id == IDI_MIDI_IN_TICK) dis.synth_in.tick(dis);
         if (id == IDI_UMP_OUT_RETRY) (void)dis.ump_offs_flush();

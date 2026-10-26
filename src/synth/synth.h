@@ -107,6 +107,12 @@ void synth_tuning_print(void *chp);
 // (StcK): queued for the key handling thread. Returns 0 if the id isn't allowed (the whitelist is
 // in synth_control.cpp) or the queue is full, 1 if queued.
 int synth_settings_key(int id);
+// Set a settings dial from the USB console (StcT) as the dial on the instrument would, to `value`
+// in the unit StcY shows it in; the dials: 0 ch, 1 voices, 2 bend, 3 vol, 4 sustain, 5 rate,
+// 6 fine (synth_control.cpp, synth_dial_set). Clamped to the dial's own range, queued for the key
+// handling thread, and answered with the value set ("T <name> <value>", the StcY name), or
+// "T err <dial>" for no such dial or no number. Dial 255 lists the dials with their ranges.
+void synth_dial_set(int dial, float value, void *chp);
 // The settings-key layout (console command StcX, read only): what every key does with Settings
 // held, one line per key, format in synth_control.cpp (settings_key_table, settings_keys.hpp).
 void synth_settings_keys_print(void *chp);

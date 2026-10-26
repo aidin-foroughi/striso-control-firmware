@@ -993,6 +993,62 @@ static void t_sc27_dials() {
 	EXPECT(last_r >= 0 && last_g >= 0 && last_b >= 0, "tilt -2 -> led %d %d %d", last_r, last_g, last_b);
 }
 
+// StcT: the settings dials set from the console (synth_dial_set) as turning them does: the same
+// variables and MIDI messages, clamped to each dial's range; no such dial or no number: nothing
+static void t_console_dials() {
+	config_but(2, 0, 0); // Normal MIDI mode
+	synth_dial_set(0, 5.0f, nullptr);
+	EXPECT(dis.midi_channel_offset == 4, "ch 5: offset %d", dis.midi_channel_offset);
+	synth_dial_set(0, 40.0f, nullptr);
+	EXPECT(dis.midi_channel_offset == 15, "ch 40: offset %d (16 at most)", dis.midi_channel_offset);
+	synth_dial_set(0, 1.0f, nullptr);
+	config_but(0, 0, 0); // MPE
+	synth_dial_set(1, 20.0f, nullptr);
+	EXPECT(dis.voicecount == 15, "voices 20: %d (15 at most)", dis.voicecount);
+	synth_dial_set(1, 4.4f, nullptr);
+	EXPECT(dis.voicecount == 4, "voices 4.4: %d", dis.voicecount);
+	synth_dial_set(2, 30.0f, nullptr);
+	EXPECT(dis.midi_bend_range == 24, "bend 30: %g (the dial's nearest: 24)", dis.midi_bend_range);
+	synth_dial_set(2, 200.0f, nullptr);
+	EXPECT(dis.midi_bend_range == 96, "bend 200: %g", dis.midi_bend_range);
+	size_t m0 = midi_log.size();
+	synth_dial_set(3, 100.0f, nullptr);
+	EXPECT(volume_linear == 100.0f, "vol 100: %g", volume_linear);
+	EXPECT(count_midi(m0, 0xf0, 0xb0, MIDI_C_MAIN_VOLUME) == 1, "vol 100: one CC 7");
+	EXPECT(midi_log.size() > m0 && midi_log.back().size() == 3 && midi_log.back()[2] == 100, "vol 100: CC 7 = 100");
+	m0 = midi_log.size();
+	synth_dial_set(3, 100.2f, nullptr);
+	EXPECT(count_midi(m0, 0xf0, 0xb0, MIDI_C_MAIN_VOLUME) == 0, "the same volume again: no CC 7");
+	synth_dial_set(3, -5.0f, nullptr);
+	EXPECT(volume_linear == 0.0f, "vol -5: %g", volume_linear);
+	synth_dial_set(4, 0.5f, nullptr);
+	EXPECT(std::fabs(*dis.synth_pedal() - 0.5f) < 1e-6f, "sustain 0.5: %g", *dis.synth_pedal());
+	synth_dial_set(4, 3.0f, nullptr);
+	EXPECT(*dis.synth_pedal() == 1.0f, "sustain 3: %g (1 at most)", *dis.synth_pedal());
+	synth_dial_set(5, 0.0f, nullptr);
+	EXPECT(config.message_interval == 1, "rate 0: %d", config.message_interval);
+	synth_dial_set(5, 99.0f, nullptr);
+	EXPECT(config.message_interval == 15, "rate 99: %d", config.message_interval);
+	synth_dial_set(6, 10.0f, nullptr); // 3 steps of 1/32 semitone: 9.375 cents
+	EXPECT(std::fabs((dis.note_offset - dis.tuning_note_offset) * 100.0f - 9.375f) < 1e-3f, "fine 10: %g cents",
+	       (dis.note_offset - dis.tuning_note_offset) * 100.0f);
+	synth_dial_set(6, -500.0f, nullptr);
+	EXPECT(std::fabs((dis.note_offset - dis.tuning_note_offset) * 100.0f + 100.0f) < 1e-3f, "fine -500: %g cents",
+	       (dis.note_offset - dis.tuning_note_offset) * 100.0f);
+	// refused: nothing changes
+	const int interval = config.message_interval;
+	synth_dial_set(7, 3.0f, nullptr);
+	synth_dial_set(5, NAN, nullptr);
+	synth_dial_set(-1, 3.0f, nullptr);
+	EXPECT(config.message_interval == interval, "a refused StcT changed the rate: %d", config.message_interval);
+	// the list (dial 255) changes nothing
+	synth_dial_set(255, 0.0f, nullptr);
+	EXPECT(config.message_interval == interval, "the list changed the rate: %d", config.message_interval);
+	// the same as the instrument's dial: the volume knob's CC 7 and the console's are one message
+	config_but(51, 1, -1.0f); // the knob a step down (8 units)
+	EXPECT(volume_linear == 0.0f, "the knob below 0: %g", volume_linear);
+}
+
 // SC-29: CC65 (portamento) is on at >= 64 only
 static void t_sc29_cc65() {
 	midi_in(0xB0, 65, 1);
@@ -1811,6 +1867,7 @@ static const Scenario scenarios[] = {
     {"sc25_midiparam_first", t_sc25_midiparam_first},
     {"sc27_dials", t_sc27_dials},
     {"sc29_cc65", t_sc29_cc65},
+    {"console_dials", t_console_dials},
     {"sc30_mode_messages", t_sc30_mode_messages},
     {"sc31_steal_dup", t_sc31_steal_dup},
     {"sc35_tuning_overflow", t_sc35_tuning_overflow},

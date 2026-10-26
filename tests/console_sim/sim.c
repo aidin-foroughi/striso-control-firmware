@@ -243,6 +243,10 @@ void sim_init(void) {
 /* ---- stand-ins with the real functions' contracts ---- */
 volatile synth_load_t synth_load;
 int synth_settings_key(int id) { sim_logf("settings_key(%d)\n", id); return id >= 0 && id < 68; }
+void synth_dial_set(int dial, float value, void *chp) {
+    sim_logf("dial_set(%d, %g)\n", dial, (double)value);
+    chprintf((BaseSequentialStream *)chp, "T %d\r\n", dial);
+}
 int synth_touch_count(void) { return 5; }
 static float touch_v[5];
 const char *synth_touch_info(int i, float *lo, float *hi) {
