@@ -29,6 +29,25 @@ mkdir -p "$dist"
 start=$SECONDS
 step() { printf '\n== %s (%d s)\n' "$*" $((SECONDS - start)); }
 
+# Every tracked script (a file starting with #!) executable in git: CI checks out the modes git
+# records, and a Windows checkout (core.filemode=false) neither shows nor records a lost +x.
+step "scripts executable in git"
+listing="$(mktemp)"
+git -C "$FWDIR" ls-files -s -z > "$listing" || { echo "git ls-files failed" >&2; exit 1; }
+noexec=()
+while IFS= read -r -d '' entry; do
+  mode="${entry%% *}" path="${entry#*$'\t'}"
+  [ "$mode" = 100644 ] || continue
+  [ "$(head -c 2 "$FWDIR/$path" 2>/dev/null | tr -d '\0')" = '#!' ] && noexec+=("$path")
+done < "$listing"
+rm -f "$listing"
+if [ ${#noexec[@]} -gt 0 ]; then
+  printf '  not executable in git (mode 100644): %s\n' "${noexec[@]}" >&2
+  echo "  fix: git update-index --chmod=+x <file>, then commit" >&2
+  exit 1
+fi
+echo "  every script with a #! is mode 100755"
+
 for voice in all strisy; do
   step "firmware VOICE=$voice"
   "$HERE/build.sh" VOICE="$voice"
