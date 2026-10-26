@@ -86,6 +86,9 @@ void synth_engines_report(void* chp);
 void synth_ump_out_stats(uint32_t* drops, uint32_t* held_back, uint32_t* offs_retried, int* offs_pending);
 // switch to voice n at the next audio block; returns 0 if n is out of range
 int synth_select_voice(int n);
+// the voice entry from its preset, as its factory preset: its live edits of this session forgotten
+// (synth_select_voice brings them back); 0: no such entry
+int synth_open_voice(int n);
 // The engine with this id in the voice list (linked in or loaded, alike): its colour (0xrrggbb)
 // and its short name (at most 6 characters), from its descriptor; 0 and NULL when the voice list
 // has no such engine.

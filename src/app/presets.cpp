@@ -141,7 +141,7 @@ void names(BaseSequentialStream* out, const char* what, const preset::Str<preset
 void open(BaseSequentialStream* out, uint16_t id) {
 	if (id >= synth_presets::kFactory) {
 		const int n = synth_presets::entry_of(id);
-		if (n < 0 || !synth_select_voice(n)) {
+		if (n < 0 || !synth_open_voice(n)) {
 			if (out) chprintf(out, "O err no preset %u\r\n", static_cast<unsigned>(id));
 			return;
 		}

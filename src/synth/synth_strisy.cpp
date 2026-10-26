@@ -171,6 +171,7 @@ static constexpr int DEFAULT_ENGINE = 0;
 static awva::VoiceControls controls_vc[VOICECOUNT];
 static awva::GlobalControls controls_g;
 static volatile int voice_request = 0; // entry to switch to, set by synth_select_voice()
+static volatile int fresh_entry = -1;  // synth_open_voice: this entry from its preset, its live edits forgotten
 static int voice_current = -1;         // entry running in the synth thread
 static volatile int engine_live = -1;  // the engine whose object the arena holds, -1 during a switch
 
@@ -262,13 +263,66 @@ static constexpr int PARAM_QUEUE = 64;
 static std::array<ParamWrite, PARAM_QUEUE> param_queue;
 static volatile uint32_t param_head, param_tail; // single producer (USB), single consumer (synth)
 
+// Live edits per voice entry, for the session: the values the live writes (synth_param_set: the
+// console's Q, the dials) give a voice's parameters are kept when the voice is switched away and
+// set again when it comes back. RAM only: a save writes what plays, a restart forgets them. A
+// sound preset loaded onto a voice replaces its edits. All in the synth thread.
+static constexpr int EDIT_PARAMS = awva::preset::MAX_PARAMS;
+struct KeptEdit {
+	uint16_t entry;
+	uint8_t index;
+	float value;
+};
+static constexpr int EDIT_POOL = 256; // (about 2.5 voices' worth of every parameter)
+static KeptEdit edit_pool[EDIT_POOL]; // by when they were kept, oldest first
+static int edit_count;
+static uint32_t edited_now[(EDIT_PARAMS + 31) / 32]; // the current voice's parameters written since it came
+
+static void mark_edited(int i) {
+	if (i >= 0 && i < EDIT_PARAMS) edited_now[i / 32] |= 1u << (i % 32);
+}
+
+static void forget_edits(int entry) {
+	int w = 0;
+	for (int r = 0; r < edit_count; r++)
+		if (edit_pool[r].entry != entry) edit_pool[w++] = edit_pool[r];
+	edit_count = w;
+}
+
+// the voice leaving: its written parameters' values as they are now (engine k is still live)
+static void keep_edits(int entry, int k) {
+	forget_edits(entry);
+	const int count = engine_param_count(k);
+	for (int i = 0; i < count && i < EDIT_PARAMS; i++) {
+		if (!(edited_now[i / 32] & (1u << (i % 32)))) continue;
+		const float* p = engine_param_ptr(k, i);
+		if (!p) continue;
+		if (edit_count == EDIT_POOL) forget_edits(edit_pool[0].entry); // full: the voice kept longest ago
+		edit_pool[edit_count++] = {static_cast<uint16_t>(entry), static_cast<uint8_t>(i), *p};
+	}
+	memset(edited_now, 0, sizeof edited_now);
+}
+
+// the voice coming (engine k just started on its preset): its kept values again
+static void restore_edits(int entry, int k) {
+	for (int r = 0; r < edit_count; r++) {
+		if (edit_pool[r].entry != entry) continue;
+		engine_set_param(k, edit_pool[r].index, edit_pool[r].value);
+		mark_edited(edit_pool[r].index);
+	}
+}
+
 // apply queued writes; called from the synth thread at the start of a block
 static void apply_params(int engine) {
 	while (param_tail != param_head) {
 		const ParamWrite w = param_queue[param_tail % PARAM_QUEUE];
 		// NaN ignored, clamped to [min, max], rounded unless continuous (strisy::write_param)
-		if (w.target == 0) engine_set_param(engine, w.index, w.value);
-		else (void)fx_engine.set_param(w.index, w.value);
+		if (w.target == 0) {
+			engine_set_param(engine, w.index, w.value);
+			mark_edited(w.index);
+		} else {
+			(void)fx_engine.set_param(w.index, w.value);
+		}
 		param_tail = param_tail + 1;
 	}
 }
@@ -361,20 +415,32 @@ static void synthThread(void* arg) { // THE SYNTH THREAD
 		chEvtWaitOne(1);
 		rtcnt_t t_start = chSysGetRealtimeCounterX();
 
-		// switch voices between blocks; the new one starts from a clean state (and a sound preset
-		// loaded onto it starts from one too, synth_presets::load)
+		// switch voices between blocks; the new one starts from a clean state with its live edits of
+		// this session (a sound preset loaded onto it starts from one too, synth_presets::load,
+		// and replaces them)
 		int req = voice_request;
 		const bool load = load_pending != 0 && load_entry == req;
-		if (req != voice_current || load) {
+		const bool fresh = fresh_entry == req;
+		if (req != voice_current || load || fresh) {
+			if (voice_current >= 0 && engine_live >= 0) {
+				if (req != voice_current) keep_edits(voice_current, engine_live);
+				else memset(edited_now, 0, sizeof edited_now); // (a preset onto the voice that plays)
+			}
 			engine_live = -1;
 			engine_init(entries[req].engine);
 			if (entries[req].preset >= 0) engine_set_preset(entries[req].engine, entries[req].preset);
 			voice_current = req;
 			engine_live = entries[req].engine; // (before the load: it reads the new object's values)
 			if (load) {
+				forget_edits(req);
 				apply_load(entries[req].engine);
 				load_pending = 0;
+			} else if (fresh) {
+				forget_edits(req);
+			} else {
+				restore_edits(req, entries[req].engine);
 			}
+			if (fresh) fresh_entry = -1;
 		}
 		apply_params(entries[voice_current].engine);
 		engine_process(entries[voice_current].engine, output0);
@@ -479,6 +545,12 @@ int synth_select_voice(int n) {
 	loaded_entry = -1;
 	voice_request = n;
 	return 1;
+}
+
+int synth_open_voice(int n) {
+	if (n < 0 || n >= num_entries) return 0;
+	fresh_entry = n; // (before the request: the synth thread sees both at once)
+	return synth_select_voice(n);
 }
 
 // the engine number of the engine with this id (its first entry's), -1: not in the voice list

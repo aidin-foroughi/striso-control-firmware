@@ -366,3 +366,68 @@ TEST_CASE("presets: a settings preset's sound (sound = an id): a user preset, a 
 	REQUIRE(lines(d.cmd("O" + le16(cello), 60)).size() == 1);
 	CHECK(voice_of(b) == voice_of(d));
 }
+
+TEST_CASE("presets: live edits survive a voice switch for the session, a preset opened onto the voice replaces them, a restart forgets them") {
+	vt::Board b;
+	const auto open = [&b](const char* engine, const char* title) {
+		const uint16_t id = id_of(b, engine, title);
+		REQUIRE(id != 0);
+		REQUIRE(lines(b.cmd("O" + le16(id), 60)).size() == 1);
+		return voice_of(b);
+	};
+	const auto to = [&b](int entry) {
+		REQUIRE(sv_select_voice(b.b, entry) == 0);
+		b.run_ms(20);
+		REQUIRE(voice_of(b) == entry);
+	};
+	// a parameter the presets set (cello's and violin's differ): those a switch used to reset
+	const int violin = open("bowed", "violin");
+	const std::vector<std::string> violin_fresh = values(b);
+	const int cello = open("bowed", "cello");
+	const std::vector<std::string> fresh = values(b);
+	REQUIRE(fresh.size() == violin_fresh.size());
+	size_t k = 0;
+	while (k < fresh.size() && fresh[k] == violin_fresh[k]) k++;
+	REQUIRE(k < fresh.size());
+	// edits: that parameter to violin's value, through Q (target 0)
+	const auto edit = [&b, &violin_fresh, k]() {
+		std::istringstream line(violin_fresh.at(k));
+		std::string idx, name, group, lo, hi, value;
+		line >> idx >> name >> group >> lo >> hi >> value;
+		const uint32_t bits = std::stoul(value, nullptr, 16);
+		std::string q = "StcQ";
+		q += '\0';
+		q += static_cast<char>(std::stoi(idx));
+		for (int i = 0; i < 4; i++) q += static_cast<char>((bits >> (8 * i)) & 0xff);
+		b.send(q, 40);
+	};
+	edit();
+	const std::vector<std::string> edited = values(b);
+	REQUIRE(edited != fresh);
+	REQUIRE(edited[k] == violin_fresh[k]);
+	const int pad = open("va", "pad");
+	const std::vector<std::string> pad_fresh = values(b);
+	// back: the edit again; the other voices as they were
+	to(cello);
+	CHECK(values(b) == edited);
+	to(violin);
+	CHECK(values(b) == violin_fresh);
+	to(pad);
+	CHECK(values(b) == pad_fresh);
+	to(cello);
+	CHECK(values(b) == edited);
+	// a preset opened onto the voice: its values, the edit gone (and gone after a switch too)
+	CHECK(open("bowed", "cello") == cello);
+	CHECK(values(b) == fresh);
+	to(pad);
+	to(cello);
+	CHECK(values(b) == fresh);
+	// a restart forgets them (they are not saved)
+	edit();
+	REQUIRE(values(b) == edited);
+	to(pad);
+	sv_test(b.b, SV_TEST_RESET, 0);
+	b.run_ms(1500);
+	to(cello);
+	CHECK(values(b) == fresh);
+}

@@ -1101,6 +1101,9 @@ int synth_select_voice(int n) {
 	return n == 0;
 }
 
+// no live edits kept here: the same as a switch
+int synth_open_voice(int n) { return synth_select_voice(n); }
+
 // the Faust synth has no engines with a descriptor (its one voice, "faust", is on no voice key)
 uint32_t synth_engine_colour(const char* engine) {
 	(void)engine;
