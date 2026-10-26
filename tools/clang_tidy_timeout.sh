@@ -1,8 +1,9 @@
 #!/bin/sh
 # clang-tidy with a time limit per file, for tools/tidy.sh (run-clang-tidy -clang-tidy-binary): a check
 # that doesn't terminate fails the tidy gate in minutes, naming the file, instead of hanging it.
-# TIDY_FILE_TIMEOUT: the limit in seconds (default 300; a file takes seconds normally).
-limit="${TIDY_FILE_TIMEOUT:-300}"
+# TIDY_FILE_TIMEOUT: the limit in seconds (default 900: the slowest file, awva's sdk/tests/contract.cpp,
+# takes about 300 s alone and more under the gate's parallel load; most take seconds).
+limit="${TIDY_FILE_TIMEOUT:-900}"
 timeout "$limit" clang-tidy-15 "$@"
 rc=$?
 if [ "$rc" -eq 124 ]; then

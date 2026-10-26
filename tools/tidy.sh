@@ -10,8 +10,9 @@
 # 15's dataflow analysis for it doesn't terminate on awva's sdk/tools/awva_render.cpp at awva f701fcc
 # (step 9; alone it ran 1 h 50 min), as on test_config_store.cpp; every other check takes seconds
 # there. Bring it back with a clang-tidy that bounds the analysis (LLVM 16 and later).
-# Each file has a time limit (tools/clang_tidy_timeout.sh, TIDY_FILE_TIMEOUT, 300 s): a check that
-# doesn't terminate fails the gate in minutes, naming the file.
+# Each file has a time limit (tools/clang_tidy_timeout.sh, TIDY_FILE_TIMEOUT, 900 s: awva's
+# sdk/tests/contract.cpp takes about 300 s alone): a check that doesn't terminate fails the gate in
+# minutes, naming the file.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 source "$HERE/docker_env.sh"
