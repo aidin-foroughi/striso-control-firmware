@@ -16,12 +16,15 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstdint>
 #include <cstring>
+#include <initializer_list>
 #include <limits>
 #include <fstream>
 #include <regex>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "board.h"
@@ -79,6 +82,16 @@ struct Session {
 		sv_advance_ms(bd.b, ms);
 		const std::string r = bd.read();
 		text += "~ key " + note + "\n" + masked(show(r, true));
+		if (!r.empty() && text.back() != '\n') text += "\n";
+	}
+	// control changes from a MIDI controller (USB-MIDI packets, cable 0)
+	void ccs(const std::string& what, int channel, std::initializer_list<std::pair<int, int>> cc, int ms = 30) {
+		std::vector<uint8_t> p;
+		for (const auto& [c, v] : cc) p.insert(p.end(), {0x0b, static_cast<uint8_t>(0xb0 | channel), static_cast<uint8_t>(c), static_cast<uint8_t>(v)});
+		REQUIRE(sv_midi_write(bd.b, p.data(), static_cast<int32_t>(p.size())) == static_cast<int32_t>(p.size()));
+		sv_advance_ms(bd.b, ms);
+		const std::string r = bd.read();
+		text += "~ midi " + what + "\n" + masked(show(r, true));
 		if (!r.empty() && text.back() != '\n') text += "\n";
 	}
 };
@@ -243,6 +256,22 @@ TEST_CASE("protocol: StcT, the settings dials set from the console: clamped, ans
 	s.send(dial(3, std::numeric_limits<float>::quiet_NaN()));
 	s.cmd("Y");
 	check_transcript("dials", s.text);
+}
+
+TEST_CASE("protocol: a MIDI controller's CCs leave the instrument's configuration (StcY) as it was") {
+	Session s;
+	s.cmd("Y");
+	const std::string before = s.bd.cmd("Y");
+	// another Striso's motion (CC 16 .. 19, 80 .. 82, channel 1) and its volume knob; a
+	// controller's knobs on the CCs the board once took as its configuration, on two channels
+	s.ccs("a board's motion", 0, {{16, 70}, {17, 90}, {18, 110}, {19, 3}, {80, 20}, {81, 100}, {82, 64}, {16, 0}, {17, 127}});
+	s.ccs("a board's volume knob", 0, {{7, 20}});
+	for (int ch : {0, 1})
+		s.ccs("knobs on channel " + std::to_string(ch + 1), ch,
+		    {{7, 127}, {16, 5}, {17, 90}, {18, 0}, {18, 127}, {65, 127}, {70, 0}, {70, 9}, {71, 0}, {71, 12}, {72, 99}, {73, 99}, {75, 127}});
+	s.cmd("Y");
+	CHECK(s.bd.cmd("Y") == before);
+	check_transcript("controller_ccs", s.text);
 }
 
 TEST_CASE("protocol: StcK's whitelist: every settings key, ok or refused") {

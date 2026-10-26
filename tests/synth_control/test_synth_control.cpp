@@ -1061,14 +1061,35 @@ static void t_console_dials() {
 	EXPECT(volume_linear == 0.0f, "the knob below 0: %g", volume_linear);
 }
 
-// SC-29: CC65 (portamento) is on at >= 64 only
+// SC-29: a controller's CC65 doesn't set the instrument's portamento (it once did, at >= 64)
 static void t_sc29_cc65() {
-	midi_in(0xB0, 65, 1);
-	EXPECT(dis.portamento == 0, "CC65=1: portamento %d", dis.portamento);
-	midi_in(0xB0, 65, 64);
-	EXPECT(dis.portamento == 1, "CC65=64: portamento %d", dis.portamento);
-	midi_in(0xB0, 65, 63);
-	EXPECT(dis.portamento == 0, "CC65=63: portamento %d", dis.portamento);
+	for (int v : {1, 64, 127, 63}) {
+		midi_in(0xB0, 65, (uint8_t)v);
+		EXPECT(dis.portamento == 0, "CC65=%d: portamento %d", v, dis.portamento);
+	}
+}
+
+// a controller's CCs never set the instrument's configuration: CC 7, 16 .. 18, 65, 70, 71, 75 (the
+// volume, the motion and message intervals, the note offset, portamento, the MIDI pressure and x
+// mappings, the bend sensitivity) on any channel, in each MIDI mode
+static void t_mi_config_ccs() {
+	for (midi_mode_t mode : {MIDI_MODE_MPE, MIDI_MODE_POLY}) {
+		set_midi_mode(mode);
+		const int mint = config.message_interval, smi = config.send_motion_interval, port = dis.portamento;
+		const int mp = config.midi_pres, mpp = config.mpe_pres, mx = config.midi_x, mpx = config.mpe_x;
+		const float sno = dis.start_note_offset, no = dis.note_offset, bs = dis.bend_sensitivity;
+		for (uint8_t ch : {0, 1, 9})
+			for (uint8_t cc : {7, 16, 17, 18, 65, 70, 71, 72, 73, 75})
+				for (uint8_t v : {0, 9, 64, 127}) midi_in((uint8_t)(0xB0 | ch), cc, v);
+		EXPECT(config.message_interval == mint, "mode %d: message_interval %d (was %d)", (int)mode, config.message_interval, mint);
+		EXPECT(config.send_motion_interval == smi, "mode %d: send_motion_interval %d (was %d)", (int)mode, config.send_motion_interval, smi);
+		EXPECT(dis.portamento == port, "mode %d: portamento %d (was %d)", (int)mode, dis.portamento, port);
+		EXPECT(config.midi_pres == mp && config.mpe_pres == mpp, "mode %d: pressure CC %d/%d (were %d/%d)", (int)mode, config.midi_pres, config.mpe_pres, mp, mpp);
+		EXPECT(config.midi_x == mx && config.mpe_x == mpx, "mode %d: x CC %d/%d (were %d/%d)", (int)mode, config.midi_x, config.mpe_x, mx, mpx);
+		EXPECT(dis.start_note_offset == sno && dis.note_offset == no, "mode %d: note offset %g/%g (was %g/%g)", (int)mode, dis.start_note_offset, dis.note_offset, sno, no);
+		EXPECT(dis.bend_sensitivity == bs, "mode %d: bend sensitivity %g (was %g)", (int)mode, dis.bend_sensitivity, bs);
+	}
+	set_midi_mode(MIDI_MODE_MPE);
 }
 
 // SC-30: the MCM is only for the lower zone (channel 1); CC126 never runs past channel 16
@@ -1879,6 +1900,7 @@ static const Scenario scenarios[] = {
     {"sc25_midiparam_first", t_sc25_midiparam_first},
     {"sc27_dials", t_sc27_dials},
     {"sc29_cc65", t_sc29_cc65},
+    {"mi_config_ccs", t_mi_config_ccs},
     {"console_dials", t_console_dials},
     {"sc30_mode_messages", t_sc30_mode_messages},
     {"sc31_steal_dup", t_sc31_steal_dup},
