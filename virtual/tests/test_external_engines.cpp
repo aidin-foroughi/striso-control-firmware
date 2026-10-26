@@ -15,6 +15,7 @@
 
 #include "doctest/doctest.h"
 #include "awva_sdk/performance.h"
+#include "nsc/load.h"
 #include "nsc/nsc.h"
 #include "striso_virtual.h"
 
@@ -234,4 +235,19 @@ TEST_CASE("external engines: Stce reports every library file, loaded or refused,
 	std::string want = ss.str();
 	want.erase(std::remove(want.begin(), want.end(), '\r'), want.end());
 	CHECK(text == want);
+}
+
+TEST_CASE("external engines: strisy takes 44100 Hz up (below 32 kHz it goes non-finite)") {
+	nsc_library lib{};
+	REQUIRE(nsc_load((std::string(NSC_COMPONENT_DIR) + "/strisy" + lib_ext()).c_str(), &lib) == 0);
+	const nsc_desc& d = *lib.c->desc;
+	CHECK(d.min_rate == 44100);
+	std::vector<uint8_t> state(d.state_bytes + 64), fast(d.fast_bytes + 64), large(d.large_bytes + 64);
+	const auto aligned = [](std::vector<uint8_t>& m) { return static_cast<void*>(m.data() + (64 - reinterpret_cast<uintptr_t>(m.data()) % 64) % 64); };
+	CHECK(lib.c->init(aligned(state), aligned(fast), aligned(large), 11025, NV) == -1);
+	CHECK(lib.c->init(aligned(state), aligned(fast), aligned(large), 32000, NV) == -1);
+	CHECK(lib.c->init(aligned(state), aligned(fast), aligned(large), 44099, NV) == -1);
+	CHECK(lib.c->init(aligned(state), aligned(fast), aligned(large), 44100, NV) == 0);
+	// (finite at 44100: awva's component test and the conformance suite play every engine at its min_rate)
+	nsc_unload(&lib);
 }
