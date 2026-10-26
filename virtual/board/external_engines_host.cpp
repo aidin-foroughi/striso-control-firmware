@@ -32,7 +32,7 @@ namespace {
 struct Loaded {
 	void* handle = nullptr;
 	nsc_instance in{};
-	std::vector<strisy::ParamDesc> params;
+	std::vector<awva::ParamDesc> params;
 	std::vector<float> values;
 	SynthExternal x{};
 	std::filesystem::path temp; // a slot's image as a file (deleted after the unload)
@@ -135,7 +135,7 @@ void try_load(Outcome& o, const std::filesystem::path& p, const nscpkg::ModuleHe
 	}
 	const nsc_desc& d = *c->desc;
 	for (int i = 0; i < d.num_params; i++)
-		l->params.push_back({d.params[i].name, d.params[i].group, d.params[i].min, d.params[i].max, static_cast<strisy::ParamKind>(d.params[i].kind)});
+		l->params.push_back({d.params[i].name, d.params[i].group, d.params[i].min, d.params[i].max, static_cast<awva::ParamKind>(d.params[i].kind)});
 	l->values.assign(static_cast<size_t>(d.num_params) + 1, 0.0f);
 	l->x = {c, l->in.state, l->in.stream, l->in.bulk, l->params.data(), l->values.data(), -1, 0, 0};
 	o.loaded = l;

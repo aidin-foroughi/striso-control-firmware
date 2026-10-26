@@ -35,6 +35,8 @@
 
 namespace strisy {
 
+using namespace awva; // (the shared DSP: real, BLOCK, the math, the SVF)
+
 // silent voices are skipped (host experiments: -DSTRISY_GATING=0 runs every voice all the time)
 #ifdef STRISY_GATING
 static constexpr bool GATING = STRISY_GATING;

@@ -22,7 +22,7 @@ modal::Engine* fresh() {
 }
 
 float* tremrate(modal::Engine& e) {
-	using EP = strisy::EngineParams<modal::Engine>;
+	using EP = awva::EngineParams<modal::Engine>;
 	for (int i = 0; i < EP::count; i++)
 		if (std::strcmp(EP::desc(i)->name, "tremrate") == 0) return EP::ptr(e, i);
 	return nullptr;

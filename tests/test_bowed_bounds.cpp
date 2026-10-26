@@ -113,10 +113,10 @@ Result fuzz(double secs, uint32_t seed) {
 			g.sustain = wild(0, 1);
 		}
 		if (rnd() < 0.05f) bowed::set_preset(e, static_cast<int>(rnd() * 12) - 1);
-		using EP = strisy::EngineParams<bowed::Engine>;
+		using EP = awva::EngineParams<bowed::Engine>;
 		for (int k = 0; k < 2; k++) {
 			const int i = static_cast<int>(rnd() * EP::count) % EP::count;
-			const strisy::ParamDesc* d = EP::desc(i);
+			const awva::ParamDesc* d = EP::desc(i);
 			const float x = rnd() < 0.9f ? d->min + rnd() * (d->max - d->min) : wild(-1e3f, 1e3f);
 			*EP::ptr(e, i) = x;
 			EP::changed(e, i);
