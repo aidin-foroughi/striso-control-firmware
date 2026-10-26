@@ -17,6 +17,7 @@
 #include "doctest/doctest.h"
 #include "nsc/package.h"
 #include "striso_virtual.h"
+#include "test_packages.h"
 
 namespace {
 
@@ -56,9 +57,9 @@ std::string install(sv_board* b, const std::vector<uint8_t>& pkg, int64_t announ
 	const uint32_t n = static_cast<uint32_t>(announce < 0 ? static_cast<int64_t>(pkg.size()) : announce);
 	std::string cmd = "Stcis";
 	for (int i = 0; i < 4; i++) cmd += static_cast<char>((n >> (8 * i)) & 0xff);
-	sv_console_write(b, reinterpret_cast<const uint8_t*>(cmd.data()), static_cast<int32_t>(cmd.size()));
-	sv_console_write(b, pkg.data(), static_cast<int32_t>(pkg.size()));
 	std::string out;
+	test_packages::write_all(b, reinterpret_cast<const uint8_t*>(cmd.data()), cmd.size(), out);
+	test_packages::write_all(b, pkg.data(), pkg.size(), out);
 	for (int t = 0; t < ms; t += 100) {
 		sv_advance_ms(b, 100);
 		out += drain(b);
@@ -514,11 +515,11 @@ TEST_CASE("module slots: a presets-only package has nothing for a slot, and is r
 	CHECK(console(a.b, "o") == kEmpty);
 }
 
-TEST_CASE("module slots: a library of a few MB (a sanitizer's build) has room in a slot here") {
+TEST_CASE("module slots: a library of a few MB (a sanitizer's build) has room in a slot, and its package goes in pieces past the host's 4 MB buffer") {
 	Store s;
 	Board a(s);
 	Package p(pkg_path("accordion"));
-	p.resize(3 * 1024 * 1024);
+	p.resize(5 * 1024 * 1024); // (more than the host buffers at once: the upload goes in pieces)
 	const std::string r = install(a.b, p.b);
 	INFO(r.substr(r.size() > 200 ? r.size() - 200 : 0));
 	CHECK(has(r, "m ok 2 accordion "));

@@ -4,6 +4,7 @@
 // ones. The packages are virtual/tests/CMakeLists.txt's (NSC_PACKAGE_DIR/<name>.awvapkg).
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -29,16 +30,38 @@ inline std::vector<uint8_t> bytes(const std::string& file) {
 	return std::vector<uint8_t>(std::istreambuf_iterator<char>(f), {});
 }
 
+// what the board sent so far
+inline std::string read_all(sv_board* b) {
+	uint8_t buf[8192];
+	std::string out;
+	int32_t n;
+	while ((n = sv_console_read(b, buf, sizeof buf)) > 0) out.append(reinterpret_cast<char*>(buf), static_cast<size_t>(n));
+	return out;
+}
+
+// bytes to the console as a host writes a large upload: in pieces its buffer takes (4 MB at most
+// unsent), the board running while it waits; what the board said meanwhile goes to out
+inline void write_all(sv_board* b, const uint8_t* p, size_t n, std::string& out) {
+	for (size_t at = 0; at < n;) {
+		const auto k = static_cast<int32_t>(std::min<size_t>(n - at, 256 * 1024));
+		if (sv_console_write(b, p + at, k) == k) {
+			at += static_cast<size_t>(k);
+			continue;
+		}
+		sv_advance_ms(b, 50);
+		out += read_all(b);
+	}
+}
+
 // Stci with a package's bytes: the replies, once its last line came ("m ok", "m err")
 inline std::string install(sv_board* b, const std::vector<uint8_t>& pkg) {
 	uint8_t buf[8192];
-	while (sv_console_read(b, buf, sizeof buf) > 0) {
-	}
+	(void)read_all(b);
 	std::string cmd = "Stcis";
 	for (int i = 0; i < 4; i++) cmd += static_cast<char>((pkg.size() >> (8 * i)) & 0xff);
-	sv_console_write(b, reinterpret_cast<const uint8_t*>(cmd.data()), static_cast<int32_t>(cmd.size()));
-	sv_console_write(b, pkg.data(), static_cast<int32_t>(pkg.size()));
 	std::string out;
+	write_all(b, reinterpret_cast<const uint8_t*>(cmd.data()), cmd.size(), out);
+	write_all(b, pkg.data(), pkg.size(), out);
 	// (the console takes about 64 KB/s)
 	for (int ms = 0; ms < 2000 + static_cast<int>(pkg.size() / 16); ms += 20) {
 		sv_advance_ms(b, 20);

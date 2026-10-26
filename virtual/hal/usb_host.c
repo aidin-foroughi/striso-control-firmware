@@ -341,7 +341,8 @@ int svh_usb_attached(void) { return U.pullup && U.enumerated; }
 
 int32_t svh_console_write(const uint8_t* bytes, int32_t n) {
 	if (!svh_usb_attached()) return -1;
-	if (bytes_count(&U.con_out) + (size_t)n <= HOST_LIMIT) host_send(&U.con_out, bytes, (size_t)n);
+	if (bytes_count(&U.con_out) + (size_t)n > HOST_LIMIT) return 0; /* (the host's buffer is full: none taken) */
+	host_send(&U.con_out, bytes, (size_t)n);
 	return n;
 }
 

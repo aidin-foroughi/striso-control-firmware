@@ -123,7 +123,9 @@ SV_API int32_t sv_usb_state(sv_board* b);
 SV_API uint32_t sv_usb_generation(sv_board* b);
 
 /* The bulk console: bytes from the host (EP 0x02), as the board's console reads them; bytes to
- * the host (EP 0x82), what the board printed or streamed. SV_ENODEV when not attached. */
+ * the host (EP 0x82), what the board printed or streamed. SV_ENODEV when not attached.
+ * sv_console_write takes all n bytes or none (returns 0): none when the host's bytes not yet sent
+ * would pass 4 MB; write again after the board ran (a large upload goes in pieces). */
 SV_API int32_t sv_console_write(sv_board* b, const uint8_t* bytes, int32_t n);
 SV_API int32_t sv_console_read(sv_board* b, uint8_t* out, int32_t max);
 /* USB MIDI, 4-byte USB-MIDI event packets both ways (the board's MIDI out: MPE, CCs) */
