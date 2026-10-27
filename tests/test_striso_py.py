@@ -1,5 +1,5 @@
 """tools/striso.py without a board: the UF2 checks flash() runs before writing anything, the version
-it expects the board to report afterwards, and the config records (CONFIG.UF2) it reads and writes.
+it expects the board to report afterwards, and the checks of the board-built config (Stcc) it copies.
 
 usage: test_striso_py.py [<firmware.uf2> <expected version>]
   with a firmware UF2 (ctest --preset firmware): it passes check_uf2 (Striso blocks, all inside
@@ -38,32 +38,28 @@ def block(addr, payload, n=0, total=1, family=0xA21E1295):
     return head + payload.ljust(476, b"\0") + struct.pack("<I", 0x0AB16F30)
 
 
-# --- config records: write, read back ------------------------------------------------------------
-recs = [("sGkeyord", "swap    "), ("fCoffA#4", "0.5     "), ("x", "1")]
-data = striso.config_uf2(recs)
-check(len(data) % 512 == 0, "config UF2 is whole blocks")
-parsed = striso.config_parse(data)
-check(parsed == [("sGkeyord", "swap    "), ("fCoffA#4", "0.5     "), ("x       ", "1       ")],
-      f"config round trip: {parsed}")
-check(data[32:48] == b"MConfig v1.0    ", "config starts with MConfig v1.0")
-first_addr = struct.unpack_from("<I", data, 12)[0]
-check(first_addr == striso.CONFIG_START, "config written at 0x08020000")
+# --- the board's CONFIG UF2 (Stcc): what save-touch copies, and what it refuses -----------------------
+def config_reply(blocks, count=None):
+    data = b"".join(blocks)
+    return f"c uf2 {len(data) if count is None else count}\r\n" + "".join(
+        data[i:i + 64].hex() + "\r\n" for i in range(0, len(data), 64)) + "c end\r\n"
+
+
+body = b"MConfig v1.0    iGpreset1       MCfgEnd         ".ljust(256, b"\xff")
+good = [block(striso.CONFIG_START, body, 0, 1)]
+check(striso.config_uf2_from_reply(config_reply(good)) == good[0], "a board-built config is taken as it is")
+check(refused(striso.config_uf2_from_reply, config_reply([block(striso.APP_START, body, 0, 1)])),
+      "a block outside the config sector is refused")
+check(refused(striso.config_uf2_from_reply, config_reply([block(striso.CONFIG_START, body, 0, 1, family=0x12345678)])),
+      "another family is refused")
+check(refused(striso.config_uf2_from_reply, config_reply(good, count=1024)), "a reply whose size isn't its count is refused")
+check(refused(striso.config_uf2_from_reply, config_reply([block(striso.CONFIG_START, body, 1, 1)])),
+      "a block out of order is refused")
 try:
-    striso.config_uf2([("k" * 9, "v")])
-    check(False, "a key over 8 characters is refused")
+    striso.config_uf2_from_reply("c err too large: 9000 records\r\n")
+    check(False, "the board's refusal stops the save")
 except SystemExit:
     pass
-
-# --- the settings striso.py writes: keys and values of the firmware's schema ---------------------
-check(not refused(striso.config_check, {"iGpreset": "1", "fP1presS": "1.25", "fCfacA#4": "0.9"}),
-      "save-touch's settings are accepted")
-check(refused(striso.config_check, {"fP1presX": "1.0"}), "an unknown key is refused")
-check(refused(striso.config_check, {"fP1presS": "1.2.3"}), "a value not of its type is refused")
-check(refused(striso.config_check, {"iGpreset": "one"}), "a text for an integer is refused")
-check(refused(striso.config_check, {"fCfacA#4": "123456789"}), "a value over 8 characters is refused")
-check(striso.SCHEMA.preset_key(1, "presS") == "fP1presS" and striso.SCHEMA.calibration_key("fac", "A#4") == "fCfacA#4",
-      "save-touch's keys")
-check(not refused(striso.config_check, {"sGjack2": "midi"}), "a deprecated setting the firmware still reads")
 check(striso.CONFIG_START == 0x08020000 and striso.CONFIG_END == 0x08040000, "the config sector")
 
 # --- app UF2 checks ----------------------------------------------------------------------------

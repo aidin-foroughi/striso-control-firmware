@@ -277,7 +277,8 @@ def flash(uf2_path, do_backup=True):
 # ---------------------------------------------------------------------------------------------
 # User settings (config) in flash at 0x08020000: 16-byte records, 8-char key + 8-char value, both
 # space padded, between "MConfig "/"v1.0    " and "MCfgEnd ". Same format as Striso's config
-# editor (config_editor/config.htm), written as CONFIG.UF2 through the bootloader drive. The
+# editor (config_editor/config.htm), written as CONFIG.UF2 through the bootloader drive. The board
+# builds the UF2 for a save itself (console Stcc, src/app/config_uf2.hpp): this only checks and copies it. The
 # keys, the address and the markers come from the firmware's schema (src/app/config_schema.hpp,
 # tools/config_schema.py): a setting striso.py writes must be one the firmware reads.
 
@@ -285,71 +286,59 @@ TARGETS = {"voice": 0, "fx": 1, "touch": 2, "keys": 3}
 SCHEMA = Schema()
 CONFIG_START = SCHEMA.flash_address
 CONFIG_END = SCHEMA.flash_address + SCHEMA.flash_size
+STRISO_FAMILY = 0xA21E1295
 
 
-def config_parse(uf2_data):
-    """[(key, value)] from a config UF2 (e.g. the drive's CONFIG.UF2 readback)."""
-    mem = {}
-    for i in range(len(uf2_data) // 512):
-        b = uf2_data[i * 512:(i + 1) * 512]
-        addr, size = struct.unpack("<2I", b[12:20])
-        if CONFIG_START <= addr < CONFIG_END:
-            mem[addr] = b[32:32 + size]
-    data = b"".join(mem[a] for a in sorted(mem))
-    recs = []
-    for o in range(0, len(data) - 15, 16):
-        k, v = data[o:o + 8], data[o + 8:o + 16]
-        if not (32 <= k[0] < 127) or k == SCHEMA.end[0].encode():
-            break
-        if k != SCHEMA.header[0].encode():
-            recs.append((k.decode("ascii", "replace"), v.decode("ascii", "replace")))
-    return recs
+def check_config_uf2(data):
+    """Refuses (SystemExit) a CONFIG UF2 that isn't whole Striso-family blocks, in order, each inside the
+    config sector (the board builds it: Stcc; this is the copier's own check before the drive)."""
+    if not data or len(data) % 512:
+        raise SystemExit("REFUSED: the config UF2 isn't whole 512-byte blocks")
+    total = len(data) // 512
+    for i in range(total):
+        b = data[i * 512:(i + 1) * 512]
+        m0, m1, flags, addr, size, n, count, family = struct.unpack("<8I", b[:32])
+        end = struct.unpack("<I", b[508:512])[0]
+        if (m0, m1, end) != (0x0A324655, 0x9E5D5157, 0x0AB16F30) or not flags & 0x2000 or family != STRISO_FAMILY:
+            raise SystemExit(f"REFUSED: config block {i} is not a Striso UF2 block")
+        if n != i or count != total or size != 256:
+            raise SystemExit(f"REFUSED: config block {i} is out of order")
+        if not (CONFIG_START <= addr and addr + size <= CONFIG_END):
+            raise SystemExit(f"REFUSED: config block {i} writes 0x{addr:08X}, outside the config sector")
 
 
-def config_uf2(recs):
-    """config UF2 with the header, records and end marker; refuses anything outside the config area"""
-    def field(s):
-        b = s.encode("ascii")
-        if len(b) > 8:
-            raise SystemExit(f"config field too long: {s!r}")
-        return b.ljust(8, b" ")
-    body = field(SCHEMA.header[0]) + field(SCHEMA.header[1])
-    for k, v in recs:
-        body += field(k) + field(v)
-    body += field(SCHEMA.end[0]) + field(SCHEMA.end[1])
-    nblocks = (len(body) + 255) // 256
-    body = body.ljust(nblocks * 256, b"\xff")
-    out = b""
-    for n in range(nblocks):
-        addr = CONFIG_START + 256 * n
-        if not (CONFIG_START <= addr and addr + 256 <= CONFIG_END):
-            raise SystemExit("REFUSED: config would leave the config area")
-        out += struct.pack("<8I", 0x0A324655, 0x9E5D5157, 0x2000, addr, 256, n, nblocks, 0xA21E1295)
-        out += body[n * 256:(n + 1) * 256] + b"\x00" * (512 - 32 - 256 - 4) + struct.pack("<I", 0x0AB16F30)
-    return out
+def config_uf2_from_reply(reply):
+    """The CONFIG UF2 of a Stcc reply ('c uf2 <bytes>', hex lines, 'c end'), checked."""
+    lines = [l.strip() for l in reply.splitlines() if l.strip()]
+    if not lines:
+        raise SystemExit("the board didn't answer Stcc: its firmware predates the board-built config (flash a newer one)")
+    if lines[0].startswith("c err"):
+        raise SystemExit(f"the board can't build its config: {lines[0][6:]}")
+    m = re.fullmatch(r"c uf2 (\d+)", lines[0])
+    if not m or lines[-1] != "c end":
+        raise SystemExit("REFUSED: a damaged Stcc reply")
+    data = bytes.fromhex("".join(lines[1:-1]))
+    if len(data) != int(m.group(1)):
+        raise SystemExit(f"REFUSED: the Stcc reply has {len(data)} bytes, it says {m.group(1)}")
+    check_config_uf2(data)
+    return data
 
 
-def config_check(updates):
-    """Refuses (SystemExit) a setting the firmware doesn't read or a value not of its type."""
-    for k, v in updates.items():
-        why = SCHEMA.check_record(k, v)
-        if why:
-            raise SystemExit(f"REFUSED: {why}")
-
-
-def config_update(updates, remove=()):
-    """Merge updates {key: value} into the board's config (keys in remove are dropped), keep the rest.
-    Backs up the current config first; the board reboots afterwards."""
-    config_check(updates)
+def save_touch():
+    """Save the board's live touch settings (target 2), per-key factors (target 3) and voice keys to its
+    user settings. The board builds the CONFIG UF2 itself (Stcc: its page with what plays now); this
+    copies it to the bootloader drive, backs up the old one, and checks the values after the reboot."""
+    _, touch = params(2)
+    _, keys = params(3)
+    if len(touch) != 5 or len(keys) != 61:
+        raise SystemExit("this firmware has no live touch/key settings")
+    data = config_uf2_from_reply(console("c", wait=1.0))
     drive = enter_bootloader()
     current = (drive / "CONFIG.UF2").read_bytes()
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
     bk = BACKUP_DIR / f"config_{datetime.now():%Y-%m-%d_%H%M%S}.uf2"
     bk.write_bytes(current)
-    recs = [(k, v) for k, v in config_parse(current) if k not in updates and k not in remove]
-    recs += list(updates.items())
-    data = config_uf2(recs)
-    print(f"config: {len(recs)} entries ({len(updates)} set, previous config backed up to {bk.name})")
+    print(f"config: {len(data) // 512} blocks from the board (the previous config backed up to {bk.name})")
     with open(drive / "NEWCFG.UF2", "wb") as f:
         f.write(data)
         f.flush()
@@ -359,31 +348,6 @@ def config_update(updates, remove=()):
             pass  # the bootloader can reboot (dropping the drive) as soon as the last block lands; the checks after the reboot tell
     wait_for(lambda: find_drive() is None and find_device() is not None, 60, "board to reboot")
     wait_for(version, 15, "version reply")
-
-
-def fmt8(v):
-    s = f"{v:.4f}".rstrip("0").rstrip(".") if v == v else "1"
-    return s[:8]
-
-
-def save_touch():
-    """Save the board's live touch settings (target 2) and per-key factors (target 3) to its config."""
-    _, touch = params(2)
-    _, keys = params(3)
-    if len(touch) != 5 or len(keys) != 61:
-        raise SystemExit("this firmware has no live touch/key settings")
-    names = {"pressure": "presS", "velocity": "veloS", "tilt": "tiltS", "bend": "bendS", "threshold": "thres"}
-    updates = {SCHEMA.general_key("preset"): "1"}
-    for _, name, _, _, _, val, _ in touch:
-        updates[SCHEMA.preset_key(1, names[name])] = fmt8(val)
-    remove = []
-    for _, name, _, _, _, val, _ in keys:
-        key = SCHEMA.calibration_key("fac", name)
-        if abs(val - 1.0) > 1e-4:
-            updates[key] = fmt8(val)
-        else:
-            remove.append(key)
-    config_update(updates, remove)
     # verify: the values the board loaded at boot match what was saved
     _, touch2 = params(2)
     _, keys2 = params(3)

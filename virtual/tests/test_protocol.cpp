@@ -523,3 +523,111 @@ TEST_CASE("protocol: the read-only replies are the real board's, field for field
 	}
 	MESSAGE("live values that differ from the virtual board's defaults: " << value_diffs);
 }
+
+// --- StcG and Stcc: the key layout and Save to Striso's CONFIG UF2 (the app draws and saves from the firmware) ---
+
+namespace {
+// the records of a Stcc reply (after checking the reply's frame and every UF2 block)
+std::vector<std::pair<std::string, std::string>> config_records(const std::string& reply) {
+	const auto ls = vt::lines(reply);
+	REQUIRE(ls.size() >= 3);
+	REQUIRE(ls.front().rfind("c uf2 ", 0) == 0);
+	REQUIRE(ls.back() == "c end");
+	const unsigned bytes = static_cast<unsigned>(std::stoul(ls.front().substr(6)));
+	std::vector<uint8_t> data;
+	for (size_t i = 1; i + 1 < ls.size(); i++) {
+		REQUIRE(ls[i].size() == 128);
+		for (size_t j = 0; j < ls[i].size(); j += 2) data.push_back(static_cast<uint8_t>(std::stoul(ls[i].substr(j, 2), nullptr, 16)));
+	}
+	REQUIRE(data.size() == bytes);
+	REQUIRE(bytes % 512 == 0);
+	const auto u32 = [&](size_t at) {
+		uint32_t w;
+		std::memcpy(&w, data.data() + at, 4);
+		return w;
+	};
+	std::vector<uint8_t> payload;
+	for (size_t b = 0; b < bytes / 512; b++) {
+		const size_t o = b * 512;
+		CHECK(u32(o) == 0x0A324655u);
+		CHECK(u32(o + 4) == 0x9E5D5157u);
+		CHECK(u32(o + 28) == 0xA21E1295u); // the Striso family
+		CHECK(u32(o + 12) == 0x08020000u + 256u * b);
+		CHECK(u32(o + 12) + 256u <= 0x08040000u);
+		CHECK(u32(o + 24) == bytes / 512);
+		CHECK(u32(o + 508) == 0x0AB16F30u);
+		payload.insert(payload.end(), data.begin() + static_cast<long>(o) + 32, data.begin() + static_cast<long>(o) + 288);
+	}
+	const auto text8 = [](const uint8_t* p) {
+		std::string s(reinterpret_cast<const char*>(p), 8);
+		while (!s.empty() && s.back() == ' ') s.pop_back();
+		return s;
+	};
+	REQUIRE(text8(payload.data()) == "MConfig");
+	std::vector<std::pair<std::string, std::string>> recs;
+	for (size_t o = 16; o + 16 <= payload.size(); o += 16) {
+		if (text8(payload.data() + o) == "MCfgEnd") return recs;
+		recs.emplace_back(text8(payload.data() + o), text8(payload.data() + o + 8));
+	}
+	FAIL("no end record");
+	return recs;
+}
+
+std::string record(const std::vector<std::pair<std::string, std::string>>& recs, const std::string& key) {
+	for (const auto& [k, v] : recs)
+		if (k == key) return v;
+	return "(none)";
+}
+} // namespace
+
+TEST_CASE("protocol: StcG, the key layout: every key's button, its physical place and name, flip in the header only") {
+	vt::Board b;
+	const auto ls = vt::lines(b.cmd("G"));
+	REQUIRE(ls.size() == 61 + 2);
+	CHECK(ls.front() == "layout 61 68 62 flip=0");
+	CHECK(ls.back() == "layout end");
+	// the names are StcN's, key for key
+	const auto n = vt::lines(b.cmd("N", 60));
+	REQUIRE(n.size() == 62);
+	std::vector<int> buttons;
+	for (int i = 0; i < 61; i++) {
+		std::istringstream g(ls[static_cast<size_t>(i) + 1]), t(n[static_cast<size_t>(i) + 1]);
+		int key = -1, button = -1, c0 = 99, c1 = 99, tkey = -1;
+		std::string name, tname;
+		g >> key >> button >> c0 >> c1 >> name;
+		t >> tkey >> tname;
+		CHECK(key == i);
+		CHECK(name == tname);
+		CHECK(button >= 0);
+		CHECK(button < 68);
+		buttons.push_back(button);
+		if (name == "D_3") CHECK((c0 == 0 && c1 == 0)); // the centre D: the start note
+	}
+	std::sort(buttons.begin(), buttons.end());
+	CHECK(std::adjacent_find(buttons.begin(), buttons.end()) == buttons.end()); // a button each
+	// flipped (settings key 11): the header says so, the places stay
+	REQUIRE(b.send(k(11), 30) == "K ok 11\r\n");
+	const auto f = vt::lines(b.cmd("G"));
+	CHECK(f.front() == "layout 61 68 62 flip=1");
+	for (size_t i = 1; i < f.size(); i++) CHECK(f[i] == ls[i]);
+}
+
+TEST_CASE("protocol: Stcc, Save to Striso's CONFIG UF2: the live touch values, key factors and voice keys over the user's page") {
+	vt::Board b;
+	auto recs = config_records(b.cmd("c", 200));
+	CHECK(record(recs, "iGpreset") == "1");
+	for (const char* k : {"fP1presS", "fP1veloS", "fP1tiltS", "fP1bendS", "fP1thres"}) CHECK(record(recs, k) != "(none)");
+	for (const auto& [k, v] : recs) CHECK(k.rfind("fCfac", 0) != 0); // every key's factor is 1: none saved
+	// live changes over the console: pressure sensitivity 1.25 (target 2, 0), D_3's factor 1.5 (target 3, 30)
+	REQUIRE(b.cmd(q(2, 0, 1.25f).substr(3)).empty());
+	REQUIRE(b.cmd(q(3, 30, 1.5f).substr(3)).empty());
+	recs = config_records(b.cmd("c", 200));
+	CHECK(record(recs, "fP1presS") == "1.25");
+	CHECK(record(recs, "fCfacD_3") == "1.5");
+	// the touch keys come after the page's own records, in the save's order (a key at most once)
+	std::vector<std::string> keys;
+	for (const auto& [k, v] : recs) keys.push_back(k);
+	std::vector<std::string> sorted = keys;
+	std::sort(sorted.begin(), sorted.end());
+	CHECK(std::adjacent_find(sorted.begin(), sorted.end()) == sorted.end());
+}

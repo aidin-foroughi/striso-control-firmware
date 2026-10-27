@@ -204,6 +204,12 @@ struct BoardCommands {
 	// the active tuning and every key's pitch (read only, src/synth/tuning.h)
 	static void tuning(Reply& o, const Request& /*r*/) { synth_tuning_print(o.stream()); }
 
+	// the key layout (read only, synth_control.cpp synth_layout_print)
+	static void layout(Reply& o, const Request& /*r*/) { synth_layout_print(o.stream()); }
+
+	// the CONFIG UF2 for Save to Striso (read only: built, not written; synth_config_uf2_print)
+	static void config_uf2(Reply& o, const Request& /*r*/) { synth_config_uf2_print(o.stream()); }
+
 	// press a settings key (the whitelist: synth_settings_key in synth_control.cpp)
 	static void settings_key(Reply& o, const Request& r) {
 		const int ok = synth_settings_key(r.payload[0]);

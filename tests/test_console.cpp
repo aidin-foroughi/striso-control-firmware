@@ -49,6 +49,8 @@ struct TestCommands {
 	static void version(Out& o, const Req& r) { o.add("version", r); }
 	static void threads(Out& o, const Req& r) { o.add("threads", r); }
 	static void tuning(Out& o, const Req& r) { o.add("tuning", r); }
+	static void layout(Out& o, const Req& r) { o.add("layout", r); }
+	static void config_uf2(Out& o, const Req& r) { o.add("config_uf2", r); }
 	static void settings_key(Out& o, const Req& r) { o.add("settings_key", r); }
 	static void set_dial(Out& o, const Req& r) { o.add("set_dial", r); }
 	static void settings_layout(Out& o, const Req& r) { o.add("settings_layout", r); }
@@ -142,7 +144,7 @@ const console::Command<Recorder>* entry(uint8_t c) {
 
 TEST_CASE("console table: every command of the protocol, its payload length") {
 	// the protocol as Striso Live and tools/striso.py use it (README, protocol.dart)
-	const std::string no_payload = "DBSsMmVINXaYyPpfHgkvLUuCEZqJo";
+	const std::string no_payload = "DBSsMmVINGcXaYyPpfHgkvLUuCEZqJo";
 	for (const char c : no_payload) {
 		CAPTURE(c);
 		REQUIRE(entry(static_cast<uint8_t>(c)) != nullptr);
@@ -225,7 +227,7 @@ TEST_CASE("console: V stops the stream before its reply, nothing else does") {
 
 TEST_CASE("console: unknown codes and bytes outside a prefix do nothing") {
 	Fixture f;
-	f.send("hello Stc! St c S t c StcG Stc\r\n V K Q");
+	f.send("hello Stc! St c S t c Stcb Stc\r\n V K Q");
 	CHECK(f.out.calls.empty());
 	CHECK(f.con.idle());
 }

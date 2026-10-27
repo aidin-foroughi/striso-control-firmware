@@ -35,6 +35,7 @@ extern "C" {
 #include "config.h"
 #include "config_store.h"
 #include "config_table.hpp"
+#include "config_uf2.hpp"
 #include "preset_loader.hpp"
 #include "settings_keys.hpp"
 #include "voice_keys.hpp"
@@ -3067,6 +3068,122 @@ void synth_tuning_print(void* chp) {
         const float pitch = striso::tuning::key_pitch(t, b.tuning_note_offset, b.coord0, b.coord1);
         chprintf(out, "%d %s %08lx %08lx\r\n", n, name, bits(pitch), bits(b.tuning_note_offset));
     }
+}
+
+// StcG: the key layout, for drawing the board (Striso Live) without a copy of the firmware's tables:
+//   layout <keys> <buttons> <start note> flip=<0|1>
+//   <n> <button id> <c0> <c1> <name>        a line per key number n = 0..60 (the config's order)
+//   layout end
+// c0, c1: the button's physical coordinates (tuning.h coord0, coord1: octaves and fifths from the
+// centre D; never turned by flip, the drawing stays put); name: put_button_name (F_1 .. B_4); the
+// start note: what c0 = c1 = 0 is in 12-TET before any transposition (62, D4); flip: the layout
+// turned 180 degrees (settings key 11).
+void synth_layout_print(void* chp) {
+    BaseSequentialStream* out = (BaseSequentialStream*)chp;
+    chprintf(out, "layout %d %d %d flip=%d\r\n", striso::tuning::KEY_COUNT, striso::tuning::BUTTON_COUNT,
+             (int)striso::tuning::Tuning{}.base, dis.flipdir < 0 ? 1 : 0);
+    for (int n = 0; n < striso::tuning::KEY_COUNT; n++) {
+        char name[4];
+        put_button_name(n, name);
+        name[3] = 0;
+        const int b = button_number_map[n];
+        chprintf(out, "%d %d %d %d %s\r\n", n, b, striso::tuning::coord0[b], striso::tuning::coord1[b], name);
+    }
+    chprintf(out, "layout end\r\n");
+}
+
+// Stcc: Save to Striso's CONFIG UF2, built here (settings::uf2, config_uf2.hpp) from the user's page
+// and what plays now: iGpreset 1; preset 1's touch settings (fP1presS veloS tiltS bendS thres, the
+// live target 2 values); every key's factor (fCfac<key>, removed when it is 1 within 1e-4); the
+// voice keys' records (sGv<key><a|b|p|q>) as Stca's edits say (set, blank, or removed: the
+// default). The copier writes it to the bootloader drive's NEWCFG.UF2.
+//   c uf2 <bytes>
+//   <hex>                    64 bytes a line, the UF2's blocks in order
+//   c end
+// or "c err <why>". Every buffer static: the console runs on the main thread (1 KB of stack).
+namespace {
+constexpr std::size_t kConfigUpdates = 1 + 5 + striso::tuning::KEY_COUNT + voice_keys::kSlots * voice_keys::kParts.size();
+settings::uf2::Updates<kConfigUpdates> config_updates;
+std::optional<settings::uf2::Builder> config_builder;
+uint8_t config_block[settings::uf2::kBlock];
+char config_line[2 * 64 + 1];
+}
+
+// (three calls of their own, not one: their frames don't add up on the main thread's stack)
+__attribute__((noinline)) static void config_uf2_touch() {
+    using settings::KeyName;
+    config_updates.set(KeyName::general("preset"), std::string_view("1"));
+    config_updates.set(KeyName::preset(1, "presS"), settings::uf2::format_float(synth_touch_get(0)));
+    config_updates.set(KeyName::preset(1, "veloS"), settings::uf2::format_float(synth_touch_get(1)));
+    config_updates.set(KeyName::preset(1, "tiltS"), settings::uf2::format_float(synth_touch_get(2)));
+    config_updates.set(KeyName::preset(1, "bendS"), settings::uf2::format_float(synth_touch_get(3)));
+    config_updates.set(KeyName::preset(1, "thres"), settings::uf2::format_float(synth_touch_get(4)));
+}
+
+__attribute__((noinline)) static void config_uf2_key_factor(int n) {
+    const settings::KeyName key = settings::KeyName::calibration("fac", n);
+    const float f = buttonGetKeyFactor(n);
+    if (std::fabs(f - 1.0f) <= 1e-4f) config_updates.remove(key);
+    else config_updates.set(key, settings::uf2::format_float(f));
+}
+
+#ifdef USE_INTERNAL_SYNTH
+__attribute__((noinline)) static void config_uf2_voice_key(int s, std::size_t p) {
+    std::array<char, 8> want;
+    const std::optional<voice_keys::Edit> e = voice_keys::edit_of(voice_map, settings::ConfigTable(settings::user_page(), {}),
+                                                                  settings::ConfigTable({}, settings::defaults()), s, p, want);
+    if (!e) return;
+    const settings::KeyName key = voice_keys::config_key(s, voice_keys::kParts[p]);
+    if (*e == voice_keys::Edit::restore) config_updates.remove(key);
+    else if (*e == voice_keys::Edit::blank) config_updates.set(key, std::string_view(""));
+    else config_updates.set(key, want);
+}
+#endif
+
+__attribute__((noinline)) static void config_uf2_updates() {
+    config_updates.clear();
+    config_uf2_touch();
+    for (int n = 0; n < striso::tuning::KEY_COUNT; n++) config_uf2_key_factor(n);
+#ifdef USE_INTERNAL_SYNTH
+    for (int s = 0; s < voice_keys::kSlots; s++)
+        for (std::size_t p = 0; p < voice_keys::kParts.size(); p++) config_uf2_voice_key(s, p);
+#endif
+}
+
+__attribute__((noinline)) static void config_uf2_hex_line(BaseSequentialStream* out, const uint8_t* p) {
+    static const char hex[] = "0123456789abcdef";
+    for (int i = 0; i < 64; i++) {
+        config_line[2 * i] = hex[p[i] >> 4];
+        config_line[2 * i + 1] = hex[p[i] & 15];
+    }
+    config_line[128] = 0;
+    chprintf(out, "%s\r\n", config_line);
+}
+
+// the builder (static, as the block it fills) and its blocks, each in calls of their own: neither the
+// updates' frames nor the builder's are under the reply's writes
+__attribute__((noinline)) static void config_uf2_builder() { config_builder.emplace(settings::user_page(), config_updates.list()); }
+
+__attribute__((noinline)) static void config_uf2_block(unsigned b) { config_builder->block(b, config_block); }
+
+__attribute__((noinline)) static void config_uf2_stream(BaseSequentialStream* out) {
+    config_uf2_builder();
+    const settings::uf2::Builder& uf2 = *config_builder;
+    if (!uf2.fits()) {
+        chprintf(out, "c err too large: %u records\r\n", uf2.record_count());
+        return;
+    }
+    chprintf(out, "c uf2 %u\r\n", uf2.bytes());
+    for (unsigned b = 0; b < uf2.blocks(); b++) {
+        config_uf2_block(b);
+        for (unsigned l = 0; l < settings::uf2::kBlock / 64; l++) config_uf2_hex_line(out, config_block + 64 * l);
+    }
+    chprintf(out, "c end\r\n");
+}
+
+void synth_config_uf2_print(void* chp) {
+    config_uf2_updates();
+    config_uf2_stream((BaseSequentialStream*)chp);
 }
 
 // --- StcY / Stcy: the board's state and its change counter --------------------------------------

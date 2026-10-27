@@ -279,6 +279,8 @@ int synth_param_set(int target, int index, float value) {
   return target >= 0 && target <= 1 && index >= 0 && index < 20;
 }
 void synth_tuning_print(void *chp) { chprintf((BaseSequentialStream *)chp, "tuning 12tet\r\n"); }
+void synth_layout_print(void *chp) { chprintf((BaseSequentialStream *)chp, "layout end\r\n"); }
+void synth_config_uf2_print(void *chp) { chprintf((BaseSequentialStream *)chp, "c end\r\n"); }
 void synth_profile_print(void *chp) { (void)chp; }
 void synth_params_print(void *chp, int target) {
   for (int i = 0; i < 20; i++)
