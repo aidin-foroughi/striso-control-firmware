@@ -3,7 +3,8 @@
 # tests/CMakeLists.txt: striso_dsp_headers), the SDK (sdk/: its sources, the generated engine
 # libraries), the host tools, the tests and the message path (src/app/messaging.cpp,
 # control_thread.cpp: built for the virtual board), using the host preset's compile_commands.json. Exit 1 on any finding.
-# Usage: [FW_DIR=<checkout>] tools/tidy.sh [files...]   (default: all of the above)
+# Usage: [FW_DIR=<checkout>] [TIDY_JOBS=<n>] tools/tidy.sh [files...]   (default: all of the above;
+#   TIDY_JOBS: clang-tidy processes at once, default the CPU count)
 # Not tests/test_config_store.cpp: bugprone-unchecked-optional-access and bugprone-assert-side-effect
 # hang clang-tidy 15 on it (research/STATUS.md backlog).
 # Without bugprone-unchecked-optional-access everywhere (both .clang-tidy, ours and awva's): clang-tidy
@@ -30,7 +31,7 @@ fi
 for f in \"\${F[@]}\"; do
   grep -qF \"/\${f#./}\\\"\" build/host/compile_commands.json || { echo \"tidy.sh: \$f is not in build/host/compile_commands.json\" >&2; exit 2; }
 done
-T=(-quiet -p build/host -clang-tidy-binary tools/clang_tidy_timeout.sh -checks=-bugprone-unchecked-optional-access)
+T=(-quiet -j ${TIDY_JOBS:-\$(nproc)} -p build/host -clang-tidy-binary tools/clang_tidy_timeout.sh -checks=-bugprone-unchecked-optional-access)
 run-clang-tidy \"\${T[@]}\" \"\${F[@]}\" 2>&1 | grep -v '^clang-tidy-15 \|^[0-9]* warnings\? generated\|Suppressed\|Use -header-filter\|^$\|^tools/clang_tidy_timeout.sh ' || true
 run-clang-tidy \"\${T[@]}\" \"\${F[@]}\" > /dev/null 2>&1"
 echo "clang-tidy: clean"

@@ -11,7 +11,7 @@ FILES='dsp/include/striso_dsp/strisy.h dsp/include/striso_dsp/ump_out.h dsp/incl
   src/synth/synth_strisy.cpp src/synth/tuning.h src/synth/preset_loader.hpp src/synth/settings_keys.hpp src/synth/voice_keys.hpp src/synth/led_view.hpp
   src/drivers/key_scanner.h src/drivers/key_scanner.hpp src/drivers/key_scanner_capture.hpp src/drivers/key_scanner.cpp
   src/app/console.hpp src/app/console.cpp src/app/midi_in_parser.hpp src/app/ump_stream.hpp src/app/out_stream.hpp virtual/board/fw_console.cpp
-  src/app/app.cpp virtual/board/fw_app.cpp tests/console_sim/messaging_stub.cpp
+  src/app/app.cpp virtual/board/fw_app.cpp tests/console_sim/messaging_stub.cpp tests/console_sim/modules_stub.cpp
   src/app/event_queue.hpp src/app/wire.hpp src/app/inbox.hpp src/app/messaging.hpp src/app/messaging.cpp
   src/app/control_thread.cpp src/drivers/jack_detector.hpp src/drivers/aux_jack.cpp
   src/drivers/led_presenter.hpp src/drivers/led.cpp src/drivers/motion_filter.hpp src/drivers/motion_filter.cpp
@@ -22,7 +22,7 @@ FILES='dsp/include/striso_dsp/strisy.h dsp/include/striso_dsp/ump_out.h dsp/incl
   src/usb/usb_audio.c src/usb/usb_audio.h src/usb/usb_audio_core.h
   tools/harness/fx_test.cpp tools/harness/key_stream.h tools/harness/key_player.h tools/harness/keys_ctl.cpp
   tools/target_render/render_target.cpp tools/target_render/startup.c tools/target_render/render_module.cpp
-  src/synth/module_store.hpp src/synth/module_store.cpp src/synth/module_host.hpp src/synth/module_loader.hpp src/synth/module_loader.cpp src/synth/module_none.cpp
+  src/synth/module_store.hpp src/synth/module_store.cpp src/synth/module_host.hpp src/synth/module_loader.hpp src/synth/module_loader.cpp src/synth/module_image.cpp
   tools/target_render/switch_block.cpp
   virtual/board/module_store_host.cpp virtual/tests/test_module_slots.cpp virtual/tests/test_packages.h
   tests/*.cpp tests/*.hpp tests/*.c tests/synth_control/*.cpp tests/messaging/*.cpp tests/aux_jack/*.cpp tests/led/*.cpp tests/motion/*.cpp tests/motion/*.hpp tests/scan_seq/*.cpp'

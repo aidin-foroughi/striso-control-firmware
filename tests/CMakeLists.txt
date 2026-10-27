@@ -178,8 +178,9 @@ if(EXISTS "${STRISO_CHIBIOS_DIR}/os/hal/src/hal_buffers.c")
     list(GET _t 1 _main)
     list(GET _t 2 _name)
     add_executable(${_exe}
-      ${_main} console_sim/sim.c console_sim/messaging_stub.cpp config_defaults.c config_page.cpp
+      ${_main} console_sim/sim.c console_sim/messaging_stub.cpp console_sim/modules_stub.cpp config_defaults.c config_page.cpp
       "${PROJECT_SOURCE_DIR}/src/app/console.cpp"
+      "${PROJECT_SOURCE_DIR}/src/synth/module_store.cpp"
       "${PROJECT_SOURCE_DIR}/src/usb/bulk_usb.c"
       "${PROJECT_SOURCE_DIR}/src/usb/midi_usb.c"
       "${PROJECT_SOURCE_DIR}/src/app/config_store.cpp"

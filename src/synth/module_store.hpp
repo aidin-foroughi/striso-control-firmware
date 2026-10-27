@@ -83,8 +83,9 @@ struct SlotInfo {
 };
 
 // a slot's state, every check of research/board_engine_modules.md §4.4 (the header, the ABI and
-// architecture, the limits, the image's crc as stored, the fault mark)
-SlotInfo inspect(Storage& s, int slot, const nscpkg::Target& t);
+// architecture, the limits, the image's crc as stored, the fault mark). In the store's own buffer
+// (off the board's 1 KB main stack, which runs the console): the next inspect() overwrites it.
+const SlotInfo& inspect(Storage& s, int slot, const nscpkg::Target& t);
 
 // erase slot k; false: no such slot or the erase failed
 bool erase_slot(Storage& s, int slot);
@@ -137,7 +138,7 @@ private:
 	const nscpkg::Target& t_;
 	Status status_ = Status::idle;
 	Phase phase_ = Phase::package_header;
-	nscpkg::Reason why_;
+	nscpkg::Reason why_, scratch_;
 	uint32_t length_ = 0, got_ = 0, crc_all_ = 0;
 	uint32_t have_ = 0; // bytes of the current piece buffered
 	uint32_t n_sections_ = 0;

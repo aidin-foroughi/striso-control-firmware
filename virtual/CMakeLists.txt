@@ -85,7 +85,7 @@ target_include_directories(striso_virtual
     "${STRISO_DEFAULTS_DIR}"
     "${_gen}")
 # as the firmware build (cmake/StrisoFirmware.cmake) for VOICE=all with the C++ engines
-target_compile_definitions(striso_virtual PRIVATE STRISO_VIRTUAL_BUILD SYNTH_MODULE_STORE SYNTH_ENGINE_STRISY SYNTH_VOICE_ALL
+target_compile_definitions(striso_virtual PRIVATE STRISO_VIRTUAL_BUILD SYNTH_ENGINE_STRISY SYNTH_VOICE_ALL
   STRISO_BANK2_WRITES=1 CORTEX_USE_FPU=TRUE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS
   ${STRISO_BOARD_MIDI}) # (the component shim's MIDI side at the board's sizes)
 set_target_properties(striso_virtual PROPERTIES

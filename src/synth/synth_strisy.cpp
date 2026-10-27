@@ -158,7 +158,8 @@ static std::array<Engine, MAX_ENGINES> engines;
 static int num_engines;
 // the engines' parameter descriptions (filled from their descriptors at boot)
 static constexpr int PARAM_POOL = built_in_params<SYNTH_BUILT_IN>() + modules::kSlots * awva::preset::MAX_PARAMS;
-static std::array<awva::ParamDesc, PARAM_POOL> param_pool;
+// (in AHB SRAM1/2, beside the stream arena: AXI SRAM is the bulk arena's)
+static std::array<awva::ParamDesc, PARAM_POOL> param_pool __attribute__((section(".ram1_clear")));
 static int param_pool_used;
 
 // selectable entries: an engine, or one preset of an engine
@@ -233,6 +234,13 @@ static volatile int fresh_entry = -1;  // synth_open_voice: this entry from its 
 static int voice_current = -1;         // entry running in the synth thread
 static volatile int engine_live = -1;  // the engine whose instance the arenas hold, -1 during a switch (or none)
 
+// The running engine's parameter values and its active voices as the synth thread last read them
+// (after anything changed them: a switch, a preset, a write). The main thread reads these, never
+// the engine: an engine's code, a module's included, runs on the synth thread only.
+static float param_now[awva::preset::MAX_PARAMS];
+static volatile int param_now_engine = -1; // the engine they are of, -1: none (a switch under way)
+static volatile int active_now;
+
 [[nodiscard]] static const nsc_component& component(int k) { return *engines[static_cast<size_t>(k)].c; }
 
 // engine k takes over the arenas (in the synth thread, between blocks: the engine before it has
@@ -266,7 +274,7 @@ static void engine_process(int k, float* out) {
 	    reinterpret_cast<const nsc_globals*>(&controls_g), outs);
 }
 
-[[nodiscard]] static int engine_active_voices(int k) { return k == engine_live ? component(k).active_voices(engine_hot.bytes) : 0; }
+[[nodiscard]] static int engine_active_voices(int k) { return k == engine_live ? active_now : 0; }
 
 // master effects (mono in, stereo out), after the voice engine: state in DTCM, the delay line and
 // the pre-delay in AHB SRAM1/2, the reverb ring in AXI SRAM
@@ -286,10 +294,20 @@ static awva::effects::fx::BulkMemory fx_large;
 	return i >= 0 && i < e.params ? &e.param[i] : nullptr;
 }
 
+
+// (synth thread) engine k's values, read
+static void read_params(int k) {
+	param_now_engine = -1;
+	std::atomic_thread_fence(std::memory_order_seq_cst);
+	for (int i = 0; i < engine_param_count(k); i++) param_now[i] = component(k).param(engine_hot.bytes, i);
+	std::atomic_thread_fence(std::memory_order_seq_cst); // (the values before the engine the main thread reads first)
+	param_now_engine = k;
+}
+
 // parameter i's value now; false while engine k isn't running (no instance)
 [[nodiscard]] static bool engine_param(int k, int i, float& v) {
-	if (k != engine_live || i < 0 || i >= engine_param_count(k)) return false;
-	v = component(k).param(engine_hot.bytes, i);
+	if (k != param_now_engine || i < 0 || i >= engine_param_count(k)) return false;
+	v = param_now[i];
 	return true;
 }
 
@@ -354,9 +372,11 @@ static void restore_edits(int entry, int k) {
 	}
 }
 
-// apply queued writes; called from the synth thread at the start of a block
-static void apply_params(int engine) {
+// apply queued writes; called from the synth thread at the start of a block. True: it wrote one
+[[nodiscard]] static bool apply_params(int engine) {
+	bool any = false;
 	while (param_tail != param_head) {
+		any = true;
 		const ParamWrite w = param_queue[param_tail % PARAM_QUEUE];
 		// NaN ignored, clamped to [min, max], rounded unless continuous (the component's set_param)
 		if (w.target == 0) {
@@ -367,6 +387,7 @@ static void apply_params(int engine) {
 		}
 		param_tail = param_tail + 1;
 	}
+	return any;
 }
 
 // A sound preset for a voice entry (synth_presets::load, from the main thread), taken by the synth
@@ -447,12 +468,14 @@ static void synthThread(void* arg) { // THE SYNTH THREAD
 		int req = voice_request;
 		const bool load = load_pending != 0 && load_entry == req;
 		const bool fresh = fresh_entry == req;
-		if (req != voice_current || load || fresh) {
+		const bool switched = req != voice_current || load || fresh;
+		if (switched) {
 			if (voice_current >= 0 && engine_live >= 0) {
 				if (req != voice_current) keep_edits(voice_current, engine_live);
 				else memset(edited_now, 0, sizeof edited_now); // (a preset onto the voice that plays)
 			}
 			engine_live = -1;
+			param_now_engine = -1;
 			voice_current = req;
 			if (engine_init(entries[req].engine)) {
 				engine_live = entries[req].engine; // (before the preset and the load: they act on the new instance)
@@ -469,8 +492,10 @@ static void synthThread(void* arg) { // THE SYNTH THREAD
 			}
 			if (fresh) fresh_entry = -1;
 		}
-		apply_params(entries[voice_current].engine);
+		const bool written = apply_params(entries[voice_current].engine);
+		if ((switched || written) && engine_live >= 0) read_params(engine_live);
 		engine_process(entries[voice_current].engine, output0);
+		if (engine_live >= 0) active_now = component(engine_live).active_voices(engine_hot.bytes);
 		{
 			const float* const fx_in[1] = {output0};
 			float* const fx_out[2] = {out_l, out_r};
@@ -795,7 +820,7 @@ bool save(int n, awva::preset::Preset& p) {
 	if (n < 0 || n >= num_entries) return false;
 	const VoiceEntry& en = entries[n];
 	const int k = en.engine;
-	if (k != engine_live) return false; // (a switch under way: no values to read yet)
+	if (k != param_now_engine) return false; // (a switch under way: no values to read yet)
 	p.engine.set(en.engine_name);
 	p.params_hash = schema_hash(k);
 	p.has_hash = true;

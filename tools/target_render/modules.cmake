@@ -1,12 +1,13 @@
 # Engine modules for the board (research/board_engine_modules.md §1.4, M1), and their gate: every
 # awva engine built as a board module (tools/module/module.ld: non-PIC, linked at 0, R_ARM_ABS32
 # only, no writable data) with the synth DSP's exact flags, packaged (awva's component/tools/nsc_pack.py),
-# then loaded, relocated and rendered on QEMU by render_module.cpp. ctest -L target_module: each
-# render must be the compiled-in engine's (tests/golden/target_renders.txt), bit for bit.
+# then installed into a slot by the firmware's installer, opened in place by its loader at boot and
+# rendered on QEMU by render_module.cpp. ctest -L target_module: each render must be the
+# compiled-in engine's (tests/golden/target_renders.txt), bit for bit.
 # Included by tools/target_render/CMakeLists.txt (preset firmware). strisy is not a module: it
 # stays compiled into the firmware.
 #   nsc_module_<v>         build/firmware/modules/<v>.elf, <v>.nscm (the board image), <v>.awvapkg
-#   target_render_module   the QEMU loader and renderer
+#   target_render_module   the QEMU installer, loader and renderer
 #   target_modules         all of them (also part of target_renders)
 
 set(_mdir "${PROJECT_SOURCE_DIR}/tools/module")
@@ -83,8 +84,10 @@ NSC_DEFINE_ENTRY(awva::engines::${v})
   list(APPEND _module_engines ${v})
 endforeach()
 
-# the loader and renderer: no engine compiled in, the firmware's package checks (src/synth)
-add_executable(target_render_module "${_dir}/render_module.cpp" "${_dir}/startup.c")
+# the installer, loader and renderer: no engine compiled in, the firmware's own installer and
+# loader (src/synth/module_store.cpp, module_loader.cpp) over slots in RAM
+add_executable(target_render_module "${_dir}/render_module.cpp" "${_dir}/startup.c"
+  "${PROJECT_SOURCE_DIR}/src/synth/module_store.cpp" "${PROJECT_SOURCE_DIR}/src/synth/module_loader.cpp")
 target_include_directories(target_render_module PRIVATE ${STRISO_DSP_INCLUDE_DIRS} "${AWVA_HARNESS_DIR}"
   "${PROJECT_SOURCE_DIR}/tools/harness" "${PROJECT_SOURCE_DIR}/src/synth")
 target_compile_options(target_render_module PRIVATE ${_tr_flags})

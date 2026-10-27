@@ -95,7 +95,6 @@ enum class Upload : uint8_t { none,
 	module };
 Upload upload = Upload::none;
 
-#ifdef SYNTH_MODULE_STORE
 // the engine-module installer (Stci, module_store.hpp): one package at a time, fed in pieces of up
 // to 256 bytes; its replies go where Stci's went
 modules::Installer installer{modules::storage(), modules::target()};
@@ -104,7 +103,8 @@ uint32_t module_chunk_n = 0;
 bool install_reported = false; // its last line printed (the rest of its bytes are dropped)
 BaseSequentialStream* install_out = nullptr;
 
-void install_feed() {
+// (out of line: its frame, the installer's, stays off console_pass's, which every command runs on)
+__attribute__((noinline)) void install_feed() {
 	const uint32_t before = installer.received();
 	const modules::Installer::Status st = installer.feed(module_chunk, module_chunk_n);
 	module_chunk_n = 0;
@@ -120,7 +120,6 @@ void install_feed() {
 		chprintf(install_out, "m ok %d %s %s %lu\r\n", installer.slot(), m.id, m.version, static_cast<unsigned long>(m.abi));
 	}
 }
-#endif
 
 // Stco's first line: what an engine may take on this board (module_host.hpp: the synth's arenas,
 // the stack an engine's call may take, the voices), for a packager and a host to read, not copy:
@@ -446,7 +445,6 @@ struct BoardCommands {
 	}
 	static void preset_delete(Reply& o, const Request& r) { ::presets_delete(o.stream(), u16(r.payload)); }
 	static void preset_open(Reply& o, const Request& r) { ::presets_open(o.stream(), u16(r.payload)); }
-#ifdef SYNTH_MODULE_STORE
 	// Stci: an engine package follows (dest 's': into a slot; length, 32 bit LE): "m begin ok
 	// <image tag> <free slots>", then while it comes "m <bytes> <crc32 so far>" every 4 KB, and at
 	// the end "m ok <slot> <id> <version> <abi>" or, at the first problem, "m err <reason>" (its
@@ -501,7 +499,7 @@ struct BoardCommands {
 		BaseSequentialStream* out = o.stream();
 		module_limits(out);
 		for (int k = modules::kFirstSlot; k < modules::kFirstSlot + modules::kSlots; k++) {
-			const modules::SlotInfo in = modules::inspect(modules::storage(), k, modules::target());
+			const modules::SlotInfo& in = modules::inspect(modules::storage(), k, modules::target());
 			if (in.state == modules::SlotState::empty || in.state == modules::SlotState::partial) {
 				chprintf(out, "slot %d %s\r\n", k, in.state == modules::SlotState::empty ? "empty" : "partial");
 				continue;
@@ -533,23 +531,6 @@ struct BoardCommands {
 			chprintf(out, "m erased %d\r\n", k);
 		}
 	}
-#else
-	// no slot store in this build yet (the board's comes with its bank-2 flash driver, M4): a
-	// package's bytes are taken and dropped
-	static void module_install(Reply& o, const Request& r) {
-		const std::span<const uint8_t> p = r.payload;
-		upload_len = p[1] | p[2] << 8 | p[3] << 16 | static_cast<uint32_t>(p[4]) << 24;
-		upload = Upload::none;
-		chprintf(o.stream(), "m err no module store\r\n");
-	}
-	static void module_byte(uint8_t /*c*/) {}
-	static void module_end(bool /*complete*/) {}
-	static void module_slots(Reply& o, const Request& /*r*/) {
-		module_limits(o.stream());
-		chprintf(o.stream(), "slot end\r\n");
-	}
-	static void module_erase(Reply& o, const Request& /*r*/) { chprintf(o.stream(), "m err no module store\r\n"); }
-#endif
 
 	// a raw key scan recording: 2 ASCII digits, the seconds to record (StcR05), or 00: send the
 	// last recording (tools/record_raw.py; key_scanner.h)

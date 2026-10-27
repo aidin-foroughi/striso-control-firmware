@@ -1,15 +1,23 @@
-// Module renderer (the M1 gate of research/board_engine_modules.md): an engine *package* (.awvapkg)
-// loaded on QEMU's mps2-an500 the way the board loads one, and played through the same scripted
-// performance as render_target.cpp. No engine is compiled in here: the package is read through
-// semihosting, checked by the firmware's own checks (awva's nsc/package.h: the package, the
-// board's image section, the module header against the board's limits, the relocation list),
-// streamed through the relocator 32 bytes at a time into a "slot" at a non-zero address, and its
-// nsc_entry() called there. The engine then runs through its component (nsc.h): init(), set_preset()
-// and process_voices() with the controls render_target.cpp gives the engine directly, so the
-// samples, and the hash, must be render_target's bit for bit (tests/golden/target_renders.txt).
+// Module renderer (the module gate of research/board_engine_modules.md): an engine package
+// (.awvapkg) installed and played on QEMU's mps2-an500 by the board's own code, and played through
+// the same scripted performance as render_target.cpp. No engine is compiled in here:
+//   - the install: the firmware's installer (src/synth/module_store.cpp Installer) takes the package
+//     in the console's 256-byte pieces, checks it against the board's target (its image section,
+//     its module header against the board's limits, module_host.hpp), erases a slot and programs the
+//     image through the relocator a 32-byte flash word at a time, reads it back, writes the record
+//     and the header last. The slots are five 128 KB "sectors" in RAM with the flash's discipline
+//     (erased bytes 0xff, a word programmed once), at addresses that aren't 0;
+//   - the boot: the firmware's loader (src/synth/module_loader.cpp load_all) inspects every slot
+//     (module_store.cpp inspect: the header, the record, the image's crc as stored) and opens the
+//     image in place, at its slot's address, as the board does (src/synth/module_image.cpp);
+//   - the play: the engine through its component (nsc.h) as the synth thread plays it
+//     (synth_strisy.cpp): its regions' share of the board's arenas zeroed, init() at 500 Hz MIDI,
+//     the board's floating-point mode, set_preset(), process_voices() with the controls
+//     render_target.cpp gives the engine directly. So the samples, and the hash, must be
+//     render_target's bit for bit (tests/golden/target_renders.txt).
 // Usage (QEMU semihosting arguments): render_module <out.f32> <preset> <voices> <package.awvapkg>
 // Prints what render_target prints ("hash <FNV-1a 64> peak <p> nonfinite <n>"), after a line
-// "module <id> <version> image <bytes> relocs <n> at 0x<slot>".
+// "module <id> <version> slot <k> at 0x<address> image <bytes> stack <bytes>".
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -17,9 +25,9 @@
 #include <cstring>
 
 #include "awva/controls.h" // (the host's controls: NoteControls, InstrumentControls; no engine)
-#include "nsc/nsc.h"
 #include "module_host.hpp"
-#include "nsc/package.h"
+#include "module_loader.hpp"
+#include "nsc/nsc.h"
 #ifndef PERF_HEADER
 #define PERF_HEADER "performance.h"
 #endif
@@ -28,15 +36,45 @@
 namespace {
 
 constexpr uint32_t SLOT_BYTES = 128 * 1024; // a bank-2 sector
-// the board's image and the board's limits (src/synth/module_host.hpp: its arenas, the synth
-// stack to spare) and voice count: what the board's installer would accept
-constexpr nscpkg::Target BOARD = {"armv7em-fpv5-d16-softfp", "armv7em", "fpv5-d16", "softfp", modules::kStateArena,
-    modules::kFastArena, modules::kLargeArena, modules::kStackSpare, 10};
+
+// the slots: RAM with the flash's discipline
+alignas(32) uint8_t flash[modules::kSlots][SLOT_BYTES];
+
+class RamFlash final : public modules::Storage {
+public:
+	uint32_t slot_bytes() const override { return SLOT_BYTES; }
+	uint32_t base(int slot) const override { return valid(slot) ? static_cast<uint32_t>(reinterpret_cast<uintptr_t>(at(slot))) : 0; }
+	bool erase(int slot) override {
+		if (!valid(slot)) return false;
+		std::memset(at(slot), 0xff, SLOT_BYTES);
+		return true;
+	}
+	bool program(int slot, uint32_t offset, const uint8_t* word) override {
+		if (!valid(slot) || offset % modules::kWord || offset + modules::kWord > SLOT_BYTES) return false;
+		for (uint32_t i = 0; i < modules::kWord; i++)
+			if (at(slot)[offset + i] != 0xff) return false; // (a word is programmed once)
+		std::memcpy(at(slot) + offset, word, modules::kWord);
+		return true;
+	}
+	bool read(int slot, uint32_t offset, void* out, uint32_t n) override {
+		if (!valid(slot) || offset > SLOT_BYTES || n > SLOT_BYTES - offset) return false;
+		std::memcpy(out, at(slot) + offset, n);
+		return true;
+	}
+
+private:
+	static bool valid(int slot) { return slot >= modules::kFirstSlot && slot < modules::kFirstSlot + modules::kSlots; }
+	static uint8_t* at(int slot) { return flash[slot - modules::kFirstSlot]; }
+};
+RamFlash store;
+
+// the board's target (module_image.cpp): its image, its limits, its voices
+constexpr nscpkg::Target BOARD = {modules::kBoardTag, "armv7em", "fpv5-d16", "softfp", modules::kStateArena, modules::kFastArena,
+    modules::kLargeArena, modules::kStackSpare, 10};
 
 alignas(32) uint8_t package[256 * 1024];
-// the slot: somewhere that isn't 0, so a word the relocator missed points at the wrong code
-alignas(32) uint8_t slot[SLOT_BYTES];
-alignas(64) uint8_t state_region[modules::kStateArena], fast_region[modules::kFastArena], large_region[modules::kLargeArena];
+// the board's arenas (synth_strisy.cpp)
+alignas(64) uint8_t hot[modules::kStateArena], fast[modules::kFastArena], large[modules::kLargeArena];
 
 int fail(const char* what, const char* why) {
 	std::fprintf(stderr, "render_module: %s: %s\n", what, why);
@@ -46,6 +84,17 @@ int fail(const char* what, const char* why) {
 
 } // namespace
 
+namespace modules {
+Storage& storage() { return store; }
+const nscpkg::Target& target() { return BOARD; }
+// in place, as the board (module_image.cpp)
+nsc_entry_fn open_image(int slot, const nscpkg::ModuleHeader& h, Outcome& /*o*/) {
+	return reinterpret_cast<nsc_entry_fn>(static_cast<uintptr_t>(store.base(slot) + h.entry_offset));
+}
+void close_image(int /*slot*/) {}
+const char* factory_text(int /*slot*/, int /*preset*/) { return nullptr; }
+} // namespace modules
+
 int main(int argc, char** argv) {
 	if (argc < 5) {
 		std::fprintf(stderr, "usage: render_module out.f32 preset voices package.awvapkg\n");
@@ -54,51 +103,40 @@ int main(int argc, char** argv) {
 	const int preset = std::atoi(argv[2]);
 	const int nv = std::atoi(argv[3]);
 	const double seconds = 17.5;
+	std::memset(flash, 0xff, sizeof flash); // (erased)
 
-	// the package, as the console would deliver it
+	// the install: the package as the console delivers it, in its pieces
 	FILE* pf = std::fopen(argv[4], "rb");
 	if (!pf) return fail(argv[4], "cannot read");
 	const size_t total = std::fread(package, 1, sizeof package, pf);
 	std::fclose(pf);
-	nscpkg::Reason why;
-	if (!nscpkg::check_package(package, total, static_cast<uint32_t>(total), why)) return fail("package", why.text);
-	nscpkg::Section sec;
-	if (nscpkg::find_section(package, nscpkg::KIND_IMAGE, BOARD.tag, &sec) < 0) return fail("package", "no image for armv7em-fpv5-d16-softfp");
-	const uint8_t* payload = package + sec.offset;
-	if (nscpkg::crc32(0, payload, sec.size) != sec.crc) return fail("image section", "crc");
-	nscpkg::ModuleHeader m;
-	std::memcpy(&m, payload, sizeof m);
-	if (!nscpkg::check_module(m, sec.size, BOARD, why)) return fail(m.id, why.text);
-	const uint8_t* relocs = payload + sizeof m;
-	const uint8_t* image = relocs + 4 * m.reloc_count;
-	if (nscpkg::crc32(0, relocs, sec.size - sizeof m) != m.payload_crc) return fail(m.id, "crc");
-	if (!nscpkg::check_relocs(relocs, m.reloc_count, m.image_size, why)) return fail(m.id, why.text);
-	if (m.image_size > SLOT_BYTES) return fail(m.id, "image larger than a slot");
+	modules::Installer installer{store, BOARD};
+	if (!installer.begin(static_cast<uint32_t>(total))) return fail("install", installer.reason());
+	modules::Installer::Status st = modules::Installer::Status::running;
+	for (size_t at = 0; at < total && st == modules::Installer::Status::running; at += 256)
+		st = installer.feed(package + at, static_cast<uint32_t>(total - at < 256 ? total - at : 256));
+	if (st != modules::Installer::Status::done) return fail("install", installer.reason());
+	std::memset(package, 0, sizeof package); // (nothing of the upload is left to run from)
 
-	// into the slot through the relocator, a flash word (32 bytes) at a time, as the board programs it
-	const uint32_t base = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(slot));
-	uint32_t next = 0;
-	for (uint32_t at = 0; at < m.image_size; at += 32) {
-		const uint32_t n = m.image_size - at < 32 ? m.image_size - at : 32;
-		nscpkg::relocate(slot + at, image + at, at, n, relocs, m.reloc_count, next, base);
-	}
-	if (next != m.reloc_count) return fail(m.id, "relocations left over");
-	std::printf("module %s %s image %lu relocs %lu stack %lu at 0x%08lx\n", m.id, m.version, static_cast<unsigned long>(m.image_size),
-	    static_cast<unsigned long>(m.reloc_count), static_cast<unsigned long>(m.stack_bytes), static_cast<unsigned long>(base));
+	// the boot: the slots looked at, the module opened in place
+	if (modules::load_all() != 1) return fail("boot", "no module in the slots");
+	const modules::Outcome& o = modules::outcome(0);
+	if (!o.c) return fail(o.reason ? o.reason : "module", o.detail.text);
+	const nsc_component* c = o.c;
+	const nsc_desc* d = c->desc;
+	const modules::SlotInfo info = modules::inspect(store, o.slot, BOARD);
+	std::printf("module %s %s slot %d at 0x%08lx image %lu stack %lu\n", d->id, info.header.version, o.slot,
+	    static_cast<unsigned long>(store.base(o.slot)), static_cast<unsigned long>(info.header.image_size),
+	    static_cast<unsigned long>(info.header.stack_bytes));
 
-	const auto entry = reinterpret_cast<nsc_entry_fn>(base + m.entry_offset);
-	const nsc_component* c = entry();
-	const nsc_desc* d = c ? c->desc : nullptr;
-	if (!d || d->magic != NSC_MAGIC || d->abi != NSC_ABI) return fail(m.id, "nsc_entry gave no component of this ABI");
-	if (std::strcmp(d->id, m.id) != 0 || d->hot_bytes != m.hot_bytes || d->stream_bytes != m.stream_bytes || d->bulk_bytes != m.bulk_bytes ||
-	    d->schema_hash != m.schema_hash || d->max_voices != m.max_voices || d->channels != m.channels)
-		return fail(m.id, "the module header doesn't describe its component");
-	if (d->hot_bytes > sizeof state_region || d->stream_bytes > sizeof fast_region || d->bulk_bytes > sizeof large_region)
-		return fail(m.id, "regions larger than the renderer's");
-	// as the board's synth runs a module: its rate, MIDI at its 2 ms scan (unused by process_voices), its voices
+	// the play, as the synth thread starts and runs an engine
+	std::memset(hot, 0, d->hot_bytes);
+	std::memset(fast, 0, d->stream_bytes);
+	std::memset(large, 0, d->bulk_bytes);
 	const nsc_config cfg = {SAMPLERATE, 500, nv};
-	if (c->init(state_region, fast_region, large_region, &cfg) != 0) return fail(m.id, "init refused");
-	if (preset >= 0 && preset < d->num_presets) c->set_preset(state_region, preset);
+	if (c->init(hot, fast, large, &cfg) != 0) return fail(d->id, "init refused");
+	(void)c->mode(hot, NSC_MODE_KEEP_DENORMALS, 1);
+	if (preset >= 0 && preset < d->num_presets) c->set_preset(hot, preset);
 
 	FILE* f = std::fopen(argv[1], "wb");
 	if (!f) {
@@ -130,7 +168,7 @@ int main(int argc, char** argv) {
 		const nsc_globals gc = {g[7], g[0], {g[4], g[5], g[6]}};
 		float buf[BLOCK], buf2[BLOCK];
 		float* const outs[2] = {buf, buf2};
-		c->process_voices(state_region, reinterpret_cast<const nsc_voice*>(vc), &gc, outs);
+		c->process_voices(hot, reinterpret_cast<const nsc_voice*>(vc), &gc, outs);
 		for (int n = 0; n < BLOCK; n++) {
 			const float x = buf[n];
 			out[k * BLOCK + n] = x;

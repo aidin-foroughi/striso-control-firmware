@@ -109,15 +109,28 @@ set(_indirect
   "--indirect=oqPutTimeout=notify[0-9]*"
   "--indirect=iqReadTimeout=notify[0-9]*"
   # the engines (synth_strisy.cpp): every engine is played through its component's functions
-  # (nsc/nsc.h), the built-in ones' those of the component shim (nsc::Shim<E>): what each caller
-  # calls of them
-  "--indirect=_ZL11synthThreadPv=_ZN3nsc4ShimI.*E(4init|4mode|10set_preset|14process_voices|9set_param|5param|11load_preset)E.*"
-  "--indirect=start_synth_thread=_Z14built_in_entryI.*"
+  # (nsc/nsc.h) on the synth thread only: the built-in ones' are the component shim's
+  # (nsc::Shim<E>), a module's are budgeted (src/synth/module_image.cpp: module_audio_budget, the
+  # board's kStackSpare). At boot the main thread calls each engine's entry: the built-ins', and a
+  # module's nsc_entry (nsc_pack.py: one constant returned), budgeted as module_entry_budget.
+  "--indirect=_ZL11synthThreadPv=_ZN3nsc4ShimI.*E(4init|4mode|10set_preset|14process_voices|9set_param|5param|13active_voices|11load_preset)E.*,module_audio_budget"
+  "--indirect=start_synth_thread=_Z14built_in_entryI.*,module_entry_budget"
+  "--indirect=_ZN7modules8load_allEv=module_entry_budget"
   "--indirect=_ZN13synth_presets12factory_textEt=_Z16built_in_factoryI.*,_ZN7modules12factory_textEii"
-  "--indirect=_ZN13synth_presets4saveEiRN4awva6preset6PresetE=_ZN3nsc4ShimI.*E5paramE.*"
-  "--indirect=synth_params_print=_ZN3nsc4ShimI.*E5paramE.*"
-  "--indirect=synth_params_signature=_ZN3nsc4ShimI.*E5paramE.*"
-  "--indirect=synth_profile_print=_ZN3nsc4ShimI.*E13active_voicesE.*")
+  # the module slots (src/synth/module_store.cpp) through their Storage: the board's is bank 2's
+  # (src/synth/module_image.cpp FlashStorage), and every function that reaches it
+  "--indirect=_ZN7modules7inspectERNS_7StorageEiRKN6nscpkg6TargetE=_ZN12_GLOBAL__N_112FlashStorage.*"
+  "--indirect=_ZN7modules9Installer4feedEPKhm=_ZN12_GLOBAL__N_112FlashStorage.*"
+  "--indirect=_ZN12_GLOBAL__N_112install_feedEv=_ZN12_GLOBAL__N_112FlashStorage.*"
+  "--indirect=_ZN7modules9Installer11start_imageEv=_ZN12_GLOBAL__N_112FlashStorage.*"
+  "--indirect=_ZN7modules9Installer10image_wordEPKhm=_ZN12_GLOBAL__N_112FlashStorage.*"
+  "--indirect=_ZN7modules9Installer6finishEv=_ZN12_GLOBAL__N_112FlashStorage.*"
+  "--indirect=_ZN7modules10erase_slotERNS_7StorageEi=_ZN12_GLOBAL__N_112FlashStorage.*"
+  "--indirect=_ZN7modules12_GLOBAL__N_16crc_ofERNS_7StorageEimRm=_ZN12_GLOBAL__N_112FlashStorage.*"
+  "--indirect=_ZN7modules12mark_faultedERNS_7StorageEimm=_ZN12_GLOBAL__N_112FlashStorage.*"
+  "--indirect=_ZN12_GLOBAL__N_113BoardCommands12module_eraseER9OutStreamI13BulkUSBDriverERKN7console7RequestE=_ZN12_GLOBAL__N_112FlashStorage.*"
+  "--indirect=_ZN12_GLOBAL__N_113BoardCommands14module_installER9OutStreamI13BulkUSBDriverERKN7console7RequestE=_ZN12_GLOBAL__N_112FlashStorage.*"
+  "--indirect=_ZN12_GLOBAL__N_113BoardCommands12module_slotsER9OutStreamI13BulkUSBDriverERKN7console7RequestE=_ZN12_GLOBAL__N_112FlashStorage.*")
 set(_roots "")
 foreach(t IN LISTS _threads)
   striso_thread_field("${t}" entry root)

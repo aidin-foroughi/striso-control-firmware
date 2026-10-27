@@ -22,8 +22,11 @@ namespace modules {
 
 constexpr uint32_t kStateArena = 34 * 1024, kFastArena = 100 * 1024, kLargeArena = 160 * 1024;
 constexpr uint32_t kStackSpare = 6400;
+// the board's image section in a package (nscpkg::Target tag)
+constexpr const char* kBoardTag = "armv7em-fpv5-d16-softfp";
 
-// the slots' storage and the image this board takes (builds with a slot store)
+// the slots' storage and the image this board takes (the board: module_image.cpp; the virtual
+// board: virtual/board/module_store_host.cpp)
 Storage& storage();
 const nscpkg::Target& target();
 

@@ -219,7 +219,7 @@ foreach(_t IN LISTS _app_threads)
 endforeach()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/src/app/app_threads.h")
 target_link_options(striso_control PRIVATE ${_mcflags} ${_opt} -nostartfiles
-  "-Wl,-Map=${_out}.map,--cref,--no-warn-mismatch,--library-path=${CHIBIOS_STARTUPLD},--script=${STRISO_LDSCRIPT},--gc-sections,--print-memory-usage,--defsym=__process_stack_size__=${_main_stack},--defsym=__main_stack_size__=0x400"
+  "-Wl,-Map=${_out}.map,--cref,--no-warn-mismatch,--undefined=module_audio_budget,--undefined=module_entry_budget,--library-path=${CHIBIOS_STARTUPLD},--script=${STRISO_LDSCRIPT},--gc-sections,--print-memory-usage,--defsym=__process_stack_size__=${_main_stack},--defsym=__main_stack_size__=0x400"
   # binutils >= 2.39 warns about the RWX segment that ChibiOS' linker script makes (ram code)
   $<$<VERSION_GREATER_EQUAL:${CMAKE_C_COMPILER_VERSION},12>:-Wl,--no-warn-rwx-segments>)
 target_link_libraries(striso_control PRIVATE m)
