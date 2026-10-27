@@ -230,7 +230,8 @@ struct sv_board {
 	fs::path drive;
 	bool drive_own = false;
 	fs::path module_store; // (a temporary one: deleted with the board)
-	// real time
+	// real time (rt_m: start and stop, from any thread, one at a time; not m, which rt_loop takes)
+	std::mutex rt_m;
 	std::thread rt;
 	std::atomic<bool> rt_run{false};
 	std::vector<float> fifo;
@@ -316,7 +317,8 @@ bool poll_drive(sv_board* b) {
 			const uint8_t* blk = &d[k * 512];
 			if (rd32(blk) != UF2_MAGIC0 || rd32(blk + 4) != UF2_MAGIC1 || rd32(blk + 508) != UF2_MAGIC_END) ok = false;
 			const uint32_t no = rd32(blk + 20), num = rd32(blk + 24), addr = rd32(blk + 12), size = rd32(blk + 16);
-			if (!ok || size > 476 || num == 0 || no >= num) {
+			// (num beyond the file's blocks: it can't be complete, and its table isn't made)
+			if (!ok || size > 476 || num == 0 || no >= num || num > n) {
 				ok = false;
 				break;
 			}
@@ -333,7 +335,8 @@ bool poll_drive(sv_board* b) {
 		for (size_t k = 0; k < n; k++) {
 			const uint8_t* blk = &d[k * 512];
 			const uint32_t addr = rd32(blk + 12), size = rd32(blk + 16);
-			if (addr >= SV_FLASH_ADDR && addr + size <= SV_FLASH_ADDR + SV_FLASH_SIZE)
+			// (in 64 bits: an address near 4 GB plus its size wrapped into the area)
+			if (addr >= SV_FLASH_ADDR && uint64_t{addr} + size <= uint64_t{SV_FLASH_ADDR} + SV_FLASH_SIZE)
 				std::memcpy(b->shared->flash + (addr - SV_FLASH_ADDR), blk + 32, size);
 		}
 		clear_drive(b);
@@ -547,7 +550,9 @@ SV_API int32_t sv_audio_source(void* board, float* stereo, int32_t frames, int32
 
 SV_API int32_t sv_realtime_start(sv_board* b, int32_t fifo_frames) {
 	if (!b || fifo_frames < 0) return SV_EINVAL;
-	if (b->rt_run.load()) return 0;
+	// (two starts at once both saw it off and started a thread each: std::terminate)
+	const std::lock_guard<std::mutex> g(b->rt_m);
+	if (b->rt.joinable()) return 0;
 	{
 		std::lock_guard<std::mutex> lk(b->m);
 		b->fifo_frames = static_cast<size_t>(fifo_frames ? fifo_frames : SV_SAMPLE_RATE);
@@ -561,7 +566,9 @@ SV_API int32_t sv_realtime_start(sv_board* b, int32_t fifo_frames) {
 
 SV_API int32_t sv_realtime_stop(sv_board* b) {
 	if (!b) return SV_EINVAL;
-	if (b->rt_run.exchange(false) && b->rt.joinable()) b->rt.join();
+	const std::lock_guard<std::mutex> g(b->rt_m);
+	b->rt_run = false;
+	if (b->rt.joinable()) b->rt.join();
 	return 0;
 }
 

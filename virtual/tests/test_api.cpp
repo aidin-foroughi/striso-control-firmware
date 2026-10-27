@@ -231,6 +231,51 @@ TEST_CASE("api: StcB: the bootloader's drive, a config written there is flashed 
 	CHECK(again.cmd("k", 40) == k);
 }
 
+TEST_CASE("api: StcB: a UF2 block whose address wraps past 4 GB, or that claims 4G blocks, is not written") {
+	Board bd;
+	bd.cmd("B", 50);
+	REQUIRE(sv_usb_state(bd.b) == SV_USB_BOOTLOADER);
+	char path[1024];
+	REQUIRE(sv_drive_path(bd.b, path, sizeof path) > 0);
+	const fs::path drive(path);
+	const auto block = [](uint32_t addr, uint32_t no, uint32_t num) {
+		std::vector<uint8_t> b(512, 0x5a);
+		const auto w = [&b](size_t at, uint32_t v) {
+			for (int i = 0; i < 4; i++) b[at + i] = static_cast<uint8_t>(v >> (8 * i));
+		};
+		w(0, 0x0A324655);
+		w(4, 0x9E5D5157);
+		w(8, 0x2000);
+		w(12, addr);
+		w(16, 476);
+		w(20, no);
+		w(24, num);
+		w(28, 0xA21E1295);
+		w(508, 0x0AB16F30);
+		return b;
+	};
+	std::vector<uint8_t> flash0(SV_FLASH_SIZE), flash1(SV_FLASH_SIZE);
+	REQUIRE(sv_get_flash(bd.b, flash0.data(), SV_FLASH_SIZE) == SV_FLASH_SIZE);
+	{ // 4G blocks claimed, one there: never complete (and no table of 4G is made for it)
+		const std::vector<uint8_t> b = block(SV_FLASH_ADDR, 0, 0xffffffffu);
+		std::ofstream f(drive / "HUGE.UF2", std::ios::binary);
+		f.write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()));
+	}
+	bd.run_ms(300);
+	CHECK(sv_usb_state(bd.b) == SV_USB_BOOTLOADER);
+	fs::remove(drive / "HUGE.UF2");
+	{ // 0xffffff00 + 476 wraps to 0xdc (was written 4 GB past the flash)
+		const std::vector<uint8_t> b = block(0xffffff00u, 0, 1);
+		std::ofstream f(drive / "WRAP.UF2", std::ios::binary);
+		f.write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()));
+	}
+	bd.run_ms(300); // taken (a firmware block: not run), the board restarts
+	bd.run_ms(1000);
+	REQUIRE(sv_usb_state(bd.b) == SV_USB_ATTACHED);
+	REQUIRE(sv_get_flash(bd.b, flash1.data(), SV_FLASH_SIZE) == SV_FLASH_SIZE);
+	CHECK(flash0 == flash1);
+}
+
 TEST_CASE("api: two boards are independent and deterministic") {
 	Board a, b;
 	sv_select_voice(a.b, 15);
@@ -263,6 +308,21 @@ TEST_CASE("api: real time: the board runs by itself, its audio comes through the
 	CHECK(rms(got) > 1e-4);
 	const uint64_t t = sv_time_frames(bd.b);
 	CHECK(t > static_cast<uint64_t>(SR)); // boot + real time
+}
+
+TEST_CASE("api: real time started and stopped from many threads at once: one thread runs it, and it stops") {
+	Board bd;
+	for (int round = 0; round < 20; round++) {
+		std::vector<std::thread> t;
+		for (int k = 0; k < 8; k++)
+			t.emplace_back([&bd, k] {
+				if (k % 3 == 2) sv_realtime_stop(bd.b);
+				else sv_realtime_start(bd.b, 0);
+			});
+		for (std::thread& x : t) x.join(); // (two threads started a real-time thread each: std::terminate)
+	}
+	sv_realtime_stop(bd.b);
+	CHECK(sv_render(bd.b, nullptr, 32) == 32); // (stopped: the caller drives it again)
 }
 
 TEST_CASE("api: sv_audio_source renders for an output's callback, at 48 kHz exactly, resampled at others") {
