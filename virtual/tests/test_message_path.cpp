@@ -1,12 +1,12 @@
-// The firmware's message path: recorded key streams (tools/harness/rec) injected where the key
+// The firmware's message path: the key streams (tools/harness/keys) injected where the key
 // scanner sends them (sv_inject_key: event_send, the control thread, synth_message, synth_control's
 // voice allocation, pitch, sensitivities), rendered by the board's synth thread. The controls the
 // engine got each block (the board's controls tap) are then replayed on the same engine compiled
 // here, straight through its contract (awva::VoiceEngine), as the host renderers drive it:
 // its output must be the board's, bit for bit.
 // So the DSP on the board's path is exactly the DSP the goldens check; what differs from the
-// goldens' recorded renders is only how controls come from keys (the harness's stand-in for
-// synth_control, harness::load_recording, against the firmware's own code), shown as a message.
+// goldens' key-stream renders is only how controls come from keys (the renderers' stand-in for
+// synth_control, key_stream.h, against synth_control itself), shown as a message.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -16,7 +16,6 @@
 
 #include "board.h"
 #include "doctest/doctest.h"
-#include "harness_util.h"
 #include "awva/engines/bowed.h"
 #include "awva/engines/brass.h"
 #include "awva/engines/ep.h"
@@ -24,29 +23,13 @@
 #include "striso_dsp/engines/strisy.h"
 #include "awva/engines/va.h"
 #include "awva/engines/wind.h"
+#include "key_stream.h"
 
 namespace {
 
 constexpr int NV = 10, BLOCK = 32, SR = 48000;
 
-struct Row {
-	double t;
-	int src, id, pres, velo, x, y;
-};
-
-std::vector<Row> load_csv(const std::string& path) {
-	std::vector<Row> rows;
-	FILE* f = std::fopen(path.c_str(), "r");
-	if (!f) return rows;
-	char line[256];
-	while (std::fgets(line, sizeof line, f)) {
-		Row r{};
-		if (std::sscanf(line, "%lf,%d,%d,%d,%d,%d,%d", &r.t, &r.src, &r.id, &r.pres, &r.velo, &r.x, &r.y) == 7) rows.push_back(r);
-	}
-	std::fclose(f);
-	std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.t < b.t; });
-	return rows;
-}
+using striso::keys::Row;
 
 struct BoardRender {
 	std::vector<float> engine;          // the board's engine output
@@ -122,9 +105,9 @@ template <class E> std::vector<float> replay(const BoardRender& br) {
 	return out;
 }
 
-// how far the firmware's controls are from the harness's stand-in for synth_control
+// how far the firmware's controls are from the renderers' stand-in for synth_control (key_stream.h)
 std::string compare_harness(const std::string& rec, const BoardRender& br) {
-	const std::vector<harness::RecEvent> ev = harness::load_recording(rec.c_str(), NV);
+	const std::vector<striso::keys::Event> ev = striso::keys::load(rec.c_str(), NV);
 	const size_t nblocks = br.engine.size() / BLOCK;
 	float vc[NV][5];
 	for (auto& v : vc) {
@@ -136,7 +119,7 @@ std::string compare_harness(const std::string& rec, const BoardRender& br) {
 	for (size_t b = 0; b < nblocks; b++) {
 		const double t = static_cast<double>(b) * BLOCK / SR;
 		for (; k < ev.size() && ev[k].t <= t; k++) {
-			const float c[5] = {ev[k].note, ev[k].pres, ev[k].vpres, ev[k].but_x, ev[k].but_y};
+			const float c[5] = {ev[k].note, ev[k].pres, ev[k].pres_rate, ev[k].bend, ev[k].timbre};
 			std::memcpy(vc[ev[k].voice], c, sizeof c);
 		}
 		// pressure and pitch of what sounds, voice order apart: sort both by note
@@ -159,14 +142,14 @@ std::string compare_harness(const std::string& rec, const BoardRender& br) {
 		}
 	}
 	char s[256];
-	std::snprintf(s, sizeof s, "against the harness's replay: %zu of %zu sounding voice-blocks with the same voices, "
+	std::snprintf(s, sizeof s, "against the renderers' replay: %zu of %zu sounding voice-blocks with the same voices, "
 	                           "pitch up to %.3f semitones apart, pressure %.1f%% apart on average",
 	    both, sounding, dnote, npres > 0 ? 100.0 * dpres / npres : 0.0);
 	return s;
 }
 
 template <class E> void check_engine(const std::string& engine, const std::string& rec) {
-	const std::vector<Row> rows = load_csv(rec);
+	const std::vector<Row> rows = striso::keys::read_rows(rec.c_str());
 	REQUIRE(!rows.empty());
 	const double seconds = std::fmin(rows.back().t - rows.front().t + 2.0, 20.0);
 	const BoardRender br = render_keys(engine, rows, seconds);
@@ -185,13 +168,13 @@ template <class E> void check_engine(const std::string& engine, const std::strin
 	               << "; " << compare_harness(rec, br));
 }
 
-const std::string staccato = std::string(STRISO_REC_DIR) + "/play_2026-10-22_staccato.csv";
-const std::string legato = std::string(STRISO_REC_DIR) + "/play_2026-10-22_legato.csv";
+const std::string staccato = std::string(STRISO_KEYS_DIR) + "/staccato.csv";
+const std::string legato = std::string(STRISO_KEYS_DIR) + "/legato.csv";
 
 } // namespace
 
 #define ENGINE_CASE(ns) \
-	TEST_CASE("message path: recorded keys through the firmware, " #ns " is the straight engine bit for bit") { \
+	TEST_CASE("message path: key streams through the firmware, " #ns " is the straight engine bit for bit") { \
 		for (const std::string& rec : {staccato, legato}) check_engine<awva::engines::ns>(#ns, rec); \
 	}
 

@@ -1,7 +1,7 @@
 // Renders a performance through the virtual board, as tools/harness/render_strisy.cpp renders it
 // straight on an engine, and checks the hash against the golden one (tests/golden/renders.txt).
 //
-// Usage: virtual_render --voice <engine> [--preset N] [--perf default] [--rec file.csv]
+// Usage: virtual_render --voice <engine> [--preset N] [--perf default] [--rec stream.csv]
 //                       [--fx | --usb] [--expect HASH] [--switch-from N] [--out file.f32]
 // The board boots, the motion thread hands the globals over, and at a block boundary the voice
 // entry of the engine and preset is selected (synth_select_voice: engine_init and set_preset at
@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "harness_util.h"
+#include "key_stream.h"
 #include "perfs.h"
 #include "striso_virtual.h"
 
@@ -84,10 +85,10 @@ int main(int argc, char** argv) {
 			return 2;
 		}
 	}
-	std::vector<harness::RecEvent> events;
+	std::vector<striso::keys::Event> events;
 	double seconds = 17.5;
 	if (perf == "rec") {
-		events = harness::load_recording(rec.c_str(), NV);
+		events = striso::keys::load(rec.c_str(), NV);
 		if (events.empty()) {
 			std::fprintf(stderr, "no key events in %s\n", rec.c_str());
 			return 2;
@@ -137,7 +138,7 @@ int main(int argc, char** argv) {
 	size_t k = 0;
 	for (int blk = 0; blk < nblocks; blk++) {
 		if (perf == "rec") {
-			// as the SDK's key player: the last event of each voice up to this block, the voices
+			// as the host renders (keys_ctl.cpp): the last event of each voice up to this block, the voices
 			// and the instrument at rest at the start
 			if (blk == 0) {
 				for (int v = 0; v < NV; v++) {
@@ -149,8 +150,8 @@ int main(int argc, char** argv) {
 			}
 			const double t = static_cast<double>(blk) * BLOCK / SR;
 			for (; k < events.size() && events[k].t <= t; k++) {
-				const harness::RecEvent& x = events[k];
-				const float c[5] = {x.note, x.pres, x.vpres, x.but_x, x.but_y};
+				const striso::keys::Event& x = events[k];
+				const float c[5] = {x.note, x.pres, x.pres_rate, x.bend, x.timbre};
 				std::memcpy(vc + 5 * x.voice, c, sizeof c);
 			}
 		} else {

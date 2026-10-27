@@ -10,7 +10,7 @@
 #   PERF: performance header (default performance.h), looked up in this tools/harness directory
 #     first, so a perf_<voice>.h next to this script works for any FW_DIR
 #   compiler flags: e.g. "-DNV=10" (one argument, as before)
-#   renderer options: --preset N|name, --nv N, --fx, --rec <csv>, --midi <mid>, --seconds S,
+#   renderer options: --preset N|name, --nv N, --fx, --seconds S,
 #     --wav <file>: see sdk/tools/awva_render.cpp (file paths as the container sees them:
 #     /out/x.wav). The performance is "custom" (PERF); its log says which file that was.
 # -> tools/harness/out/<out-name>.f32 (float32, 48000 Hz, mono; stereo with --fx); prints the peak

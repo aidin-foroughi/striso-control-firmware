@@ -10,10 +10,11 @@ add_executable(striso_virtual_tests main.cpp test_api.cpp test_message_path.cpp 
 target_include_directories(striso_virtual_tests PRIVATE
   "${PROJECT_SOURCE_DIR}/third_party/doctest"
   "${AWVA_HARNESS_DIR}"
+  "${PROJECT_SOURCE_DIR}/tools/harness"
   "${AWVA_DIR}/component/include")
 target_compile_definitions(striso_virtual_tests PRIVATE
   "STRISO_GOLDEN_FILE=\"${PROJECT_SOURCE_DIR}/tests/golden/renders.txt\""
-  "STRISO_REC_DIR=\"${AWVA_HARNESS_DIR}/rec\""
+  "STRISO_KEYS_DIR=\"${STRISO_KEYS_DIR}\""
   "STRISO_TRANSCRIPTS=\"${CMAKE_CURRENT_SOURCE_DIR}/transcripts\""
   "NSC_COMPONENT_DIR=\"${AWVA_COMPONENT_DIR}\""
   "AWVA_PRESETS_DIR=\"${AWVA_DIR}/presets\"")
@@ -33,7 +34,7 @@ doctest_discover_tests(striso_virtual_tests TEST_PREFIX "virtual." PROPERTIES LA
 # renders) through the firmware's synth thread, each bit for bit against its host golden. The
 # firmware's engines: SYNTH_ENGINES_ALL, the all-voices build's list in src/synth/synth_strisy.cpp.
 add_executable(virtual_render virtual_render.cpp perf_default.cpp)
-target_include_directories(virtual_render PRIVATE "${AWVA_HARNESS_DIR}")
+target_include_directories(virtual_render PRIVATE "${AWVA_HARNESS_DIR}" "${PROJECT_SOURCE_DIR}/tools/harness")
 target_link_libraries(virtual_render PRIVATE striso_virtual awva::dsp awva_host_options)
 target_compile_options(virtual_render PRIVATE -O2 -ffp-contract=off)
 target_compile_definitions(virtual_render PRIVATE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
@@ -55,8 +56,6 @@ foreach(l IN LISTS _golden_lines)
     set("_vgolden_${CMAKE_MATCH_1}" "${CMAKE_MATCH_2}")
   endif()
 endforeach()
-file(GLOB _recordings "${AWVA_HARNESS_DIR}/rec/*.csv")
-list(SORT _recordings)
 
 function(_virtual_render name)
   if(NOT DEFINED "_vgolden_${name}")
@@ -95,10 +94,9 @@ foreach(x IN LISTS _fw_voices)
       set(parg --preset ${p})
     endif()
     _virtual_render(render.${tag}.default --voice ${v} ${parg} --perf default)
-    foreach(rec IN LISTS _recordings)
-      get_filename_component(rn "${rec}" NAME_WE)
-      string(REGEX REPLACE "^play_" "" rn "${rn}")
-      _virtual_render(render.${tag}.rec_${rn} --voice ${v} ${parg} --rec "${rec}")
+    foreach(k IN LISTS STRISO_KEY_STREAMS) # the key streams (tools/harness/keys)
+      get_filename_component(kn "${k}" NAME_WE)
+      _virtual_render(render.${tag}.keys_${kn} --voice ${v} ${parg} --rec "${k}")
     endforeach()
   endforeach()
 endforeach()

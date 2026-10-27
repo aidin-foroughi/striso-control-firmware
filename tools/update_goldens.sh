@@ -5,7 +5,7 @@
 #   tests/golden/renders.txt         host renders (ctest -L render, preset host)
 #   tests/golden/target_renders.txt  the DSP compiled for the board, run on QEMU (ctest -L
 #                                    target_render, preset firmware)
-#   tests/golden/control_replay.txt  the recorded key streams through synth_control.cpp (ctest -L
+#   tests/golden/control_replay.txt  the key streams through synth_control.cpp (ctest -L
 #                                    control_replay, preset host; only with 'control')
 # The renderers write their hashes instead of comparing them (AWVA_GOLDEN_OUT); the other checks
 # (finite, peak) still apply and must pass.

@@ -114,9 +114,9 @@ int main(int argc, char** argv) {
 			Button& k = buttons[20 + v];
 			k.note = c[v].note;
 			k.pres = code(c[v].pres);
-			k.vpres = code(c[v].vpres);
-			k.but_x = code(c[v].but_x);
-			k.but_y = code(c[v].but_y);
+			k.vpres = code(c[v].pres_rate);
+			k.but_x = code(c[v].bend);
+			k.but_y = code(c[v].timbre);
 			k.on = k.pres > 0.0f;
 		}
 		const uint32_t t0 = SYST_CVR;

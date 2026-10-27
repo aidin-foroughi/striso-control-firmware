@@ -5,6 +5,7 @@
 #   fx_test_va     va, perf_fx.h
 #   fx_custom      AWVA_RENDER_VOICE / _PERF / _PERF_DIR / _FLAGS (sdk/CMakeLists.txt; fx_test.sh)
 #   render_wavs    a WAV of every engine's default performance: build/<preset>/renders/<engine>.wav
+#   keys_ctl       a key stream as an awva_render controls file; key_ctls: every one of keys/
 
 # striso_add_fx_test(<target> VOICE <v> PERF <header> [PERF_DIR <dir>] [OPTIONS ...])
 function(striso_add_fx_test target)
@@ -24,6 +25,23 @@ if(AWVA_RENDER_VOICE IN_LIST AWVA_ENGINES)
   striso_add_fx_test(fx_custom VOICE ${AWVA_RENDER_VOICE} PERF ${AWVA_RENDER_PERF}
     PERF_DIR ${AWVA_RENDER_PERF_DIR} OPTIONS ${_custom_flags})
 endif()
+
+# the key streams (keys/*.csv) as awva_render controls files, <build>/keys/<name>.ctl (keys_ctl.cpp):
+# the host renders of tests/ play them with --ctl (key_stream.h's controls, as virtual_render --rec)
+add_executable(keys_ctl keys_ctl.cpp)
+target_link_libraries(keys_ctl PRIVATE awva_host_options)
+target_compile_options(keys_ctl PRIVATE -O2 -ffp-contract=off)
+set(_ctls "")
+foreach(k IN LISTS STRISO_KEY_STREAMS)
+  get_filename_component(kn "${k}" NAME_WE)
+  set(c "${CMAKE_BINARY_DIR}/keys/${kn}.ctl")
+  add_custom_command(OUTPUT "${c}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/keys"
+    COMMAND keys_ctl "${k}" "${c}"
+    DEPENDS keys_ctl "${k}" VERBATIM)
+  list(APPEND _ctls "${c}")
+endforeach()
+add_custom_target(key_ctls ALL DEPENDS ${_ctls})
 
 set(_wavs "")
 foreach(v IN LISTS AWVA_ENGINES)

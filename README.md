@@ -149,7 +149,7 @@ tools/test.sh                     # host tests (ctest --preset host), in Docker
 tools/test.sh host-asan           # the same under AddressSanitizer and UndefinedBehaviorSanitizer
 ```
 
-The host tests render every engine and preset on the PC: the default, stale-input and recorded performances (`tools/harness/rec`). They check that the output is finite, the peak is bounded and released voices fall silent. Each render is compared with a golden checksum (`tests/golden/renders.txt`), so any change to a voice's sound shows up. Unit tests (doctest) cover the live-parameter fuzz, the bowed engine's bounds, the config record format, the tuning math and `tools/striso.py`. The USB audio core has a simulation test.
+The host tests render every engine and preset on the PC: the default and stale-input performances and the firmware's scripted key streams (`tools/harness/keys`). They check that the output is finite, the peak is bounded and released voices fall silent. Each render is compared with a golden checksum (`tests/golden/renders.txt`), so any change to a voice's sound shows up. Unit tests (doctest) cover the live-parameter fuzz, the bowed engine's bounds, the config record format, the tuning math and `tools/striso.py`. The USB audio core has a simulation test.
 
 `ctest --preset firmware` (after building the firmware and `--target target_renders`) checks the USB descriptors and the UF2. It also runs every engine compiled for the board's CPU under QEMU, as a Cortex-M7 with the board's FPU settings, and compares the output with `tests/golden/target_renders.txt`. That shows what a compiler change does to the board's arithmetic. The motion filter runs there too, against the old motion math, bit for bit (`target.motion`). After an intended change to the sound, `tools/update_goldens.sh` rewrites both golden files.
 
@@ -169,7 +169,7 @@ cmake --preset host-virtual && cmake --build --preset host-virtual && ctest --pr
 The library is `build/host-virtual/virtual/striso_virtual.*`; its API is `virtual/include/striso_virtual.h` (boards, render and taps, real time, the console and USB MIDI, key/control/motion injection, LEDs and state, the flash). Its tests (`ctest -L virtual`, also part of `tools/test.sh`):
 
 - every golden render of the firmware's 56 voices (default, stale and recorded performances, the effects) through the board's synth thread, bit for bit with `tests/golden/renders.txt` (Windows x64, macOS arm64 and x86_64, Linux);
-- recorded key streams through the firmware's message path, replayed on the straight engine: bit for bit;
+- the key streams (`tools/harness/keys`) through the firmware's message path, replayed on the straight engine: bit for bit;
 - voice switches leave nothing behind (an engine renders its golden after another ran);
 - console transcripts (`virtual/tests/transcripts`) and the real board's replies to the read-only commands, field for field (`transcripts/board`, recorded from a Striso);
 - the API: sound, LEDs, resets, the bootloader drive and its config, determinism, real time.
@@ -220,7 +220,7 @@ In a checkout from before this layout, `git submodule update --init` puts the su
   - list and set live parameters (`params`, `set`) and select voices (`voice`);
   - save touch settings (`save-touch`);
   - flash safely (`flash`). It backs up first, refuses blocks outside the app region and health-checks the board after the reboot.
-- `tools/harness/`: the scripted performances (`performance.h`, `perf_<name>.h`) and real key-stream recordings (`rec/`) the engines are rendered with. `build/host/sdk/awva_render --engine <name> --preset 2 --rec tools/harness/rec/<take>.csv --wav x.wav` renders one (its log names the engine, preset and input file), `VOICE=<name> tools/harness/render_strisy.sh <name> "<flags>"` with extra compiler flags. A test of the master effects (`fx_test.sh`, `fx_suite.sh`). `cmake --build --preset host --target render_wavs` writes a WAV of every engine.
+- `tools/harness/`: the key streams the engines are rendered with (`keys/<name>.csv`, scripted by `make_keys.py`; `key_stream.h` makes a voice's controls of them, `keys_ctl` writes them as awva_render controls files); the scripted performances (`performance.h`, `perf_<name>.h`) are awva's. `build/host/sdk/awva_render --engine <name> --preset 2 --nv 10 --ctl build/host/keys/<name>.ctl --wav x.wav` renders one (its log names the engine, preset and input file), `VOICE=<name> tools/harness/render_strisy.sh <name> "<flags>"` with extra compiler flags. A test of the master effects (`fx_test.sh`, `fx_suite.sh`). `cmake --build --preset host --target render_wavs` writes a WAV of every engine.
 - `tools/target_render/`: the engines compiled for the board's CPU and run under QEMU (see Tests).
 - `tools/virtual.sh`: builds and tests the virtual board natively (see Testing without the hardware).
 - `tools/package.sh`, `tools/release_dryrun.sh`: the release files and a dry run of a release (see Releases). `tools/ctest_arch.py` runs a build's tests under a launcher (`arch -x86_64`). `tools/ci_ccache.sh`, `tools/ci_docker.sh`: CI's ccache and its runs in the build image.

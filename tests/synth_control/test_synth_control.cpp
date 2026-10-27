@@ -7,12 +7,12 @@
 //   test_synth_control <scenario>       one scenario per process (the firmware's state is global);
 //                                       exit 1 if one of its checks fails (ctest synth_control.*)
 //   test_synth_control list             the scenario names
-//   test_synth_control replay <take.csv> [--mode mpe|normal|midimono|mono] [--trace FILE] [--expect HASH]
+//   test_synth_control replay <stream.csv> [--mode mpe|normal|midimono|mono] [--trace FILE] [--expect HASH]
 //                                       [--golden-name N]
 //   test_synth_control settings <presets|keys|leds> [--trace FILE] [--expect HASH] [--golden-name N]
 //       every settings preset in every tuning, every settings key: the state after each step;
 //       leds: every led call of those and of the controls (octave, Settings, glissando, StcK, MIDI in)
-//       a recorded key stream (tools/harness/rec, tools/record_keys.py) through synth_message, as
+//       a key stream (tools/harness/keys, or one tools/record_keys.py wrote) through synth_message, as
 //       the board's key thread gets it, with synth_tick every 2 ms. The trace is every MIDI message
 //       sent and every change of the internal synth's voice controls, per key message. Checks that
 //       no MIDI note and no internal voice is left on at the end; prints "hash <FNV-1a 64 of the
@@ -1482,7 +1482,7 @@ static int replay(int argc, char** argv) {
 		rows++;
 	}
 	std::fclose(f);
-	// the takes end with a key still down (the recording stopped): release it as the scanner does
+	// a stream that ends with a key still down (a recording stopped): release it as the scanner does
 	for (auto& [id, p] : down)
 		if (p > 0) {
 			t += 0.002;
@@ -2018,6 +2018,6 @@ int main(int argc, char** argv) {
 			std::printf("%s: %s\n", s.name, failures ? "FAILED" : "ok");
 			return failures ? 1 : 0;
 		}
-	std::fprintf(stderr, "usage: %s <scenario>|list|replay <take.csv> [...]\n", argv[0]);
+	std::fprintf(stderr, "usage: %s <scenario>|list|replay <stream.csv> [...]\n", argv[0]);
 	return 2;
 }

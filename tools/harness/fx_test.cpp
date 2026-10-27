@@ -169,8 +169,8 @@ int main(int argc, char** argv) {
 				for (int i = 0; i < nv; i++) {
 					vc[i].pitch = v[i].note;
 					vc[i].pressure = v[i].pres;
-					vc[i].pressure_rate = v[i].vpres;
-					vc[i].timbre = v[i].but_y;
+					vc[i].pressure_rate = v[i].pres_rate;
+					vc[i].timbre = v[i].timbre;
 				}
 				gc = {g[7], {g[0], {g[4], g[5], g[6]}}};
 			} else {

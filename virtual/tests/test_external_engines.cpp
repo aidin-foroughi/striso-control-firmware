@@ -2,7 +2,7 @@
 // a loaded engine reaches it: test_packages.h), next to the compiled-in ones: they are listed after
 // them, and the accordion and the trumpet loaded render as compiled in (in 24-bit PCM), through the
 // board's synth thread (its voice controls, their gates), over every preset and the scripted
-// performances, and the key takes.
+// performances, and the key streams (tools/harness/keys).
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -16,6 +16,7 @@
 
 #include "doctest/doctest.h"
 #include "awva_sdk/performance.h"
+#include "key_player.h"
 #include "nsc/load.h"
 #include "nsc/nsc.h"
 #include "striso_virtual.h"
@@ -153,12 +154,13 @@ TEST_CASE("external engines: accordion and trumpet loaded render as compiled in,
 				render_pair(a, e[p], x, e[presets + p], *pl, 4.0, std::string(id) + " preset " + std::to_string(p) + " " + perf);
 			}
 		}
-		for (const auto& f : std::filesystem::directory_iterator(STRISO_REC_DIR)) {
-			if (f.path().extension() != ".csv") continue;
+		const std::vector<std::string> streams = striso::keys::stream_files(STRISO_KEYS_DIR);
+		REQUIRE(!streams.empty());
+		for (const std::string& f : streams) {
 			std::string err;
-			auto pl = sdk::key_player(f.path().string().c_str(), NV, SR, &err);
+			auto pl = striso::keys::player(f.c_str(), NV, SR, &err);
 			REQUIRE(pl != nullptr);
-			render_pair(a, e[0], x, e[presets], *pl, 6.0, std::string(id) + " " + f.path().filename().string());
+			render_pair(a, e[0], x, e[presets], *pl, 6.0, std::string(id) + " " + std::filesystem::path(f).filename().string());
 		}
 	}
 }

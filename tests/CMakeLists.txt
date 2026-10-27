@@ -9,7 +9,7 @@
 #   striso_py   tools/striso.py's UF2 and config record handling (no board needed)
 #   config_schema   tools/config_schema.py against the schema and tests/golden/firmware_bytes.txt
 #   render.<voice>[.p<preset>].<performance>   every engine and preset renders the default
-#               performance and the recorded key streams (tools/harness/rec) through the SDK's
+#               performance and the key streams (tools/harness/keys, as controls files) through the SDK's
 #               renderer (sdk/: awva_render, the engines' contract): finite, peak <= 8, and the
 #               golden checksum (tests/golden/renders.txt) so any change of the DSP's output is
 #               caught. After an intended change: tools/update_goldens.sh
@@ -48,10 +48,11 @@ add_executable(striso_tests
 target_include_directories(striso_tests PRIVATE
   "${PROJECT_SOURCE_DIR}/third_party/doctest"
   "${AWVA_HARNESS_DIR}"
+  "${PROJECT_SOURCE_DIR}/tools/harness"
   "${PROJECT_SOURCE_DIR}/src/app"
   "${PROJECT_SOURCE_DIR}/src/drivers"
   "${PROJECT_SOURCE_DIR}/src/synth")
-target_compile_definitions(striso_tests PRIVATE "STRISO_REC_DIR=\"${AWVA_HARNESS_DIR}/rec\""
+target_compile_definitions(striso_tests PRIVATE "STRISO_KEYS_DIR=\"${STRISO_KEYS_DIR}\""
   "STRISO_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/tests/golden\"")
 target_link_libraries(striso_tests PRIVATE awva::dsp awva_host_options Threads::Threads)
 # the DSP as the renderers build it (reproducible float results)
@@ -118,8 +119,11 @@ add_executable(scan_replay scan_replay.cpp)
 target_include_directories(scan_replay PRIVATE "${PROJECT_SOURCE_DIR}/src/drivers")
 target_link_libraries(scan_replay PRIVATE awva_host_options)
 target_compile_options(scan_replay PRIVATE -O2 -ffp-contract=off)
-file(GLOB _scan_recordings "${CMAKE_CURRENT_SOURCE_DIR}/scan/*.ksr")
+file(GLOB _scan_recordings CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/scan/*.ksr")
 list(SORT _scan_recordings)
+if(NOT _scan_recordings)
+  message(FATAL_ERROR "no raw recordings in ${CMAKE_CURRENT_SOURCE_DIR}/scan (scan_replay would test nothing)")
+endif()
 foreach(r IN LISTS _scan_recordings)
   get_filename_component(rn "${r}" NAME_WE)
   get_filename_component(rd "${r}" DIRECTORY)
@@ -292,6 +296,10 @@ set_tests_properties(striso_h PROPERTIES LABELS unit)
 add_test(NAME test_names COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_test_names.py")
 set_tests_properties(test_names PROPERTIES LABELS unit)
 
+# the key streams (tools/harness/keys) are exactly what make_keys.py writes, and only those
+add_test(NAME key_streams COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/harness/make_keys.py" --check)
+set_tests_properties(key_streams PROPERTIES LABELS unit)
+
 # src/usb source checks: endpoints re-armed after a USB suspend and resume (D2), bulk_out (D16),
 # GET_STATUS self powered (D18)
 add_test(NAME usb_src COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_usb_src.py")
@@ -307,8 +315,6 @@ foreach(l IN LISTS _golden_lines)
     set("_golden_${CMAKE_MATCH_1}" "${CMAKE_MATCH_2}")
   endif()
 endforeach()
-file(GLOB _recordings "${AWVA_HARNESS_DIR}/rec/*.csv")
-list(SORT _recordings)
 
 function(_render_test name)
   set(args --nv 10 --check --golden-name ${name} ${ARGN})
@@ -343,10 +349,9 @@ foreach(v IN LISTS AWVA_ENGINES)
       set(parg --preset ${p})
     endif()
     _render_test(render.${tag}.default --engine ${v} --perf default ${parg})
-    foreach(rec IN LISTS _recordings)
-      get_filename_component(rn "${rec}" NAME_WE)
-      string(REGEX REPLACE "^play_" "" rn "${rn}")
-      _render_test(render.${tag}.rec_${rn} --engine ${v} ${parg} --rec "${rec}")
+    foreach(k IN LISTS STRISO_KEY_STREAMS) # the key streams (tools/harness/keys), as controls files
+      get_filename_component(kn "${k}" NAME_WE)
+      _render_test(render.${tag}.keys_${kn} --engine ${v} ${parg} --ctl "${CMAKE_BINARY_DIR}/keys/${kn}.ctl")
     endforeach()
   endforeach()
   if(v IN_LIST AWVA_PERFORMANCES) # its own performance, tools/harness/perf_<v>.h
@@ -358,5 +363,5 @@ _render_test(render.strisy.fx --engine strisy --perf default --fx)
 _render_test(render.va.p5.fx --engine va --perf default --preset 5 --fx)
 
 
-# synth_control.cpp on the PC: review scenarios and recorded key streams through the message path
+# synth_control.cpp on the PC: review scenarios and the key streams through the message path
 add_subdirectory(synth_control)

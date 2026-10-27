@@ -168,7 +168,7 @@ The tools are in that checkout's `tools/`; the worktrees are next to it in `../w
 - **Parameters:** a `ParamDesc`'s last field is `strisy::ParamKind::continuous` / `steps` /
   `toggle` (was 0 / 1 / 2). Mark value-returning helpers `[[nodiscard]]`, use `static constexpr`
   for constants; no new `#define` constants (an `#ifdef FOO` override of a constexpr is fine).
-- **Host render:** `FW_DIR=... VOICE=<voice> [PERF=perf_<voice>.h] tools/harness/render_strisy.sh <name> [flags] [--preset N] [--nv 10] [--rec /src/tools/harness/rec/<take>.csv] [--wav /out/<name>.wav]`
+- **Host render:** `FW_DIR=... VOICE=<voice> [PERF=perf_<voice>.h] tools/harness/render_strisy.sh <name> [flags] [--preset N] [--nv 10] [--wav /out/<name>.wav]`
   -> `tools/harness/out/<name>.f32`. PERF headers are looked up next to the script first.
 - **Tests:** `FW_DIR=... tools/test.sh` (and `host-asan`) runs every engine and preset through the
   default, stale and recorded performances (finite, peak <= 8, silent after release, golden

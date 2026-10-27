@@ -96,9 +96,9 @@ int main(int argc, char** argv) {
 		for (int i = 0; i < nv; i++) {
 			*ui.voice[0][i] = v[i].note;
 			*ui.voice[1][i] = v[i].pres;
-			*ui.voice[2][i] = v[i].vpres;
-			*ui.voice[3][i] = v[i].but_x;
-			*ui.voice[4][i] = v[i].but_y;
+			*ui.voice[2][i] = v[i].pres_rate;
+			*ui.voice[3][i] = v[i].bend;
+			*ui.voice[4][i] = v[i].timbre;
 		}
 		for (int k = 0; k < 8; k++) if (ui.global[k]) *ui.global[k] = g[k];
 		auto t0 = std::chrono::steady_clock::now();

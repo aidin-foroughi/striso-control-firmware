@@ -20,7 +20,7 @@ FILES='dsp/include/striso_dsp/strisy.h dsp/include/striso_dsp/ump_out.h dsp/incl
   src/app/preset_store.hpp src/app/bank2_flash.h src/app/bank2_flash.cpp src/app/presets.cpp src/synth/synth_presets.hpp
   virtual/board/bank2_flash_host.cpp virtual/tests/test_presets.cpp virtual/tests/test_presets_loaded.cpp virtual/tests/loaded/modal2.cpp virtual/board/external_engines_host.cpp
   src/usb/usb_audio.c src/usb/usb_audio.h src/usb/usb_audio_core.h
-  tools/harness/fx_test.cpp
+  tools/harness/fx_test.cpp tools/harness/key_stream.h tools/harness/key_player.h tools/harness/keys_ctl.cpp
   tools/target_render/render_target.cpp tools/target_render/startup.c tools/target_render/render_module.cpp
   src/synth/module_store.hpp src/synth/module_store.cpp src/synth/module_host.hpp
   virtual/board/module_store_host.cpp virtual/tests/test_module_slots.cpp virtual/tests/test_packages.h

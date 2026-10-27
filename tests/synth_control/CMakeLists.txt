@@ -1,10 +1,10 @@
 # synth_control.cpp on the PC (test_synth_control.cpp): the firmware's key, MIDI and settings logic
-# compiled unchanged with stubs, one scenario per test, and recorded key streams replayed through
+# compiled unchanged with stubs, one scenario per test, and the key streams (tools/harness/keys) replayed through
 # the message path against golden trace checksums.
 #   synth_control.<scenario>          a scenario of the review (research/review_synth_control.md:
 #                                     SC-xx, and the known bugs Bx), or of the MIDI note input (mi_*);
 #                                     fails if one of its checks fails
-#   control_replay.<take>.<mode>      tools/harness/rec/<take>.csv through synth_message in MPE,
+#   control_replay.<name>.<mode>      tools/harness/keys/<name>.csv through synth_message in MPE,
 #                                     Normal and Mono mode and with mono legato (MPE): no note left on, and the trace (MIDI out
 #                                     and internal synth controls) matches tests/golden/control_replay.txt.
 #                                     After an intended change: tools/update_goldens.sh control
@@ -56,7 +56,7 @@ foreach(s IN LISTS STRISO_SYNTH_CONTROL_SCENARIOS)
   endif()
 endforeach()
 
-# recorded key streams through the message path
+# the key streams through the message path
 set(_golden_file "${PROJECT_SOURCE_DIR}/tests/golden/control_replay.txt")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_golden_file}")
 set(_golden_lines "")
@@ -69,11 +69,8 @@ foreach(l IN LISTS _golden_lines)
     set("_golden_${CMAKE_MATCH_1}" "${CMAKE_MATCH_2}")
   endif()
 endforeach()
-file(GLOB _recordings "${AWVA_HARNESS_DIR}/rec/*.csv")
-list(SORT _recordings)
-foreach(rec IN LISTS _recordings)
+foreach(rec IN LISTS STRISO_KEY_STREAMS) # (the root's list: never empty)
   get_filename_component(rn "${rec}" NAME_WE)
-  string(REGEX REPLACE "^play_" "" rn "${rn}")
   foreach(mode mpe normal midimono mono)
     set(name control_replay.${rn}.${mode})
     set(args replay "${rec}" --mode ${mode} --golden-name ${name})

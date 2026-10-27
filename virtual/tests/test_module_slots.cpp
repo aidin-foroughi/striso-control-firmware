@@ -297,7 +297,7 @@ TEST_CASE("module slots: refusals in the firmware's words, before anything is er
 	Board a(s);
 	REQUIRE(has(install(a.b, Package(pkg_path("trumpet")).resize(4096).b), "m ok 2 trumpet "));
 	const std::string before = console(a.b, "o");
-	const std::string abi_reply = "m err accordion: abi " + std::to_string(NSC_ABI + 1) + ", firmware has " + std::to_string(NSC_ABI);
+	const std::string abi_reply = "m err accordion: abi " + std::to_string(NSC_ABI + 1) + ", the host has " + std::to_string(NSC_ABI);
 	struct Case {
 		const char* what;
 		void (*change)(Package&);

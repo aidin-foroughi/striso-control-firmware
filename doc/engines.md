@@ -224,19 +224,21 @@ A SET_INTERFACE that changes the alt setting drops the IN data of the old format
 | `awva_engines` | Every engine by name: `sdk::engines()`, `find_engine()`, `find_preset()`. |
 | `awva_effect_fx` | The master effects: `sdk::fx_effect()`, `sdk::Effect`. |
 | `awva_performances` | The scripted performances of `tools/harness`: `performance.h` is "default" and `perf_<x>.h` is "<x>". |
-| `awva_sdk` | MIDI in (`midi_voices.h`, on the board's mapping `awva/ump.h`), Standard MIDI Files (`smf.h`), the players (`performance.h`: scripted, key CSV, MIDI file) and the shell (`shell.h`). |
+| `awva_sdk` | MIDI in (`midi_voices.h`, on the board's mapping `awva/ump.h`), Standard MIDI Files (`smf.h`), the players (`performance.h`: scripted, MIDI file, UMP file) and the shell (`shell.h`). |
 | `awva_render` | The renderer (below). |
 
-The SDK builds on its own, without the firmware tree or ChibiOS: `cmake -S sdk -B build/sdk && cmake --build build/sdk && ctest --test-dir build/sdk`. It needs `dsp/`, `tools/harness/` (the performances, the key-stream replay, the recordings) and `third_party/doctest`. On the firmware repository's host presets it is part of the build.
+The SDK builds on its own, without the firmware tree or ChibiOS: `cmake -S sdk -B build/sdk && cmake --build build/sdk && ctest --test-dir build/sdk`. It needs `dsp/`, `tools/harness/` (the scripted performances and the renderers' helpers) and `third_party/doctest`. On the firmware repository's host presets it is part of the build.
 
 #### awva_render
 
 ```
 awva_render --engine va --preset pad --perf default --wav va_pad.wav
-awva_render --engine ep --preset 3 --rec tools/harness/rec/play_2026-10-22_legato.csv --fx --wav ep.wav
+awva_render --engine ep --preset 3 --nv 10 --ctl build/host/keys/legato.ctl --fx --wav ep.wav
 awva_render --engine bowed --midi tune.mid --wav bowed.wav
 awva_render --list
 ```
+
+The firmware's key streams (`tools/harness/keys/<name>.csv`, scripted by `make_keys.py`, in the format `tools/record_keys.py` records) play as controls files: the build writes `build/host/keys/<name>.ctl` (`tools/harness/keys_ctl.cpp`, `key_stream.h`: the keys' voices, pitch and controls as a host makes them). `keys_ctl <stream.csv> <out.ctl>` does the same for any stream.
 
 The log on stderr says exactly what played:
 - the engine and its header;

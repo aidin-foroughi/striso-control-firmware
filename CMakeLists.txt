@@ -21,7 +21,7 @@ endif()
 set(STRISO_DSP_INCLUDE_DIR "${PROJECT_SOURCE_DIR}/dsp/include")           # the firmware's: strisy, ump_out
 set(AWVA_INCLUDE_DIR "${AWVA_DIR}/dsp/include")                          # awva's
 set(STRISO_DSP_INCLUDE_DIRS "${STRISO_DSP_INCLUDE_DIR}" "${AWVA_INCLUDE_DIR}" "${AWVA_DIR}/component/include")
-# the scripted performances, harness_util.h, rec/: the submodule's unless given (-DAWVA_HARNESS_DIR);
+# the scripted performances and harness_util.h: the submodule's unless given (-DAWVA_HARNESS_DIR);
 # not cached, so a build directory configured before a move can't keep a stale path
 if(NOT AWVA_HARNESS_DIR)
   set(AWVA_HARNESS_DIR "${AWVA_DIR}/tools/harness")
@@ -42,6 +42,15 @@ if(CMAKE_CROSSCOMPILING)
 else()
   # the PC (presets host, host-asan): renderers and unit tests
   include(StrisoHost)
+  # the firmware's scripted key streams (tools/harness/keys, make_keys.py): the host and virtual
+  # renders, control_replay, the message path and the bounds tests play every one of them. None
+  # found is an error, never a test list that quietly comes out empty.
+  set(STRISO_KEYS_DIR "${PROJECT_SOURCE_DIR}/tools/harness/keys")
+  file(GLOB STRISO_KEY_STREAMS CONFIGURE_DEPENDS "${STRISO_KEYS_DIR}/*.csv")
+  list(SORT STRISO_KEY_STREAMS)
+  if(NOT STRISO_KEY_STREAMS)
+    message(FATAL_ERROR "no key streams in ${STRISO_KEYS_DIR} (python tools/harness/make_keys.py writes them)")
+  endif()
   option(STRISO_HOST_TESTS "host: the renderers and unit tests (tools/harness, tests)" ON)
   option(STRISO_VIRTUAL "host: the virtual board, striso_virtual (virtual/)" ON)
   if(STRISO_HOST_TESTS OR STRISO_VIRTUAL)

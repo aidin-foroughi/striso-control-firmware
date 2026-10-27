@@ -1,11 +1,14 @@
 // The bowed engine's index bounds (BOWED_ASSERT in voice_bowed.h: the note-on seeds and the delay
-// line taps) under the brutal fuzz of tools/harness/out/bowed_fuzz.cpp and the recorded takes:
+// line taps) under the brutal fuzz of tools/harness/out/bowed_fuzz.cpp and the key streams
+// (tools/harness/keys):
 // random controls for all 10 voices (notes -50..200, NaN/Inf now and then, pres -1..3, vpres
 // +-1e6, tilt +-10), chords of the lowest notes started in one block, out-of-range presets and
 // direct parameter writes (in range, out of range, NaN). Checks: no bound violated, finite output,
 // |out| <= 8.5.
 #include <cmath>
 #include <cstdint>
+#include <string>
+#include <vector>
 
 #include "doctest/doctest.h"
 
@@ -16,8 +19,8 @@ long g_bound_failures = 0;
 	do { \
 		if (!(c)) g_bound_failures++; \
 	} while (0)
-#include "harness_util.h"
 #include "awva/engines/bowed.h"
+#include "key_stream.h"
 
 namespace {
 
@@ -128,10 +131,10 @@ Result fuzz(double secs, uint32_t seed) {
 	return res;
 }
 
-Result replay(const char* csv, int preset) {
+Result replay(const std::string& csv, int preset) {
 	bowed::Engine& e = start();
 	bowed::set_preset(e, preset);
-	const std::vector<harness::RecEvent> ev = harness::load_recording(csv, kVoices);
+	const std::vector<striso::keys::Event> ev = striso::keys::load(csv.c_str(), kVoices);
 	Result res;
 	if (ev.empty()) {
 		res.bad = -1;
@@ -141,7 +144,14 @@ Result replay(const char* csv, int preset) {
 	size_t k = 0;
 	for (long b = 0; b < nb; b++) {
 		const double t = static_cast<double>(b) * kBlock / kSampleRate;
-		for (; k < ev.size() && ev[k].t <= t; k++) e.vc[ev[k].voice] = {ev[k].note, ev[k].pres, ev[k].vpres, ev[k].but_x, ev[k].but_y};
+		for (; k < ev.size() && ev[k].t <= t; k++) {
+			awva::NoteControls& c = e.vc[ev[k].voice];
+			c.pitch = ev[k].note;
+			c.pressure = ev[k].pres;
+			c.pressure_rate = ev[k].pres_rate;
+			c.timbre = ev[k].timbre;
+			c.gate = ev[k].pres > 0.0f;
+		}
 		float buf[kBlock];
 		bowed::process(e, buf);
 		collect(res, buf);
@@ -163,13 +173,14 @@ TEST_CASE("bowed: seed and delay bounds hold under the brutal fuzz") {
 	}
 }
 
-TEST_CASE("bowed: seed and delay bounds hold on the recorded takes") {
-	for (const char* take : {"staccato", "moderate", "legato", "a"}) {
+TEST_CASE("bowed: seed and delay bounds hold on the key streams") {
+	const std::vector<std::string> streams = striso::keys::stream_files(STRISO_KEYS_DIR);
+	REQUIRE(!streams.empty());
+	for (const std::string& csv : streams) {
 		for (int preset : {0, 2, 3, 4, 8}) {
 			g_bound_failures = 0;
-			const std::string csv = std::string(STRISO_REC_DIR) + "/play_2026-10-22_" + take + ".csv";
-			const Result r = replay(csv.c_str(), preset);
-			CAPTURE(take);
+			const Result r = replay(csv, preset);
+			CAPTURE(csv);
 			CAPTURE(preset);
 			CHECK(r.bad == 0);
 			CHECK(g_bound_failures == 0);
