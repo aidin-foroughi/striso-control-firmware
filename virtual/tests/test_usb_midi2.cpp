@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <initializer_list>
 #include <ios>
 #include <iterator>
@@ -99,6 +100,28 @@ TEST_CASE("usb midi2: interface 1 has alt 1 with its Group Terminal Block, SET/G
 	const std::vector<uint8_t> want = {0x05, 0x26, 0x01, 0x12, 0x00, 0x0d, 0x26, 0x02, 0x01, 0x00, 0x00, 0x01, 0x02, 0x11, 0, 0, 0, 0};
 	CHECK(std::vector<uint8_t>(gtb, gtb + n) == want);
 	CHECK(m.set_alt(0) == 0);
+}
+
+TEST_CASE("usb: a standard GET request sent host-to-device writes nothing into the device (it wrote into its const answer)") {
+	MidiBoard m("mpe");
+	uint8_t dev[18] = {};
+	REQUIRE(sv_usb_control(m.bd.b, 0x80, 0x06, 0x0100, 0, dev, sizeof dev) == 18);
+	uint8_t junk[64];
+	std::memset(junk, 0x5a, sizeof junk);
+	// GET_STATUS (device, interface, endpoint), GET_DESCRIPTOR, GET_CONFIGURATION, GET_INTERFACE: OUT
+	const uint8_t types[] = {0x00, 0x01, 0x02};
+	for (uint8_t t : types) CHECK(sv_usb_control(m.bd.b, t, 0x00, 0, 0, junk, 2) <= 0);
+	CHECK(sv_usb_control(m.bd.b, 0x00, 0x06, 0x0100, 0, junk, 18) <= 0);
+	CHECK(sv_usb_control(m.bd.b, 0x00, 0x08, 0, 0, junk, 1) <= 0);
+	CHECK(sv_usb_control(m.bd.b, 0x01, 0x0a, 0, 1, junk, 1) <= 0);
+	uint8_t again[18] = {};
+	REQUIRE(sv_usb_control(m.bd.b, 0x80, 0x06, 0x0100, 0, again, sizeof again) == 18);
+	CHECK(std::memcmp(dev, again, sizeof dev) == 0); // (the device descriptor as it was)
+	uint8_t st[2] = {0xff, 0xff};
+	CHECK(sv_usb_control(m.bd.b, 0x81, 0x00, 0, 0, st, 2) == 2);
+	CHECK(st[0] == 0);
+	CHECK(st[1] == 0); // (the status word as it was)
+	CHECK(sv_usb_state(m.bd.b) == SV_USB_ATTACHED);
 }
 
 TEST_CASE("usb midi2: MPE and normal on alt 1 are alt 0's bytes, as MIDI 1.0 in UMP") {

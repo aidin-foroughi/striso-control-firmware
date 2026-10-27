@@ -593,6 +593,16 @@ static const uint8_t msdescriptor1[] = {
 };
 
 static bool specialRequestsHook(USBDriver *usbp) {
+  /* A standard GET request (status, descriptor, configuration, interface) whose bmRequestType
+     says host-to-device: ChibiOS' default handler decodes the request without the direction and
+     answers with its buffer, the data stage then writes the host's bytes into it (a descriptor or
+     a const status word: flash on the board, a fault). Taken with no data stage instead. */
+  if ((usbp->setup[0] & (USB_RTYPE_DIR_MASK | USB_RTYPE_TYPE_MASK)) == (USB_RTYPE_DIR_HOST2DEV | USB_RTYPE_TYPE_STD) &&
+      (usbp->setup[1] == USB_REQ_GET_STATUS || usbp->setup[1] == USB_REQ_GET_DESCRIPTOR ||
+       usbp->setup[1] == USB_REQ_GET_CONFIGURATION || usbp->setup[1] == USB_REQ_GET_INTERFACE)) {
+    usbSetupTransfer(usbp, NULL, 0, NULL);
+    return true;
+  }
   if (
       (usbp->setup[0] == 0xC0) &&
       (usbp->setup[1] == 0x14) &&
