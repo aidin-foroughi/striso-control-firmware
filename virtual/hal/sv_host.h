@@ -84,7 +84,7 @@ int32_t svh_ump_write(const uint32_t* words, int32_t n); /* MIDI 2.0 in: whole U
 void svh_inject_motion(const int16_t raw[6]);
 /* sv_set_engine_controls took the globals over: the motion thread writes to a dummy (fw_synth_strisy.cpp) */
 void svh_motion_off(void);
-/* the loaded engine components (board/external_engines_host.cpp) */
+/* the engine modules loaded from the slots, closed (src/synth/module_loader.cpp unload_all) */
 void svh_external_free(void);
 /* marks an engine-module slot faulted (board/module_store_host.cpp, SV_TEST_MODULE_FAULT): 1 done */
 int svh_module_fault(int slot);

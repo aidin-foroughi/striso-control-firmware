@@ -107,9 +107,7 @@ inline constexpr Command<typename H::Out> kCommands[] = {
 	{'i',    5, &H::module_install,         kStreams},     // dest ('s' slot), length (LE), then the package: "m ..." lines
 	{'o',    0, &H::module_slots,           kNone},        // the engine-module slots: "slot <k> ..." lines, "slot end"
 	{'z',    1, &H::module_erase,           kDangerous},   // slot digit: "m erased <k>" | "m err <why>"
-#ifdef SYNTH_EXTERNAL_ENGINES
-	{'e',    0, &H::engines,                kNone},        // the loaded engines (virtual board)
-#endif
+	{'e',    0, &H::engines,                kNone},        // the slots' engines: "e ..." lines, "e end"
 };
 // clang-format on
 

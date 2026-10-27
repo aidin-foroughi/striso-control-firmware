@@ -106,6 +106,7 @@ struct TestCommands {
 	}
 	static void module_slots(Out& o, const Req& r) { o.add("module_slots", r); }
 	static void module_erase(Out& o, const Req& r) { o.add("module_erase", r); }
+	static void engines(Out& o, const Req& r) { o.add("engines", r); }
 };
 
 using TestConsole = console::Console<TestCommands>;
@@ -144,7 +145,7 @@ const console::Command<Recorder>* entry(uint8_t c) {
 
 TEST_CASE("console table: every command of the protocol, its payload length") {
 	// the protocol as Striso Live and tools/striso.py use it (README, protocol.dart)
-	const std::string no_payload = "DBSsMmVINGcXaYyPpfHgkvLUuCEZqJo";
+	const std::string no_payload = "DBSsMmVINGcXaYyPpfHgkvLUuCEZqJoe";
 	for (const char c : no_payload) {
 		CAPTURE(c);
 		REQUIRE(entry(static_cast<uint8_t>(c)) != nullptr);

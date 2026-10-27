@@ -51,7 +51,7 @@ BoardRender render_keys(const std::string& engine, const std::vector<Row>& rows,
 	vt::Board bd;
 	const int entry = entry_of(bd, engine);
 	REQUIRE(entry >= 0);
-	REQUIRE(sv_select_voice(bd.b, entry) == 0);
+	REQUIRE(sv_test(bd.b, SV_TEST_OPEN_VOICE, entry) == 0); // (a clean start, also for the voice at power on)
 	sv_state st{};
 	st.size = sizeof st;
 	sv_get_state(bd.b, &st);

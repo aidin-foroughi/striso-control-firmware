@@ -36,9 +36,7 @@ extern "C" {
 
 #include "console.hpp"
 #include "messaging.hpp"
-#ifdef SYNTH_MODULE_STORE
 #include "module_host.hpp"
-#endif
 #include "midi_in_parser.hpp"
 #include "out_stream.hpp"
 
@@ -123,6 +121,15 @@ void install_feed() {
 	}
 }
 #endif
+
+// Stco's first line: what an engine may take on this board (module_host.hpp: the synth's arenas,
+// the stack an engine's call may take, the voices), for a packager and a host to read, not copy:
+// "slot limits hot <bytes> stream <bytes> bulk <bytes> stack <bytes> voices <n> abi <n>"
+void module_limits(BaseSequentialStream* out) {
+	chprintf(out, "slot limits hot %lu stream %lu bulk %lu stack %lu voices %d abi %d\r\n",
+	    static_cast<unsigned long>(modules::kStateArena), static_cast<unsigned long>(modules::kFastArena),
+	    static_cast<unsigned long>(modules::kLargeArena), static_cast<unsigned long>(modules::kStackSpare), VOICECOUNT, NSC_ABI);
+}
 
 // The handlers of console::kCommands. Each writes its reply to `o`.
 struct BoardCommands {
@@ -381,10 +388,8 @@ struct BoardCommands {
 
 	// the key scanner's counters since boot (read only)
 	static void scanner_stats(Reply& o, const Request& /*r*/) { buttonPrintStats(o.stream()); }
-#ifdef SYNTH_EXTERNAL_ENGINES
-	// the loaded engines and every library file's outcome (striso-live docs/flows.md section 10)
+	// the engines the slots' modules give, every slot's outcome (striso-live docs/flows.md section 10)
 	static void engines(Reply& o, const Request& /*r*/) { synth_engines_report(o.stream()); }
-#endif
 
 	// every button's zero_offset, c_force and factor (read only)
 	static void scanner_keys(Reply& o, const Request& /*r*/) { buttonPrintKeys(o.stream()); }
@@ -486,11 +491,12 @@ struct BoardCommands {
 		install_reported = true;
 	}
 
-	// Stco: the slots, a line each, then "slot end": "slot <k> empty", "slot <k> partial" (an
-	// install that didn't finish), "slot <k> <id> <version> <abi> <bytes> ok" or the same with
-	// "disabled: <reason>" for one that may not run (its bytes kept)
+	// Stco: the limits ("slot limits ...", module_limits), the slots, a line each, then "slot end":
+	// "slot <k> empty", "slot <k> partial" (an install that didn't finish), "slot <k> <id> <version>
+	// <abi> <bytes> ok" or the same with "disabled: <reason>" for one that may not run (its bytes kept)
 	static void module_slots(Reply& o, const Request& /*r*/) {
 		BaseSequentialStream* out = o.stream();
+		module_limits(out);
 		for (int k = modules::kFirstSlot; k < modules::kFirstSlot + modules::kSlots; k++) {
 			const modules::SlotInfo in = modules::inspect(modules::storage(), k, modules::target());
 			if (in.state == modules::SlotState::empty || in.state == modules::SlotState::partial) {
@@ -535,7 +541,10 @@ struct BoardCommands {
 	}
 	static void module_byte(uint8_t /*c*/) {}
 	static void module_end(bool /*complete*/) {}
-	static void module_slots(Reply& o, const Request& /*r*/) { chprintf(o.stream(), "slot end\r\n"); }
+	static void module_slots(Reply& o, const Request& /*r*/) {
+		module_limits(o.stream());
+		chprintf(o.stream(), "slot end\r\n");
+	}
 	static void module_erase(Reply& o, const Request& /*r*/) { chprintf(o.stream(), "m err no module store\r\n"); }
 #endif
 

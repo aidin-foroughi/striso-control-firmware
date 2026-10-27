@@ -50,11 +50,12 @@ add_library(striso_virtual SHARED
   board/fw_app.cpp
   board/fw_usbcfg.c
   board/fw_synth_strisy.cpp
-  board/external_engines_host.cpp
+  board/module_image_host.cpp
   board/bank2_flash_host.cpp
   "${_fw}/app/presets.cpp"
   board/module_store_host.cpp
   "${_fw}/synth/module_store.cpp"
+  "${_fw}/synth/module_loader.cpp"
   "${_fw}/usb/bulk_usb.c"
   "${_fw}/usb/midi_usb.c"
   "${_fw}/synth/synth_control.cpp"
@@ -65,6 +66,8 @@ add_library(striso_virtual SHARED
   "${_fw}/drivers/led.cpp"
   "${_fw}/drivers/motion_filter.cpp")
 add_dependencies(striso_virtual striso_virtual_fwversion)
+# the built-in engines' declared defaults (cmake/StrisoDefaults.cmake)
+add_dependencies(striso_virtual striso_engine_defaults)
 target_include_directories(striso_virtual
   PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
   PRIVATE
@@ -78,10 +81,13 @@ target_include_directories(striso_virtual
     "${_fw}/app" "${_fw}/drivers" "${_fw}/usb" "${_fw}/synth"
     "${PROJECT_SOURCE_DIR}/board"
     ${STRISO_DSP_INCLUDE_DIRS}
+    "${AWVA_DIR}/sdk/include"
+    "${STRISO_DEFAULTS_DIR}"
     "${_gen}")
 # as the firmware build (cmake/StrisoFirmware.cmake) for VOICE=all with the C++ engines
-target_compile_definitions(striso_virtual PRIVATE STRISO_VIRTUAL_BUILD SYNTH_EXTERNAL_ENGINES SYNTH_MODULE_STORE SYNTH_ENGINE_STRISY SYNTH_VOICE_ALL
-  STRISO_BANK2_WRITES=1 CORTEX_USE_FPU=TRUE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
+target_compile_definitions(striso_virtual PRIVATE STRISO_VIRTUAL_BUILD SYNTH_MODULE_STORE SYNTH_ENGINE_STRISY SYNTH_VOICE_ALL
+  STRISO_BANK2_WRITES=1 CORTEX_USE_FPU=TRUE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS
+  ${STRISO_BOARD_MIDI}) # (the component shim's MIDI side at the board's sizes)
 set_target_properties(striso_virtual PROPERTIES
   C_EXTENSIONS ON CXX_EXTENSIONS ON
   C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON

@@ -16,16 +16,17 @@
  * Striso Control. If not, see <http://www.gnu.org/licenses/>.
  */
 
-// Synth thread running C++ voice engines instead of the Faust generated synth.cpp.
-// Select with `make SYNTH_ENGINE=strisy` (default) or `make SYNTH_ENGINE=faust`.
+// The synth thread with C++ voice engines (the other synth: the Faust generated synth.cpp).
+// Select with SYNTH_ENGINE=strisy (default) or SYNTH_ENGINE=faust.
 //
-// The voice engine is chosen with `make VOICE=<name>`: strisy (default), <name> for
-// dsp/include/awva/engines/<name>.h, or `all` for every engine in one firmware, switched at
-// runtime with synth_select_voice() (USB console: StcW and two bytes, or 0x80 + n; 'v' lists them).
-// Every engine is a awva::VoiceEngine (dsp/include/awva/engine.h, doc/engines.md)
-// and this file is its host on the board: it places the engines' state and memory, maps the keys'
-// signals (synth_interface) to their controls in one place (controls_vc, controls_g), and
-// dispatches through an EngineSet built from the engine list (SYNTH_ENGINES).
+// Every engine is an engine component (awva's nsc/nsc.h): the ones built into the image
+// (VOICE=<name>: strisy (default), an awva engine, or `all`), each through the component shim
+// (nsc/shim.h), and the engine-module slots' (module_loader.hpp), loaded at boot. This file is
+// their host on the board, one path for all: it places the running engine's regions in the
+// board's arenas, maps the keys' signals (synth_interface) to the engines' controls in one place
+// (controls_vc, controls_g) and plays the engine through its `const nsc_component*`
+// (process_voices). The voice list (USB console 'v') has every engine's entries; one is selected
+// with synth_select_voice() (StcW and two bytes, or 0x80 + n).
 
 extern "C" {
 #include "ch.h"
@@ -46,8 +47,10 @@ static volatile uint32_t prof_blocks;
 		prof_t = t_; \
 	} while (0)
 
-#include "awva/engine_set.h"
 #include "awva/effects/fx.h"
+#include "nsc/shim.h"
+// the engines built into this firmware image, each as an engine component (nsc/shim.h) with its
+// parameters' declared defaults (defaults_<id>.h, measured at build time: awva_defaults)
 #if defined(SYNTH_VOICE_ALL)
 #include "striso_dsp/engines/strisy.h"
 #include "awva/engines/va.h"
@@ -58,50 +61,106 @@ static volatile uint32_t prof_blocks;
 #include "awva/engines/brass.h"
 #include "awva/engines/trumpet.h"
 #include "awva/engines/accordion.h"
+#include "defaults_strisy.h"
+#include "defaults_va.h"
+#include "defaults_modal.h"
+#include "defaults_bowed.h"
+#include "defaults_wind.h"
+#include "defaults_ep.h"
+#include "defaults_brass.h"
+#include "defaults_trumpet.h"
+#include "defaults_accordion.h"
 // the engines of the VOICE=all firmware, in the order of the voice list ('v', the settings keys)
 #define SYNTH_ENGINES_ALL E::strisy, E::va, E::modal, E::bowed, E::wind, E::ep, E::brass, E::trumpet, E::accordion
-#define SYNTH_ENGINES SYNTH_ENGINES_ALL
-#define SYNTH_DEFAULT_ENGINE "va" // at power on: its first entry
+#define SYNTH_BUILT_IN SYNTH_ENGINES_ALL
 #elif defined(SYNTH_ENGINE_HEADER)
 #include SYNTH_ENGINE_HEADER
-#define SYNTH_ENGINES E::SYNTH_VOICE_NS
+#include SYNTH_DEFAULTS_HEADER
+#define SYNTH_BUILT_IN E::SYNTH_VOICE_NS
 #else
 #include "striso_dsp/engines/strisy.h"
-#define SYNTH_ENGINES E::strisy
+#include "defaults_strisy.h"
+#define SYNTH_BUILT_IN E::strisy
 #endif
 #include "chprintf.h"
+#include "module_host.hpp"
+#include "module_loader.hpp"
 #include "synth_presets.hpp"
 
 #include <array>
 #include <atomic>
 #include <bit>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 namespace E = awva::engines;
-using Engines = awva::EngineSet<SYNTH_ENGINES>;
-
-// engines loaded at run time (synth_external.h; none on the board): engine numbers Engines::count and up
-#include "synth_external.h"
-[[nodiscard]] static SynthExternal* external(int k) { return k >= Engines::count ? synth_external(k - Engines::count) : nullptr; }
 
 // full scale of the codec's 24 bit samples, and the volume smoothing (one pole per block)
 static constexpr int32_t MAX_VAL = 1 << 23;
 static constexpr float VOLUME_FILTER = 0.99f;
 
-template <class... V> static constexpr bool fit_the_board() {
-	return ((VOICECOUNT <= V::info.max_voices) && ...);
-}
-static_assert(fit_the_board<SYNTH_ENGINES>(), "too many voices for an engine");
-static_assert(CHANNEL_BUFFER_SIZE == awva::BLOCK, "engine block size must match the codec buffer");
+static_assert(CHANNEL_BUFFER_SIZE == NSC_BLOCK, "engine block size must match the codec buffer");
+static_assert(sizeof(nsc_voice) == sizeof(awva::NoteControls) && sizeof(nsc_globals) == sizeof(awva::InstrumentControls),
+    "the board's voice controls are the component ABI's");
 
-// Where the engines live: one arena per class that the running engine has (engine_set.h), each
-// as large as the largest engine's: its object in DTCM (zero wait state, not shared with DMA),
-// StreamMemory in AHB SRAM1/2 (ram1), BulkMemory in AXI SRAM (.bss). All zero-filled at boot; a
-// switch zeroes the new engine's share and runs its init() (no constructors run). Only the running
-// engine has an object (engine_live): the others' parameters read as none.
-static Engines::Hot engines __attribute__((section(".ram5_clear")));
-static Engines::Stream engines_fast __attribute__((section(".ram1_clear")));
-static Engines::Bulk engines_large;
+// ---------------------------------------------------------------------------------------------
+// The engines. Every one is an engine component (nsc/nsc.h), the one built in as every loaded
+// one (module_loader.hpp): the synth plays them all through their `const nsc_component*`, and
+// nothing below knows which is which. The built-in engines are registered first (their entry has
+// nsc_entry()'s shape), then the slots' modules.
+
+// Where the running engine lives: its three regions in the board's arenas (module_host.hpp: the
+// limits every engine, built in or loaded, fits): hot in DTCM (zero wait state, not shared with
+// DMA), stream in AHB SRAM1/2 (ram1), bulk in AXI SRAM (.bss). Only one engine runs at a time: a
+// switch zeroes the new engine's share of each (the ABI's zero-filled regions) and runs its init().
+template <uint32_t N> struct alignas(64) Arena {
+	std::byte bytes[N];
+};
+static Arena<modules::kStateArena> engine_hot __attribute__((section(".ram5_clear")));
+static Arena<modules::kFastArena> engine_fast __attribute__((section(".ram1_clear")));
+static Arena<modules::kLargeArena> engine_large;
+
+// a built-in engine: its entry (nsc_entry()'s shape), its factory presets' files as compiled in
+template <class V> static const nsc_component* built_in_entry(void) { return nsc::Shim<V>::get(); }
+template <class V> static const char* built_in_factory(int /*slot*/, int preset) { return V::factory_text(preset); }
+template <class V> static constexpr bool fits_the_board() {
+	const nsc_desc& d = *nsc::Shim<V>::desc();
+	return d.hot_bytes <= modules::kStateArena && d.stream_bytes <= modules::kFastArena && d.bulk_bytes <= modules::kLargeArena &&
+	    d.max_voices >= VOICECOUNT;
+}
+template <class... V> static constexpr bool all_fit_the_board() { return (fits_the_board<V>() && ...); }
+static_assert(all_fit_the_board<SYNTH_BUILT_IN>(), "a built-in engine is over the board's arenas (module_host.hpp) or voices");
+struct BuiltIn {
+	nsc_entry_fn entry;
+	const char* (*factory_text)(int slot, int preset);
+	awva::MonoFamily mono;
+};
+template <class... V> static constexpr std::array<BuiltIn, sizeof...(V)> built_in_list() {
+	return {{{&built_in_entry<V>, &built_in_factory<V>, V::info.mono}...}};
+}
+static constexpr auto kBuiltIn = built_in_list<SYNTH_BUILT_IN>();
+template <class... V> static constexpr int built_in_params() { return (0 + ... + V::info.num_params); }
+
+// an engine of the voice list
+struct Engine {
+	const nsc_component* c;
+	int slot; // its module slot; 0: built into the firmware image
+	const char* (*factory_text)(int slot, int preset);
+	awva::MonoFamily mono; // (a module's: finger, the component ABI doesn't say)
+	// its parameters as the board shows them: the component's own, without its last, "output" (an
+	// output level: the board has its volume), as awva::ParamDesc
+	int params;
+	const awva::ParamDesc* param;
+	int first, count, left_out; // its voice entries: the first, how many, how many didn't fit
+};
+static constexpr int MAX_ENGINES = static_cast<int>(kBuiltIn.size()) + modules::kSlots;
+static std::array<Engine, MAX_ENGINES> engines;
+static int num_engines;
+// the engines' parameter descriptions (filled from their descriptors at boot)
+static constexpr int PARAM_POOL = built_in_params<SYNTH_BUILT_IN>() + modules::kSlots * awva::preset::MAX_PARAMS;
+static std::array<awva::ParamDesc, PARAM_POOL> param_pool;
+static int param_pool_used;
 
 // selectable entries: an engine, or one preset of an engine
 struct VoiceEntry {
@@ -110,110 +169,105 @@ struct VoiceEntry {
 	const char* engine_name;
 	const char* preset_name;
 };
-template <class... V> static constexpr int count_entries() {
-	return (0 + ... + (V::info.num_presets > 0 ? V::info.num_presets : 1));
-}
-#ifdef SYNTH_EXTERNAL_ENGINES
-static constexpr int MAX_ENTRIES = 256; // (the loaded engines' entries after the compiled-in ones)
-#else
-static constexpr int MAX_ENTRIES = count_entries<SYNTH_ENGINES>();
-#endif
 // the console selects an entry with W and two bytes (0x80 + n reaches the first 128, console.hpp)
-static_assert(count_entries<SYNTH_ENGINES>() <= MAX_ENTRIES && MAX_ENTRIES <= 0x10000);
+static constexpr int MAX_ENTRIES = 256;
 static std::array<VoiceEntry, MAX_ENTRIES> entries;
 static int num_entries;
 
-static void build_entries(void) {
-	num_entries = 0;
-	for (int k = 0; k < Engines::count; k++) {
-		Engines::visit(k, engines, [k](auto& e, auto) {
-			const awva::EngineInfo& in = e.info;
-			if (in.num_presets == 0) entries[num_entries++] = {(uint8_t)k, -1, in.name, nullptr};
-			for (int i = 0; i < in.num_presets; i++)
-				entries[num_entries++] = {(uint8_t)k, (int8_t)i, in.name, e.preset_name(i)};
-		});
+// engine c joins the voice list (false: its parameters don't fit, nothing of it is listed)
+static bool add_engine(const nsc_component* c, int slot, const char* (*factory_text)(int, int), awva::MonoFamily mono) {
+	const nsc_desc& d = *c->desc;
+	int np = d.num_params;
+	if (np > 0 && std::strcmp(d.params[np - 1].name, "output") == 0) np--;
+	if (num_engines == MAX_ENGINES || np > awva::preset::MAX_PARAMS || np > PARAM_POOL - param_pool_used) return false;
+	awva::ParamDesc* pd = &param_pool[static_cast<size_t>(param_pool_used)];
+	for (int i = 0; i < np; i++) {
+		const nsc_param& p = d.params[i];
+		pd[i] = {p.name, p.group, p.min, p.max, static_cast<awva::ParamKind>(p.kind)};
 	}
-#ifdef SYNTH_EXTERNAL_ENGINES
-	for (int x = 0; x < synth_external_count(); x++) {
-		SynthExternal& e = *synth_external(x);
-		const nsc_desc& d = *e.c->desc;
-		const uint8_t k = (uint8_t)(Engines::count + x);
-		const int want = d.num_presets > 0 ? d.num_presets : 1;
-		e.first = num_entries;
-		e.count = want < MAX_ENTRIES - num_entries ? want : MAX_ENTRIES - num_entries;
-		e.left_out = want - e.count;
-		if (d.num_presets == 0 && e.count > 0) entries[num_entries++] = {k, -1, d.id, nullptr};
-		for (int i = 0; i < d.num_presets && i < e.count; i++)
-			entries[num_entries++] = {k, (int8_t)i, d.id, d.presets[i].name};
-	}
-#endif
+	param_pool_used += np;
+	Engine& e = engines[static_cast<size_t>(num_engines)];
+	e = {c, slot, factory_text, mono, np, pd, num_entries, 0, 0};
+	const uint8_t k = static_cast<uint8_t>(num_engines++);
+	const int want = d.num_presets > 0 ? d.num_presets : 1;
+	e.count = want < MAX_ENTRIES - num_entries ? want : MAX_ENTRIES - num_entries;
+	e.left_out = want - e.count;
+	if (d.num_presets == 0 && e.count > 0) entries[static_cast<size_t>(num_entries++)] = {k, -1, d.id, nullptr};
+	for (int i = 0; i < d.num_presets && i < e.count; i++) entries[static_cast<size_t>(num_entries++)] = {k, static_cast<int8_t>(i), d.id, d.presets[i].name};
+	return true;
 }
 
-// voice at power on: the first entry of this engine
+// the voice list: the built-in engines, then the slots' modules that run (module_loader.hpp)
+static void build_entries(void) {
+	num_engines = num_entries = param_pool_used = 0;
+	for (const BuiltIn& b : kBuiltIn) (void)add_engine(b.entry(), 0, b.factory_text, b.mono);
+	const int n = modules::load_all();
+	for (int i = 0; i < n; i++) {
+		const modules::Outcome& o = modules::outcome(i);
+		if (o.c && !add_engine(o.c, o.slot, &modules::factory_text, awva::MonoFamily::finger)) {
+			modules::Outcome& w = const_cast<modules::Outcome&>(o);
+			w.c = nullptr;
+			w.reason = "params";
+		}
+	}
+}
+
+// the engine of a loaded module's slot (-1: none)
+static int engine_of_slot(int slot) {
+	for (int k = 0; k < num_engines; k++)
+		if (engines[static_cast<size_t>(k)].slot == slot) return k;
+	return -1;
+}
+
 [[nodiscard]] static constexpr bool same_name(const char* a, const char* b) {
 	while (*a && *a == *b) a++, b++;
 	return *a == *b;
 }
-template <class... V> static constexpr int engine_index(const char* name) {
-	int i = 0, found = 0;
-	((same_name(V::info.name, name) ? found = i : 0, i++), ...);
-	return found;
-}
-#ifdef SYNTH_DEFAULT_ENGINE
-static constexpr int DEFAULT_ENGINE = engine_index<SYNTH_ENGINES>(SYNTH_DEFAULT_ENGINE);
-#else
-static constexpr int DEFAULT_ENGINE = 0;
-#endif
 
 // The keys write into one shared set of controls: synth_interface points into controls_vc and
 // controls_g (the one mapping of the board's key signals to the engines' controls). Every block
-// the gates follow from them (a key is held while it has pressure) and the active engine gets a copy.
+// the gates follow from them (a key is held while it has pressure) and the running engine gets them.
 static awva::NoteControls controls_vc[VOICECOUNT];
 static awva::InstrumentControls controls_g;
 static volatile int voice_request = 0; // entry to switch to, set by synth_select_voice()
 static volatile int fresh_entry = -1;  // synth_open_voice: this entry from its preset, its live edits forgotten
 static int voice_current = -1;         // entry running in the synth thread
-static volatile int engine_live = -1;  // the engine whose object the arena holds, -1 during a switch
+static volatile int engine_live = -1;  // the engine whose instance the arenas hold, -1 during a switch (or none)
+
+[[nodiscard]] static const nsc_component& component(int k) { return *engines[static_cast<size_t>(k)].c; }
 
 // engine k takes over the arenas (in the synth thread, between blocks: the engine before it has
-// stopped)
-static void engine_init(int k) {
-	if (auto* x = external(k)) {
-		const nsc_desc& d = *x->c->desc;
-		memset(x->state, 0, d.hot_bytes); // (a fresh instance, as an arena share is zeroed)
-		if (d.stream_bytes) memset(x->fast, 0, d.stream_bytes);
-		if (d.bulk_bytes) memset(x->large, 0, d.bulk_bytes);
-		// the board's rate and voices, MIDI at the key scan's 2 ms (process_voices takes none)
-		const nsc_config cfg = {SAMPLINGFREQ, 500, VOICECOUNT};
-		x->c->init(x->state, x->fast, x->large, &cfg);
-		return;
-	}
-	Engines::start(k, engines, engines_fast, engines_large,
-	    [](auto& e, auto& fast, auto& large, auto) { e.init(fast, large, SAMPLINGFREQ, VOICECOUNT); });
+// stopped): its regions' share zeroed, then its init() at the board's rate and voices, MIDI at the
+// key scan's 2 ms (process_voices takes none), in the board's own floating-point mode (subnormals
+// kept: the virtual board's samples are the board's, bit for bit). False: it refused (the board
+// stays silent).
+[[nodiscard]] static bool engine_init(int k) {
+	const nsc_component& c = component(k);
+	std::memset(engine_hot.bytes, 0, c.desc->hot_bytes);
+	std::memset(engine_fast.bytes, 0, c.desc->stream_bytes);
+	std::memset(engine_large.bytes, 0, c.desc->bulk_bytes);
+	const nsc_config cfg = {SAMPLINGFREQ, 500, VOICECOUNT};
+	if (c.init(engine_hot.bytes, engine_fast.bytes, engine_large.bytes, &cfg) != 0) return false;
+	(void)c.mode(engine_hot.bytes, NSC_MODE_KEEP_DENORMALS, 1);
+	return true;
 }
 
 static void engine_set_preset(int k, int p) {
-	if (auto* x = external(k)) return x->c->set_preset(x->state, p);
-	Engines::visit(k, engines, [p](auto& e, auto) { e.set_preset(p); });
+	if (k == engine_live) component(k).set_preset(engine_hot.bytes, p);
 }
 
 static void engine_process(int k, float* out) {
+	if (k != engine_live) {
+		std::memset(out, 0, sizeof(float) * CHANNEL_BUFFER_SIZE);
+		return;
+	}
 	for (int v = 0; v < VOICECOUNT; v++) controls_vc[v].gate = controls_vc[v].pressure > 0.0f;
 	float* const outs[1] = {out};
-	if (auto* x = external(k)) {
-		static_assert(sizeof(nsc_voice) == sizeof(awva::NoteControls) && sizeof(nsc_globals) == sizeof(awva::InstrumentControls));
-		return x->c->process_voices(x->state, reinterpret_cast<const nsc_voice*>(controls_vc),
-		    reinterpret_cast<const nsc_globals*>(&controls_g), outs);
-	}
-	Engines::visit(k, engines, [&outs](auto& e, auto) { e.process(controls_vc, controls_g, outs); });
+	component(k).process_voices(engine_hot.bytes, reinterpret_cast<const nsc_voice*>(controls_vc),
+	    reinterpret_cast<const nsc_globals*>(&controls_g), outs);
 }
 
-[[nodiscard]] static int engine_active_voices(int k) {
-	if (auto* x = external(k)) return x->c->active_voices(x->state);
-	int n = 0;
-	Engines::visit(k, engines, [&n](auto& e, auto) { n = e.active_voices(); });
-	return n;
-}
+[[nodiscard]] static int engine_active_voices(int k) { return k == engine_live ? component(k).active_voices(engine_hot.bytes) : 0; }
 
 // master effects (mono in, stereo out), after the voice engine: state in DTCM, the delay line and
 // the pre-delay in AHB SRAM1/2, the reverb ring in AXI SRAM
@@ -226,35 +280,22 @@ static awva::effects::fx::BulkMemory fx_large;
 // block in the synth thread, so they never change a value in the middle of the DSP.
 // Target 0 is the current voice's engine, target 1 the master effects.
 
-[[nodiscard]] static int engine_param_count(int k) {
-	if (auto* x = external(k)) return x->c->desc->num_params;
-	int n = 0;
-	Engines::visit(k, engines, [&n](auto& e, auto) { n = e.num_params; });
-	return n;
-}
+[[nodiscard]] static int engine_param_count(int k) { return engines[static_cast<size_t>(k)].params; }
 
 [[nodiscard]] static const awva::ParamDesc* engine_param_desc(int k, int i) {
-	if (auto* x = external(k)) return i >= 0 && i < x->c->desc->num_params ? &x->params[i] : nullptr;
-	const awva::ParamDesc* d = nullptr;
-	Engines::visit(k, engines, [&d, i](auto& e, auto) { d = e.param_desc(i); });
-	return d;
+	const Engine& e = engines[static_cast<size_t>(k)];
+	return i >= 0 && i < e.params ? &e.param[i] : nullptr;
 }
 
-[[nodiscard]] static float* engine_param_ptr(int k, int i) {
-	if (auto* x = external(k)) { // (a copy of the value, read now)
-		if (i < 0 || i >= x->c->desc->num_params) return nullptr;
-		x->values[i] = x->c->param(x->state, i);
-		return &x->values[i];
-	}
-	if (k != engine_live) return nullptr; // (not running: no object)
-	float* p = nullptr;
-	Engines::visit(k, engines, [&p, i](auto& e, auto) { p = e.param(i); });
-	return p;
+// parameter i's value now; false while engine k isn't running (no instance)
+[[nodiscard]] static bool engine_param(int k, int i, float& v) {
+	if (k != engine_live || i < 0 || i >= engine_param_count(k)) return false;
+	v = component(k).param(engine_hot.bytes, i);
+	return true;
 }
 
 static void engine_set_param(int k, int i, float v) {
-	if (auto* x = external(k)) return (void)x->c->set_param(x->state, i, v);
-	Engines::visit(k, engines, [i, v](auto& e, auto) { (void)e.set_param(i, v); });
+	if (k == engine_live && i >= 0 && i < engine_param_count(k)) (void)component(k).set_param(engine_hot.bytes, i, v);
 }
 
 struct ParamWrite {
@@ -297,10 +338,10 @@ static void keep_edits(int entry, int k) {
 	const int count = engine_param_count(k);
 	for (int i = 0; i < count && i < EDIT_PARAMS; i++) {
 		if (!(edited_now[i / 32] & (1u << (i % 32)))) continue;
-		const float* p = engine_param_ptr(k, i);
-		if (!p) continue;
+		float v;
+		if (!engine_param(k, i, v)) continue;
 		if (edit_count == EDIT_POOL) forget_edits(edit_pool[0].entry); // full: the voice kept longest ago
-		edit_pool[edit_count++] = {static_cast<uint16_t>(entry), static_cast<uint8_t>(i), *p};
+		edit_pool[edit_count++] = {static_cast<uint16_t>(entry), static_cast<uint8_t>(i), v};
 	}
 	memset(edited_now, 0, sizeof edited_now);
 }
@@ -318,7 +359,7 @@ static void restore_edits(int entry, int k) {
 static void apply_params(int engine) {
 	while (param_tail != param_head) {
 		const ParamWrite w = param_queue[param_tail % PARAM_QUEUE];
-		// NaN ignored, clamped to [min, max], rounded unless continuous (awva::write_param)
+		// NaN ignored, clamped to [min, max], rounded unless continuous (the component's set_param)
 		if (w.target == 0) {
 			engine_set_param(engine, w.index, w.value);
 			mark_edited(w.index);
@@ -329,21 +370,17 @@ static void apply_params(int engine) {
 	}
 }
 
-// A sound preset's values for a voice entry (synth_presets::load, from the main thread), taken by
-// the synth thread at the next block: the entry from a clean start, then the values the preset
-// names (load_named), the others as the entry has them. load_pending: set by the main thread
-// after the rest, cleared by the synth thread when taken.
+// A sound preset for a voice entry (synth_presets::load, from the main thread), taken by the synth
+// thread at the next block: the entry from a clean start, then the preset's text through the
+// engine's load_preset (its values by name: out of range clamped, unknown skipped, missing at
+// their declared defaults). load_pending: set by the main thread after the rest, cleared by the
+// synth thread when taken.
 static constexpr int LOAD_PARAMS = awva::preset::MAX_PARAMS;
-static float load_values[LOAD_PARAMS];
-static uint8_t load_named[LOAD_PARAMS];
 static volatile int load_entry = -1;
 static volatile int load_pending = 0;
 static constexpr uint32_t PRESET_TEXT = 8192; // a preset's text, at most (preset_store.hpp kMaxText)
-#ifdef SYNTH_EXTERNAL_ENGINES
-// a loaded engine takes the preset as its text (the component's load_preset)
 static char load_text[PRESET_TEXT];
 static uint32_t load_length;
-#endif
 
 // the heroes of the sound preset the current voice was loaded from (StcH, a save), until the next
 // voice switch: a preset's own heroes are the ones it was made with
@@ -352,19 +389,7 @@ static int num_loaded_heroes;
 static volatile int loaded_entry = -1;
 
 static void apply_load(int k) {
-	const int count = engine_param_count(k);
-#ifdef SYNTH_EXTERNAL_ENGINES
-	if (auto* x = external(k)) {
-		(void)x->c->load_preset(x->state, load_text, load_length, nullptr);
-		return;
-	}
-#endif
-	static float v[LOAD_PARAMS]; // (static: off the synth thread's stack)
-	for (int i = 0; i < count; i++) {
-		const float* p = engine_param_ptr(k, i);
-		v[i] = load_named[i] ? load_values[i] : (p ? *p : 0.0f);
-	}
-	Engines::visit(k, engines, [](auto& e, auto) { e.load_params(v, -1); });
+	if (k == engine_live) (void)component(k).load_preset(engine_hot.bytes, load_text, load_length, nullptr);
 }
 
 synth_interface_t synth_interface;
@@ -377,8 +402,8 @@ static int32_t* inbuf;
 static float output0[CHANNEL_BUFFER_SIZE];
 static float out_l[CHANNEL_BUFFER_SIZE], out_r[CHANNEL_BUFFER_SIZE];
 
-// 4 KB stack in DTCM (upstream's Faust synth used 1024 bytes, almost all of it)
-static THD_WORKING_AREA(waSynthThread, 4096) __attribute__((section(".ram5_clear")));
+// 8 KB stack in DTCM: an engine's load_preset (the component ABI: on the audio thread, about 5 KB) and the host's own frame
+static THD_WORKING_AREA(waSynthThread, 8192) __attribute__((section(".ram5_clear")));
 static thread_t* pThreadDSP = 0;
 static void synthThread(void* arg) { // THE SYNTH THREAD
 	(void)arg;
@@ -429,10 +454,11 @@ static void synthThread(void* arg) { // THE SYNTH THREAD
 				else memset(edited_now, 0, sizeof edited_now); // (a preset onto the voice that plays)
 			}
 			engine_live = -1;
-			engine_init(entries[req].engine);
-			if (entries[req].preset >= 0) engine_set_preset(entries[req].engine, entries[req].preset);
 			voice_current = req;
-			engine_live = entries[req].engine; // (before the load: it reads the new object's values)
+			if (engine_init(entries[req].engine)) {
+				engine_live = entries[req].engine; // (before the preset and the load: they act on the new instance)
+				if (entries[req].preset >= 0) engine_set_preset(entries[req].engine, entries[req].preset);
+			}
 			if (load) {
 				forget_edits(req);
 				apply_load(entries[req].engine);
@@ -504,13 +530,7 @@ static void synthThread(void* arg) { // THE SYNTH THREAD
 }
 
 void start_synth_thread(void) {
-	build_entries();
-	for (int n = 0; n < num_entries; n++) {
-		if (entries[n].engine == DEFAULT_ENGINE) {
-			voice_request = n;
-			break;
-		}
-	}
+	build_entries(); // (at power on: the first entry, the first built-in engine's)
 	pThreadDSP = chThdCreateStatic(waSynthThread, sizeof(waSynthThread), NORMALPRIO + 2, synthThread, NULL);
 }
 
@@ -565,23 +585,40 @@ static int engine_of(const char* id) {
 
 uint32_t synth_engine_colour(const char* engine) {
 	const int k = engine_of(engine);
-	if (const auto* x = external(k)) return x->c->desc->colour;
-	const awva::EngineInfo* in = Engines::info(k);
-	return in ? in->led : 0;
+	return k >= 0 ? component(k).desc->colour : 0;
 }
 
 const char* synth_engine_short_name(const char* engine) {
 	const int k = engine_of(engine);
-	if (const auto* x = external(k)) return x->c->desc->short_name;
-	const awva::EngineInfo* in = Engines::info(k);
-	return in ? in->short_name : nullptr;
+	return k >= 0 ? component(k).desc->short_name : nullptr;
 }
 
 int synth_engine_mono_family(const char* engine) {
 	const int k = engine_of(engine);
-	if (external(k)) return static_cast<int>(awva::MonoFamily::finger); // (the component ABI has no family)
-	const awva::EngineInfo* in = Engines::info(k);
-	return static_cast<int>(in ? in->mono : awva::MonoFamily::finger);
+	return static_cast<int>(k >= 0 ? engines[static_cast<size_t>(k)].mono : awva::MonoFamily::finger);
+}
+
+// Stce: "e engines <abi> <slots>", a line per slot with a module ("e ok <first> <count> <rrggbb>
+// <id> slot<k>" or "e err <reason> slot<k>|<detail>"; "e err full slot<k>|<n>" for entries that
+// didn't fit the voice list), "e end" (striso-live docs/flows.md section 10)
+void synth_engines_report(void* chp) {
+	auto* out = static_cast<BaseSequentialStream*>(chp);
+	const int n = modules::outcome_count();
+	chprintf(out, "e engines %d %d\r\n", NSC_ABI, n);
+	for (int i = 0; i < n; i++) {
+		const modules::Outcome& o = modules::outcome(i);
+		const int k = o.c ? engine_of_slot(o.slot) : -1;
+		if (k < 0) {
+			chprintf(out, "e err %s slot%d|%s\r\n", o.reason ? o.reason : "module", o.slot, o.detail.text);
+			continue;
+		}
+		const Engine& e = engines[static_cast<size_t>(k)];
+		const nsc_desc& d = *e.c->desc;
+		if (e.count > 0)
+			chprintf(out, "e ok %d %d %06lx %s slot%d\r\n", e.first, e.count, static_cast<unsigned long>(d.colour & 0xffffffu), d.id, o.slot);
+		if (e.left_out > 0) chprintf(out, "e err full slot%d|%d\r\n", o.slot, e.left_out);
+	}
+	chprintf(out, "e end\r\n");
 }
 
 void synth_profile_print(void* chp) {
@@ -611,9 +648,9 @@ void synth_profile_print(void* chp) {
 
 // a parameter's line of Stcp, in two writes (its bytes as one): fewer arguments in the frame, which
 // is on the console's paths of main's stack (1 KB)
-static void param_line(BaseSequentialStream* out, int i, const awva::ParamDesc* d, const float* p) {
+static void param_line(BaseSequentialStream* out, int i, const awva::ParamDesc* d, float v) {
 	chprintf(out, "%d %s %s ", i, d->name, d->group);
-	chprintf(out, "%08lx %08lx %08lx %d\r\n", float_bits(d->min), float_bits(d->max), float_bits(p ? *p : 0.0f), static_cast<int>(d->kind));
+	chprintf(out, "%08lx %08lx %08lx %d\r\n", float_bits(d->min), float_bits(d->max), float_bits(v), static_cast<int>(d->kind));
 }
 
 void synth_params_print(void* chp, int target) {
@@ -624,37 +661,38 @@ void synth_params_print(void* chp, int target) {
 		const int count = engine_param_count(k);
 		chprintf(out, "params 0 %s%s%s %d\r\n", en.engine_name, en.preset_name ? ":" : "", en.preset_name ? en.preset_name : "", count);
 		for (int i = 0; i < count; i++) {
-			const awva::ParamDesc* d = engine_param_desc(k, i);
-			const float* p = engine_param_ptr(k, i);
-			param_line(out, i, d, p);
+			float v = 0.0f;
+			(void)engine_param(k, i, v); // (0 while it isn't running)
+			param_line(out, i, engine_param_desc(k, i), v);
 		}
 	} else {
 		const int count = fx_engine.num_params;
 		chprintf(out, "params 1 fx %d\r\n", count);
 		for (int i = 0; i < count; i++) {
-			const awva::ParamDesc* d = fx_engine.param_desc(i);
 			const float* p = fx_engine.param(i);
-			param_line(out, i, d, p);
+			param_line(out, i, fx_engine.param_desc(i), p ? *p : 0.0f);
 		}
 	}
+}
+
+// voice entry n's hero parameters, by name (NULL-terminated, at most NSC_MAX_HEROES): its preset's,
+// else its engine's
+[[nodiscard]] static const char* const* entry_heroes(int n) {
+	const VoiceEntry& en = entries[static_cast<size_t>(n)];
+	const nsc_desc& d = *component(en.engine).desc;
+	return en.preset >= 0 && d.presets[en.preset].heroes[0] ? d.presets[en.preset].heroes : d.heroes;
 }
 
 void synth_heroes_print(void* chp) {
 	BaseSequentialStream* out = (BaseSequentialStream*)chp;
 	const int n = voice_request;
-	const VoiceEntry& en = entries[n];
 	chprintf(out, "H %d", n);
 	if (n == loaded_entry && num_loaded_heroes > 0) {
 		for (int i = 0; i < num_loaded_heroes; i++) chprintf(out, " %s", loaded_heroes[i].c_str());
-	} else if (auto* x = external(en.engine)) {
-		const nsc_desc& d = *x->c->desc;
-		const char* const* h = en.preset >= 0 && d.presets[en.preset].heroes[0] ? d.presets[en.preset].heroes : d.heroes;
+	} else {
+		const char* const* h = entry_heroes(n);
 		for (int i = 0; i < NSC_MAX_HEROES && h[i]; i++) chprintf(out, " %s", h[i]);
-	} else
-		Engines::visit(en.engine, engines, [&en, out](auto& e, auto) {
-			for (const char* h : awva::heroes_of(e.info, en.preset_name).name)
-				if (h) chprintf(out, " %s", h);
-		});
+	}
 	chprintf(out, " |");
 	for (const char* h : fx_engine.info.heroes.name)
 		if (h) chprintf(out, " %s", h);
@@ -670,8 +708,8 @@ uint32_t synth_params_signature(void) {
 	mix(static_cast<uint32_t>(voice_request));
 	const int k = entries[voice_request].engine;
 	for (int i = 0; i < engine_param_count(k); i++) {
-		const float* p = engine_param_ptr(k, i);
-		mix(p ? float_bits(*p) : 0u);
+		float v;
+		mix(engine_param(k, i, v) ? float_bits(v) : 0u);
 	}
 	for (int i = 0; i < fx_engine.num_params; i++) {
 		const float* p = fx_engine.param(i);
@@ -717,67 +755,32 @@ bool engine_known(const char* id) { return first_entry(id) >= 0; }
 const char* factory_text(uint16_t id) {
 	const int n = entry_of(id);
 	if (n < 0 || entries[n].preset < 0) return nullptr;
-#ifdef SYNTH_EXTERNAL_ENGINES
-	if (external(entries[n].engine)) {
-		// the component's own: a fresh instance of it at that preset, saved (synth_external.h)
-		static char text[PRESET_TEXT];
-		const int x = entries[n].engine - Engines::count;
-		return synth_external_preset_text(x, entries[n].preset, text, sizeof text) > 0 ? text : nullptr;
-	}
-#endif
-	const char* t = nullptr;
-	Engines::visit(entries[n].engine, engines, [&t, n](auto& e, auto) { t = e.factory_text(entries[n].preset); });
-	return t;
+	const Engine& e = engines[entries[n].engine];
+	return e.factory_text ? e.factory_text(e.slot, entries[n].preset) : nullptr;
 }
 
-// engine k's parameters a preset holds: a loaded component's own last one, output, is not one of
-// them (awva component: its preset_hash leaves it out too)
-[[nodiscard]] static int preset_param_count(int k) {
-	const int n = engine_param_count(k);
-	if (external(k) && n > 0 && same_name(engine_param_desc(k, n - 1)->name, "output")) return n - 1;
-	return n;
-}
-
-// a preset's params_hash for engine k (awva/preset.h schema_hash, as the SDK and the component)
+// a preset's params_hash for engine k (awva/preset.h schema_hash, as the SDK and the component:
+// the engine's parameters, without the component's output)
 [[nodiscard]] static uint32_t schema_hash(int k) {
-	return awva::preset::schema_hash(preset_param_count(k), [k](int i) { return engine_param_desc(k, i); });
+	return awva::preset::schema_hash(engine_param_count(k), [k](int i) { return engine_param_desc(k, i); });
 }
 
 bool save(int n, awva::preset::Preset& p) {
 	if (n < 0 || n >= num_entries) return false;
 	const VoiceEntry& en = entries[n];
 	const int k = en.engine;
-#ifdef SYNTH_EXTERNAL_ENGINES
-	if (auto* x = external(k)) {
-		// the component's own save_preset, read back into p, which keeps its title, version and
-		// description (static: 5 KB)
-		static char text[PRESET_TEXT];
-		static awva::preset::Preset keep;
-		keep.title = p.title;
-		keep.version = p.version;
-		keep.description = p.description;
-		const uint32_t len = x->c->save_preset(x->state, p.title.c_str(), text, sizeof text);
-		if (len == 0 || awva::preset::read(text, len, p) != awva::preset::Error::none) return false;
-		p.version = keep.version;
-		p.description = keep.description;
-	} else
-#endif
-	{
-		if (k != engine_live) return false; // (a switch under way: no values to read yet)
-		p.engine.set(en.engine_name);
-		p.params_hash = schema_hash(k);
-		p.has_hash = true;
-		p.num_heroes = 0;
-		Engines::visit(k, engines, [&en, &p](auto& e, auto) {
-			for (const char* h : awva::heroes_of(e.info, en.preset_name).name)
-				if (h && p.num_heroes < awva::preset::MAX_HEROES) p.heroes[p.num_heroes++].set(h);
-		});
-		p.num_params = 0;
-		for (int i = 0; i < engine_param_count(k); i++) {
-			const float* v = engine_param_ptr(k, i);
-			if (v == nullptr) return false;
-			(void)p.add_param(engine_param_desc(k, i)->name, *v);
-		}
+	if (k != engine_live) return false; // (a switch under way: no values to read yet)
+	p.engine.set(en.engine_name);
+	p.params_hash = schema_hash(k);
+	p.has_hash = true;
+	p.num_heroes = 0;
+	const char* const* h = entry_heroes(n);
+	for (int i = 0; i < NSC_MAX_HEROES && h[i] && p.num_heroes < awva::preset::MAX_HEROES; i++) p.heroes[p.num_heroes++].set(h[i]);
+	p.num_params = 0;
+	for (int i = 0; i < engine_param_count(k); i++) {
+		float v;
+		if (!engine_param(k, i, v)) return false;
+		(void)p.add_param(engine_param_desc(k, i)->name, v);
 	}
 	// a voice loaded from a preset keeps that preset's heroes
 	if (n == loaded_entry && num_loaded_heroes > 0) {
@@ -797,28 +800,18 @@ int load(const awva::preset::Preset& p, const char* text, uint32_t length, awva:
 	}
 	if (load_pending) return -2;
 	const int k = entries[n].engine;
-	const int count = preset_param_count(k);
-	if (count > LOAD_PARAMS) {
+	const int count = engine_param_count(k);
+	if (count > LOAD_PARAMS || length > sizeof load_text) {
 		r.refused = true;
 		return -1;
 	}
-	static float keep[LOAD_PARAMS]; // (what resolve gives a parameter p lacks: load_named says)
-	auto desc = [k](int i) { return engine_param_desc(k, i); };
-	awva::preset::resolve(p, entries[n].engine_name, schema_hash(k), count, desc, keep, load_values, r);
-	for (int i = 0; i < LOAD_PARAMS; i++) load_named[i] = i < count && p.param(desc(i)->name) != nullptr ? 1 : 0;
-#ifdef SYNTH_EXTERNAL_ENGINES
-	if (external(k)) {
-		if (length > sizeof load_text) {
-			r.refused = true;
-			return -1;
-		}
-		std::memcpy(load_text, text, length);
-		load_length = length;
-	}
-#else
-	(void)text;
-	(void)length;
-#endif
+	// what the engine's load_preset will do, for the reply (resolve: awva/preset.h, the
+	// component's rules); the engine takes the text itself
+	static float keep[LOAD_PARAMS], values[LOAD_PARAMS];
+	awva::preset::resolve(
+	    p, entries[n].engine_name, schema_hash(k), count, [k](int i) { return engine_param_desc(k, i); }, keep, values, r);
+	std::memcpy(load_text, text, length);
+	load_length = length;
 	num_loaded_heroes = 0;
 	for (int i = 0; i < p.num_heroes && i < awva::preset::MAX_HEROES; i++) loaded_heroes[num_loaded_heroes++] = p.heroes[i];
 	loaded_entry = n;

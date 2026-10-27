@@ -76,7 +76,7 @@ int synth_current_voice(void);
 #ifdef __cplusplus
 extern "C" {
 #endif
-// Stce (builds with SYNTH_EXTERNAL_ENGINES): the loaded engines, every library file's outcome
+// Stce: the engines the module slots give, every slot's outcome (none in the Faust synth)
 void synth_engines_report(void* chp);
 #ifdef __cplusplus
 }

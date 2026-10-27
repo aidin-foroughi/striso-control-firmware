@@ -107,7 +107,17 @@ set(_indirect
   --indirect ibqReleaseEmptyBufferS=ibnotify
   "--indirect=oqWriteTimeout=notify[0-9]*" # serial (DIN MIDI) queues
   "--indirect=oqPutTimeout=notify[0-9]*"
-  "--indirect=iqReadTimeout=notify[0-9]*")
+  "--indirect=iqReadTimeout=notify[0-9]*"
+  # the engines (synth_strisy.cpp): every engine is played through its component's functions
+  # (nsc/nsc.h), the built-in ones' those of the component shim (nsc::Shim<E>): what each caller
+  # calls of them
+  "--indirect=_ZL11synthThreadPv=_ZN3nsc4ShimI.*E(4init|4mode|10set_preset|14process_voices|9set_param|5param|11load_preset)E.*"
+  "--indirect=start_synth_thread=_Z14built_in_entryI.*"
+  "--indirect=_ZN13synth_presets12factory_textEt=_Z16built_in_factoryI.*,_ZN7modules12factory_textEii"
+  "--indirect=_ZN13synth_presets4saveEiRN4awva6preset6PresetE=_ZN3nsc4ShimI.*E5paramE.*"
+  "--indirect=synth_params_print=_ZN3nsc4ShimI.*E5paramE.*"
+  "--indirect=synth_params_signature=_ZN3nsc4ShimI.*E5paramE.*"
+  "--indirect=synth_profile_print=_ZN3nsc4ShimI.*E13active_voicesE.*")
 set(_roots "")
 foreach(t IN LISTS _threads)
   striso_thread_field("${t}" entry root)

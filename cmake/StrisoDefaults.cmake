@@ -1,0 +1,23 @@
+# The engines' declared defaults (nsc/shim.h): their parameters' values after init(), which a
+# component's descriptor states, measured on the host by awva_defaults (awva's component/tools),
+# one header per engine of AWVA_ENGINES (strisy's and every awva engine's):
+#   <build>/generated/defaults/defaults_<engine>.h   (STRISO_DEFAULTS_DIR)
+#   striso_engine_defaults                           the target that makes them
+# The firmware's built-in engines (synth_strisy.cpp), its modules (tools/target_render/modules.cmake)
+# and the host's tests compile them in.
+#   striso_engine_defaults(<the awva_defaults program> <what it depends on>...)
+function(striso_engine_defaults tool)
+  set(dir "${CMAKE_BINARY_DIR}/generated/defaults")
+  file(MAKE_DIRECTORY "${dir}")
+  set(headers "")
+  foreach(v IN LISTS AWVA_ENGINES)
+    add_custom_command(OUTPUT "${dir}/defaults_${v}.h" COMMAND "${tool}" ${v} "${dir}/defaults_${v}.h"
+      DEPENDS ${ARGN} VERBATIM)
+    list(APPEND headers "${dir}/defaults_${v}.h")
+  endforeach()
+  add_custom_target(striso_engine_defaults DEPENDS ${headers})
+  set(STRISO_DEFAULTS_DIR "${dir}" PARENT_SCOPE)
+endfunction()
+# the component shim's MIDI side at the board's sizes (awva's build knobs: events a block, host
+# note ids, messages a control step), for the built-in engines as for the modules
+set(STRISO_BOARD_MIDI AWVA_MIDI_QUEUE=256 AWVA_NOTE_IDS=16 AWVA_MIDI_STEP_QUEUE=256)

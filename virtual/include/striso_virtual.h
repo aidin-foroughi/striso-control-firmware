@@ -230,6 +230,9 @@ SV_API int32_t sv_drive_path(sv_board* b, char* out, int32_t max);
 /* SV_TEST_MODULE_FAULT: marks engine-module slot arg faulted, as the fault handler records the
  * module that was running when the board faulted (pc 0x1234, cfsr 0x5678): it lists as disabled */
 #define SV_TEST_MODULE_FAULT 8
+/* SV_TEST_OPEN_VOICE: voice entry arg from a clean start at the next block, the one that plays too
+ * (synth_open_voice: its live edits forgotten), so a render starts as the host renderers do */
+#define SV_TEST_OPEN_VOICE 9
 SV_API int32_t sv_test(sv_board* b, int32_t what, int32_t arg);
 
 #ifdef __cplusplus

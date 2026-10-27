@@ -218,7 +218,9 @@ void render_pair(Board& a, int ea, Board& x, int ex, sdk::Player& player, double
 	CHECK(e2 > 0.0);
 }
 
-const std::string kEmpty = "slot 2 empty\r\nslot 3 empty\r\nslot 4 empty\r\nslot 5 empty\r\nslot 6 empty\r\nslot end\r\n";
+// (Stco's first line: the board's limits, module_host.hpp)
+const std::string kLimits = "slot limits hot 34816 stream 102400 bulk 163840 stack 6400 voices 10 abi 5\r\n";
+const std::string kEmpty = kLimits + "slot 2 empty\r\nslot 3 empty\r\nslot 4 empty\r\nslot 5 empty\r\nslot 6 empty\r\nslot end\r\n";
 
 } // namespace
 
@@ -311,7 +313,7 @@ TEST_CASE("module slots: refusals in the firmware's words, before anything is er
 	     },
 	        "m err accordion: arch armv7em, this is "},
 	    {"float abi", [](Package& p) { std::strcpy(p.header().float_abi, "hard"); }, "m err accordion: float abi hard, this is none"},
-	    {"hot", [](Package& p) { p.header().hot_bytes = 130 * 1024; }, "m err accordion: hot 130 KB > 24 KB"},
+	    {"hot", [](Package& p) { p.header().hot_bytes = 130 * 1024; }, "m err accordion: hot 130 KB > 34 KB"},
 	    {"stream", [](Package& p) { p.header().stream_bytes = 130 * 1024; }, "m err accordion: stream 130 KB > 100 KB"},
 	    {"bulk", [](Package& p) { p.header().bulk_bytes = 200 * 1024; }, "m err accordion: bulk 200 KB > 160 KB"},
 	    {"voices", [](Package& p) { p.header().max_voices = 4; }, "m err accordion: voices 4 < 10"},

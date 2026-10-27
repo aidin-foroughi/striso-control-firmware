@@ -253,6 +253,7 @@ int32_t fw_test(int32_t what, int32_t arg) {
 	case SV_TEST_FLASH_ERASES: return arg >= 0 && arg < 7 ? static_cast<int32_t>(svh_shared->bank2_erases[arg]) : SV_EINVAL;
 	case SV_TEST_FLASH_WRITES: return arg >= 0 && arg < 7 ? static_cast<int32_t>(svh_shared->bank2_writes[arg]) : SV_EINVAL;
 	case SV_TEST_MODULE_FAULT: return svh_module_fault(arg) ? 0 : SV_EINVAL;
+	case SV_TEST_OPEN_VOICE: return synth_open_voice(arg) ? 0 : SV_EINVAL;
 	default: return SV_EINVAL;
 	}
 }

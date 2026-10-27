@@ -85,7 +85,7 @@ What each engine needs:
 | fx | | delay and pre-delay, 80 KB | reverb ring, 64 KB |
 | trumpet | | bores of voices 0-7, 64 KB | bores of voices 8-9, 16 KB |
 
-On the board only one engine runs at a time, so the engines share one arena per class (`EngineSet::State` for the engine objects, `EngineSet::Fast`, `EngineSet::Large`, `engine_set.h`), each as large as the largest engine's: in VOICE=all, 19 KB of objects in DTCM (strisy's), 100 KB of FastMemory (bowed's strings) and 120 KB of LargeMemory. A switch zeroes the new engine's object and its share of the region arenas and runs its `init()`, so an engine always starts from the state it has at power on; nothing of an engine is kept while another one runs (its `init()` sets its preset's parameters anyway). An engine whose `init()` writes every byte of its regions itself declares `static constexpr bool init_writes_memory = true;` in its traits (`engines/<name>.h`), and the switch skips the zeroing: the same state, without writing the bytes twice in the switch block (bowed, brass, wind, reed and trumpet do). A new engine with regions that declares it adds its subcase to `sdk/tests/test_engine_memory.cpp`, which checks that `init()` over arbitrary bytes leaves the same regions and renders the same as over zeros. A new engine adds RAM only if its object or a region is larger than its arena: check `tools/build.sh VOICE=all`'s memory report. If a region doesn't fit an arena of a fixed size, the build names the engine (`Fits<arena, engine, region>`).
+On the board only one engine runs at a time, so every engine, built in or loaded, runs in the same three arenas (`src/synth/module_host.hpp`, the board's limits): hot 34 KB in DTCM (the largest is strisy's component state, its engine with the shim's MIDI side), stream 100 KB (bowed's strings) and bulk 160 KB (reed's). A switch zeroes the new engine's share of each (the component ABI's zero-filled regions) and runs its `init()`, so an engine always starts from the state it has at power on; nothing of an engine is kept while another one runs. The console reports the limits (Stco's first line, `slot limits ...`); an engine over them is refused (a built-in one at compile time, a module at its build by `nsc_pack.py --limits` and again at its install). An engine whose `init()` writes every byte of its regions itself declares `static constexpr bool init_writes_memory = true;` in its traits (`engines/<name>.h`); `tests/test_engine_memory.cpp` checks that `init()` over arbitrary bytes leaves the same regions and renders the same as over zeros.
 
 ## Writing an engine
 
@@ -117,7 +117,7 @@ On the board only one engine runs at a time, so the engines share one arena per 
    - the contract suite (`contract.<name>.*`);
    - a place in `awva_render --list`;
    - render tests for every preset (`render.<name>.*`), which need golden checksums (`tools/update_goldens.sh`).
-4. For the board, add `E::<name>` to `SYNTH_ENGINES_ALL` in `src/synth/synth_strisy.cpp`, and its include above it. The order is the voice list's order (`v`, the settings keys). The virtual board's tests read the list from there. `tools/build.sh VOICE=<name>` builds a firmware with only that engine.
+4. For the board, an engine is a module (below): built and packaged, then installed into a slot. Its voice entries follow the built-in engine's in the voice list (`v`); the app puts it on a voice key (StcA).
 
 Then measure:
 - `ctest -L contract -R <name>` prints the measured tail and the host CPU.
@@ -128,9 +128,10 @@ Then measure:
 ### On the board
 
 `synth_strisy.cpp` is the board's host:
-- **Placement.** `Engines::State` sits in DTCM, `Engines::Fast` in `.ram1_clear` and `Engines::Large` in `.bss`; the master effects are placed the same way.
+- **One path.** Every engine is an engine component (`nsc/nsc.h`): the built-in ones through the shim (`nsc/shim.h`, registered by an entry of `nsc_entry()`'s shape), the slots' modules as loaded (`src/synth/module_loader.hpp`). The host plays each through its `const nsc_component*` (`process_voices` with the board's controls, `set_preset`, `set_param`, `load_preset`), in the board's floating-point mode (`NSC_MODE_KEEP_DENORMALS`), and knows nothing of which engine is which.
+- **Placement.** The hot arena sits in DTCM, the stream one in `.ram1_clear` and the bulk one in `.bss`; the master effects are placed the same way.
 - **Controls.** The keys' signals go to the engines' controls in one place: synth_interface points into `controls_vc` and `controls_g`, and `track_key` runs every block.
-- **Dispatch.** `Engines::visit(k, ...)` is a chain of compares the compiler inlines. There are no function pointers, so the build's stack check follows every call.
+- **The stack.** The build's stack check is told what the host's indirect calls reach (`cmake/firmware_checks.cmake`: the built-in components' functions); the synth thread's 8 KB holds an engine's `load_preset` (about 5 KB), and a module's measured stack must be at most `kStackSpare`.
 - **Presets.** Every preset of every engine is one entry of the voice list.
 
 ### Engine modules (research/board_engine_modules.md)

@@ -67,10 +67,14 @@ set_target_properties(target_key_path PROPERTIES LINKER_LANGUAGE CXX SUFFIX ".el
   LINK_DEPENDS "${_dir}/target.ld" EXCLUDE_FROM_ALL ON)
 list(APPEND _targets target_key_path)
 
-# the voice-switch block's instructions per engine (switch_block.cpp): EngineSet::start and the
-# first block, with the synth DSP's flags; ctest target.switch_block prints them
+# the voice-switch block's instructions per engine (switch_block.cpp): the synth thread's engine
+# start (the regions zeroed, init) and the first block, through each engine's component with the
+# synth DSP's flags; ctest target.switch_block prints them
 add_executable(target_switch_block "${_dir}/switch_block.cpp" "${_dir}/startup.c")
-target_include_directories(target_switch_block PRIVATE ${STRISO_DSP_INCLUDE_DIRS})
+target_include_directories(target_switch_block PRIVATE ${STRISO_DSP_INCLUDE_DIRS} "${AWVA_DIR}/sdk/include"
+  "${STRISO_DEFAULTS_DIR}" "${PROJECT_SOURCE_DIR}/src/synth")
+target_compile_definitions(target_switch_block PRIVATE ${STRISO_BOARD_MIDI})
+add_dependencies(target_switch_block striso_engine_defaults)
 target_compile_options(target_switch_block PRIVATE ${_tr_flags})
 target_link_options(target_switch_block PRIVATE ${_mcflags} ${_opt_synth} --specs=rdimon.specs -nostartfiles
   "-T${_dir}/target.ld" -Wl,--gc-sections

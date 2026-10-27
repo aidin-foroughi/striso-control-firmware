@@ -2,16 +2,16 @@
 a slots 12
 a 10 empty - - - - - - -
 a 12 empty - - - - - - -
-a 13 ok 402800 brass - 47 9 47 brass
+a 13 empty - - - - - - -
 a 14 empty - - - - - - -
-a 15 ok 003030 trumpet - 56 1 56 trumpet
-a 16 ok 401024 accordion - 57 9 57 accordion
+a 15 empty - - - - - - -
+a 16 empty - - - - - - -
 a 18 ok 282828 strisy - 0 1 0 strisy
-a 20 ok 401400 va - 1 8 1 va
-a 22 ok 001840 modal - 9 6 9 modal
-a 24 ok 400000 bowed - 15 9 15 bowed
-a 26 ok 004000 wind - 24 9 24 wind
-a 28 ok 280040 ep - 33 14 33 ep
+a 20 empty - - - - - - -
+a 22 empty - - - - - - -
+a 24 empty - - - - - - -
+a 26 empty - - - - - - -
+a 28 empty - - - - - - -
 a end
 > StcA 17 0
 A err key 17
@@ -19,28 +19,28 @@ A err key 17
 A err entry 12
 > StcA 12 17
 A ok 12 bowed cello
-> StcA 24 65535
-A ok 24 - -
+> StcA 18 65535
+A ok 18 - -
 > Stca
 a slots 12
 a 10 empty - - - - - - -
 a 12 ok 400000 bowed cello 15 9 17 -
-a 13 ok 402800 brass - 47 9 47 brass
+a 13 empty - - - - - - -
 a 14 empty - - - - - - -
-a 15 ok 003030 trumpet - 56 1 56 trumpet
-a 16 ok 401024 accordion - 57 9 57 accordion
-a 18 ok 282828 strisy - 0 1 0 strisy
-a 20 ok 401400 va - 1 8 1 va
-a 22 ok 001840 modal - 9 6 9 modal
-a 24 empty - - - - - - bowed
-a 26 ok 004000 wind - 24 9 24 wind
-a 28 ok 280040 ep - 33 14 33 ep
+a 15 empty - - - - - - -
+a 16 empty - - - - - - -
+a 18 empty - - - - - - strisy
+a 20 empty - - - - - - -
+a 22 empty - - - - - - -
+a 24 empty - - - - - - -
+a 26 empty - - - - - - -
+a 28 empty - - - - - - -
 a set sGv12a bowed
 a set sGv12p cello
-a blank sGv24a
+a blank sGv18a
 a end
 > StcX
-X keys 43
+X keys 35
 X 0 switch midi - - k MPE|MPE MIDI mode|number of MPE voices, 1 to 15
 X 2 switch midi - - k Poly|Normal MIDI mode (all notes on one channel)|MIDI channel, 1 to 16
 X 4 switch midi - - k Mono|MIDI mono: the Mono (glissando) MIDI mode|MIDI channel, 1 to 16
@@ -49,20 +49,12 @@ X 8 dial sens - - - Tilt|Tilt (forward/back) sensitivity|0 to 3, steps of 1/8
 X 9 switch layout - - k Mono|Mono: one internal voice; each note slurs or re-attacks as played|
 X 11 action layout - - - Flip|Flip the layout 180 degrees (with the glissando button also held: debug mode on/off)|
 X 12 switch voice bowed 400000 k bowed|Voice: bowed|step through its presets (the up/down leds show which)
-X 13 switch voice brass 402800 k brass|Voice: brass|step through its presets (the up/down leds show which)
-X 15 switch voice trumpet 003030 k tpt|Voice: trumpet|step through its presets (the up/down leds show which)
-X 16 switch voice accordion 401024 k accord|Voice: accordion|step through its presets (the up/down leds show which)
 X 17 dial sens - - - Thres|Note-on threshold|how light a touch starts a note (led dial 0 to 15)
-X 18 switch voice strisy 282828 k strisy|Voice: strisy|step through its presets (the up/down leds show which)
 X 19 dial sens - - - Press|Pressure sensitivity|0 to 3, steps of 1/8
-X 20 switch voice va 401400 k va|Voice: va|step through its presets (the up/down leds show which)
 X 21 dial sens - - - Velo|Velocity sensitivity|0 to 2, steps of 1/8
-X 22 switch voice modal 001840 k modal|Voice: modal|step through its presets (the up/down leds show which)
 X 23 switch tuning - - k Pyth|Tuning 3: Pythagorean|fine tuning offset, 1/32 semitone per step
 X 25 switch tuning - - k 5TET|Tuning 4: 5-TET|fine tuning offset, 1/32 semitone per step
-X 26 switch voice wind 004000 k wind|Voice: wind|step through its presets (the up/down leds show which)
 X 27 switch tuning - - k 7TET|Tuning 5: 7-TET|fine tuning offset, 1/32 semitone per step
-X 28 switch voice ep 280040 k ep|Voice: ep|step through its presets (the up/down leds show which)
 X 29 switch tuning - - k BP1|Tuning 6: Bohlen-Pierce 1|fine tuning offset, 1/32 semitone per step
 X 30 switch preset - - k P7|Load settings preset 7|
 X 31 switch tuning - - k BP2|Tuning 7: Bohlen-Pierce 2|fine tuning offset, 1/32 semitone per step
@@ -85,27 +77,27 @@ X 63 switch system - - k Panic|Panic: all MIDI notes off|
 X 65 action system - - - Cfg|Send the MPE and pitch bend configuration over MIDI|
 X 67 action system - - d Reset|System reset: restarts the Striso|
 X end
-> StcA 24 65534
-A ok 24 bowed -
+> StcA 18 65534
+A ok 18 strisy -
 > StcA 12 65535
 A ok 12 - -
 > Stca
 a slots 12
 a 10 empty - - - - - - -
 a 12 empty - - - - - - -
-a 13 ok 402800 brass - 47 9 47 brass
+a 13 empty - - - - - - -
 a 14 empty - - - - - - -
-a 15 ok 003030 trumpet - 56 1 56 trumpet
-a 16 ok 401024 accordion - 57 9 57 accordion
+a 15 empty - - - - - - -
+a 16 empty - - - - - - -
 a 18 ok 282828 strisy - 0 1 0 strisy
-a 20 ok 401400 va - 1 8 1 va
-a 22 ok 001840 modal - 9 6 9 modal
-a 24 ok 400000 bowed - 15 9 15 bowed
-a 26 ok 004000 wind - 24 9 24 wind
-a 28 ok 280040 ep - 33 14 33 ep
+a 20 empty - - - - - - -
+a 22 empty - - - - - - -
+a 24 empty - - - - - - -
+a 26 empty - - - - - - -
+a 28 empty - - - - - - -
 a end
 > StcX
-X keys 43
+X keys 35
 X 0 switch midi - - k MPE|MPE MIDI mode|number of MPE voices, 1 to 15
 X 2 switch midi - - k Poly|Normal MIDI mode (all notes on one channel)|MIDI channel, 1 to 16
 X 4 switch midi - - k Mono|MIDI mono: the Mono (glissando) MIDI mode|MIDI channel, 1 to 16
@@ -113,21 +105,13 @@ X 6 dial sens - - - Bend|Pitch bend sensitivity (sideways tilt)|0 to 4, steps of
 X 8 dial sens - - - Tilt|Tilt (forward/back) sensitivity|0 to 3, steps of 1/8
 X 9 switch layout - - k Mono|Mono: one internal voice; each note slurs or re-attacks as played|
 X 11 action layout - - - Flip|Flip the layout 180 degrees (with the glissando button also held: debug mode on/off)|
-X 13 switch voice brass 402800 k brass|Voice: brass|step through its presets (the up/down leds show which)
-X 15 switch voice trumpet 003030 k tpt|Voice: trumpet|step through its presets (the up/down leds show which)
-X 16 switch voice accordion 401024 k accord|Voice: accordion|step through its presets (the up/down leds show which)
 X 17 dial sens - - - Thres|Note-on threshold|how light a touch starts a note (led dial 0 to 15)
 X 18 switch voice strisy 282828 k strisy|Voice: strisy|step through its presets (the up/down leds show which)
 X 19 dial sens - - - Press|Pressure sensitivity|0 to 3, steps of 1/8
-X 20 switch voice va 401400 k va|Voice: va|step through its presets (the up/down leds show which)
 X 21 dial sens - - - Velo|Velocity sensitivity|0 to 2, steps of 1/8
-X 22 switch voice modal 001840 k modal|Voice: modal|step through its presets (the up/down leds show which)
 X 23 switch tuning - - k Pyth|Tuning 3: Pythagorean|fine tuning offset, 1/32 semitone per step
-X 24 switch voice bowed 400000 k bowed|Voice: bowed|step through its presets (the up/down leds show which)
 X 25 switch tuning - - k 5TET|Tuning 4: 5-TET|fine tuning offset, 1/32 semitone per step
-X 26 switch voice wind 004000 k wind|Voice: wind|step through its presets (the up/down leds show which)
 X 27 switch tuning - - k 7TET|Tuning 5: 7-TET|fine tuning offset, 1/32 semitone per step
-X 28 switch voice ep 280040 k ep|Voice: ep|step through its presets (the up/down leds show which)
 X 29 switch tuning - - k BP1|Tuning 6: Bohlen-Pierce 1|fine tuning offset, 1/32 semitone per step
 X 30 switch preset - - k P7|Load settings preset 7|
 X 31 switch tuning - - k BP2|Tuning 7: Bohlen-Pierce 2|fine tuning offset, 1/32 semitone per step

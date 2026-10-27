@@ -144,6 +144,7 @@ TEST_CASE("protocol: version, load, the voice list and every parameter list") {
 
 TEST_CASE("protocol: Q writes, their errors and the lists after them") {
 	Session s;
+	s.send(voice(1));               // va:classic (strisy, at power on, has no parameters)
 	s.send(q(0, 0, 0.5f));          // the voice's first parameter
 	s.send(q(0, 200, 1.0f));        // no such parameter: Q err
 	s.send(q(1, 2, 0.25f));         // an effects parameter

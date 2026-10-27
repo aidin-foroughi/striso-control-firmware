@@ -31,7 +31,7 @@
 #define STRISO_THREADS(X) \
   X(control,      "send messages", 1024, NORMALPRIO,     control_thread_start,         app/control_thread.cpp,  waControlThread,     _ZN12_GLOBAL__N_113ControlThreadEPv,  0) \
   X(blinker,      "blinker",       128,  NORMALPRIO,     blinker_start,                app/app.cpp,             waBlinker,           _ZN12_GLOBAL__N_17BlinkerEPv,         0) \
-  X(synth,        "SYNTH",         4096, NORMALPRIO + 2, start_synth_thread,           synth,                   waSynthThread,       _ZL11synthThreadPv,                   256) \
+  X(synth,        "SYNTH",         8192, NORMALPRIO + 2, start_synth_thread,           synth,                   waSynthThread,       _ZL11synthThreadPv,                   256) \
   X(auxjack,      "auxjack",       320,  NORMALPRIO,     aux_jack_init,                drivers/aux_jack.cpp,    waAuxJack,           _ZN12_GLOBAL__N_17AuxJackEPv,         0) \
   X(scan_dump,    "scan_dump",     512,  LOWPRIO,        ks_capture_start_dump_thread, drivers/key_scanner.cpp, waScanDump,          _ZN12_GLOBAL__N_114ThreadScanDumpEPv, 0) \
   X(read_buttons, "read_buttons",  256,  NORMALPRIO,     ButtonReadStart,              drivers/button_read.c,   waThreadReadButtons, ThreadReadButtons,                    0) \

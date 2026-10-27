@@ -298,9 +298,8 @@ static void host_stops_reading(void) {
 	free(p);
 }
 
-/* Stce, the loaded engines: the board has none (no SYNTH_EXTERNAL_ENGINES), so it doesn't answer
- * (the app then knows this build can't add engines); the virtual board's answer is
- * virtual.external engines: Stce */
+/* Stce, the engines the module slots give: every board answers (here the synth's report from
+ * sim.c: no slot with a module); the virtual board's with modules is virtual.external engines */
 static void engines_report(void) {
 	fresh();
 	host_cmd("Stce", 4);
@@ -308,7 +307,7 @@ static void engines_report(void) {
 	sim_host_drain();
 	host_parser_t* p = calloc(1, sizeof *p);
 	hp_push(p, host_in[2], host_in_len[2]);
-	check("Stce: a board without loaded engines doesn't answer", p->lines == 0 && !p->messages);
+	check("Stce: the report's lines, its end", p->lines == 2 && !p->messages);
 	free(p);
 }
 

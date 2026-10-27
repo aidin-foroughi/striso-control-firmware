@@ -1,3 +1,5 @@
+> Stc\x81
+voice 1 va:classic
 > StcQ\x00\x00\x00\x00\x00?
 > StcQ\x00\xC8\x00\x00\x80?
 Q err 0 200

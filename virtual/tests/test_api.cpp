@@ -66,7 +66,7 @@ TEST_CASE("api: boots, attaches USB, answers StcV with the firmware version") {
 	CHECK(v.find("virtual         Striso board\r\nCalibration date: virtual\r\n") != std::string::npos);
 	const sv_state st = state(bd);
 	CHECK(st.voices == AWVA_ENGINE_ENTRIES); // every entry of the firmware's voice list (CMake counts them)
-	CHECK(st.voice == 1); // va:classic at power on
+	CHECK(st.voice == 0); // the first entry at power on: the first built-in engine's (strisy)
 	CHECK(st.blocks > 0);
 }
 
@@ -150,6 +150,10 @@ TEST_CASE("api: the binary stream carries injected keys, the board's MIDI out se
 
 TEST_CASE("api: settings + a voice key switch the voice and show its colour, the LEDs") {
 	Board bd;
+	// bowed on key 24, as the app puts an engine on a key (StcA: the key, the voice entry)
+	const int violin = voice_entry(bd, "bowed:violin");
+	const std::string a = std::string("StcA") + static_cast<char>(24) + static_cast<char>(violin & 0xff) + static_cast<char>(violin >> 8);
+	REQUIRE(bd.send(a).rfind("A ok 24 bowed", 0) == 0);
 	sv_leds l{};
 	sv_get_leds(bd.b, &l);
 	MESSAGE("at boot: rgb " << l.rgb[0] << " " << l.rgb[1] << " " << l.rgb[2]);

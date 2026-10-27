@@ -45,7 +45,7 @@ static float* output[2] = {output0, output1};
 FAUSTCLASS dsp;
 
 // 4 KB: the Faust compute() frame alone can approach 1 KB with register spills (upstream used 1024)
-static THD_WORKING_AREA(waSynthThread, 4096);
+static THD_WORKING_AREA(waSynthThread, 8192);
 static thread_t* pThreadDSP = 0;
 static void synthThread(void *arg) {  // THE SYNTH THREAD
 	(void)arg;
@@ -199,6 +199,9 @@ int synth_engine_mono_family(const char* engine) {
 	(void)engine;
 	return 1; // finger
 }
+
+// Stce: no engine modules here
+extern "C" void synth_engines_report(void* chp) { chprintf((BaseSequentialStream*)chp, "e engines 0 0\r\ne end\r\n"); }
 
 void synth_params_print(void *chp, int target) {
 	chprintf((BaseSequentialStream *)chp, "params %d faust 0\r\n", target);

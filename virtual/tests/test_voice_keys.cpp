@@ -169,10 +169,10 @@ TEST_CASE("voice keys: the factory layout, StcA's answers and errors, Stca's edi
 	cmd(assign(17, 0));          // the threshold: no voice key
 	cmd(assign(12, 0x7fff));     // no such entry
 	cmd(assign(12, cello[2]));   // bowed's third preset on a free key
-	cmd(assign(24, 0xffff));     // the bowed key cleared
+	cmd(assign(18, 0xffff));     // the built-in's key cleared
 	cmd("Stca");
 	cmd("StcX");
-	cmd(assign(24, 0xfffe));     // back to its factory engine
+	cmd(assign(18, 0xfffe));     // back to its factory engine
 	cmd(assign(12, 0xffff));     // and the free key cleared
 	cmd("Stca");
 	cmd("StcX");
@@ -245,8 +245,8 @@ TEST_CASE("voice keys: a loaded engine on a key, played from it, nudged through 
 	CHECK(note_rms(bd) > 1e-4);
 
 	// another key, then back: the key kept its preset
-	settings_press(bd, 20); // va (linked in)
-	settings_release(bd, 20);
+	settings_press(bd, 18); // strisy (built in)
+	settings_release(bd, 18);
 	CHECK(state(bd).voice != up);
 	settings_press(bd, 12);
 	CHECK(state(bd).voice == up);

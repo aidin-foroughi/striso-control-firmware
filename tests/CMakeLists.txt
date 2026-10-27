@@ -193,6 +193,7 @@ if(EXISTS "${STRISO_CHIBIOS_DIR}/os/hal/src/hal_buffers.c")
       "${PROJECT_SOURCE_DIR}/src/usb"
       "${PROJECT_SOURCE_DIR}/src/synth"
       "${PROJECT_SOURCE_DIR}/src/drivers"
+      "${AWVA_DIR}/component/include"
       "${STRISO_CHIBIOS_DIR}/os/hal/include"
       "${_streams}")
     target_link_libraries(${_exe} PRIVATE awva_host_options)

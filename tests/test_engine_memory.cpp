@@ -1,10 +1,9 @@
-// The engines' memory regions on a voice switch (engine_set.h, the board's shared arenas): an
-// engine started in an arena another engine used starts from the same state as at power on.
+// The engines' memory regions: an engine started over memory another engine used starts from the
+// same state as at power on.
 // - init_writes_memory (engine.h): for each engine that declares it, init() over arbitrary data
-//   gives the same region bytes and the same output as over zeros, so the host may skip zeroing.
-// - EngineSet::start: for every engine of the board's VOICE=all set, a switch after another
-//   engine played (in the same object arena and region arenas) renders bit for bit what the
-//   engine renders from power on.
+//   gives the same region bytes and the same output as over zeros (a host may skip zeroing).
+// (The board zeroes the regions on a switch, as the component ABI asks, and plays every engine
+// through its component: its switches are virtual.switch.*, through the firmware's own code.)
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -12,7 +11,6 @@
 #include <vector>
 
 #include "doctest/doctest.h"
-#include "awva/engine_set.h"
 #include "awva/engines/accordion.h"
 #include "awva/engines/bowed.h"
 #include "awva/engines/brass.h"
@@ -126,34 +124,5 @@ TEST_CASE("engine memory: the engines with regions say their init writes them al
 	}
 }
 
-TEST_CASE("engine memory: a switch starts every VOICE=all engine from its power-on state, after another") {
-	using Set = dsp::EngineSet<E::strisy, E::va, E::modal, E::bowed, E::wind, E::ep, E::brass, E::trumpet, E::accordion>;
-	static Set::Hot states, fresh_states;
-	static Set::Stream fast, fresh_fast;
-	static Set::Bulk large, fresh_large;
-	const auto init = [](auto& e, auto& f, auto& l, auto) { e.init(f, l, SR, NV); };
-	for (int k = 0; k < Set::count; k++) {
-		CAPTURE(Set::info(k)->name);
-		// from power on: zeroed objects and arenas
-		std::memset(&fresh_states, 0, sizeof fresh_states);
-		std::memset(&fresh_fast, 0, sizeof fresh_fast);
-		std::memset(&fresh_large, 0, sizeof fresh_large);
-		Set::start(k, fresh_states, fresh_fast, fresh_large, init);
-		const auto want = Performance().render(
-		    [&](auto* vc, auto& g, auto* outs) { Set::visit(k, fresh_states, [&](auto& e, auto) { e.process(vc, g, outs); }); });
-		// after each other engine played in the same arenas
-		for (int before = 0; before < Set::count; before++) {
-			if (before == k) continue;
-			CAPTURE(Set::info(before)->name);
-			Set::start(before, states, fast, large, init);
-			(void)Performance().render(
-			    [&](auto* vc, auto& g, auto* outs) { Set::visit(before, states, [&](auto& e, auto) { e.process(vc, g, outs); }); });
-			Set::start(k, states, fast, large, init);
-			const auto got = Performance().render(
-			    [&](auto* vc, auto& g, auto* outs) { Set::visit(k, states, [&](auto& e, auto) { e.process(vc, g, outs); }); });
-			CHECK(same_bits(want, got));
-		}
-	}
-}
 // an engine without regions doesn't claim it
 static_assert(!dsp::init_writes_memory<E::va>);

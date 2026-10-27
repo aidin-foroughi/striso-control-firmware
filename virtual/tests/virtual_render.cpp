@@ -4,8 +4,8 @@
 // Usage: virtual_render --voice <engine> [--preset N] [--perf default] [--rec stream.csv]
 //                       [--fx | --usb] [--expect HASH] [--switch-from N] [--out file.f32]
 // The board boots, the motion thread hands the globals over, and at a block boundary the voice
-// entry of the engine and preset is selected (synth_select_voice: engine_init and set_preset at
-// the next block, as the console's voice command does). Then every block: the performance's
+// entry of the engine and preset is opened (SV_TEST_OPEN_VOICE, synth_open_voice: engine_init and
+// set_preset at the next block, also for the voice that plays at power on). Then every block: the performance's
 // controls go where synth_control writes them (synth_interface), one block renders, and the
 // engine's output (before the effects; with --fx the effects' stereo output, the effects
 // re-initialised first, as the renderer starts them) is kept. --switch-from N first plays the
@@ -129,7 +129,7 @@ int main(int argc, char** argv) {
 	st.size = sizeof st;
 	sv_get_state(b, &st);
 	if (st.to_block > 0) sv_render_taps(b, st.to_block, nullptr, nullptr, nullptr);
-	sv_select_voice(b, entry);
+	sv_test(b, SV_TEST_OPEN_VOICE, entry); // (from a clean start, also when it already plays: the one at power on)
 	if (fx) sv_test(b, SV_TEST_FX_INIT, 0);
 
 	const int nblocks = static_cast<int>(seconds * SR / BLOCK);

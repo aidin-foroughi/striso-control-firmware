@@ -91,6 +91,28 @@ else()
   set(_synth_src "${STRISO_FAUST_DIR}/synth.cpp")
 endif()
 
+# the engines' declared defaults (cmake/StrisoDefaults.cmake) by awva_defaults: a host tool built
+# from this repository in host mode (it knows strisy and every awva engine), in this build
+# directory. It follows the engine list (one of its configure arguments: a new or removed engine
+# configures it again) and builds at every build (an incremental build of the one tool).
+include(ExternalProject)
+set(_host "${CMAKE_BINARY_DIR}/host_tools")
+string(REPLACE ";" "," _host_engines "${AWVA_ENGINES}")
+ExternalProject_Add(striso_host_tools
+  SOURCE_DIR "${PROJECT_SOURCE_DIR}"
+  BINARY_DIR "${_host}"
+  CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cc -DCMAKE_CXX_COMPILER=c++
+             -DSTRISO_HOST_TESTS=OFF -DSTRISO_VIRTUAL=OFF -DSTRISO_HOST_SDK=ON
+             "-DSTRISO_FIRMWARE_ENGINES=${_host_engines}" --no-warn-unused-cli
+  BUILD_COMMAND "${CMAKE_COMMAND}" --build "${_host}" --target awva_defaults
+  BUILD_ALWAYS ON
+  BUILD_BYPRODUCTS "${_host}/sdk/component/awva_defaults"
+  INSTALL_COMMAND ""
+  EXCLUDE_FROM_ALL ON)
+set(STRISO_AWVA_DEFAULTS "${_host}/sdk/component/awva_defaults")
+include(StrisoDefaults)
+striso_engine_defaults("${STRISO_AWVA_DEFAULTS}" striso_host_tools "${STRISO_AWVA_DEFAULTS}")
+
 # --- ChibiOS --------------------------------------------------------------------------------------
 chibios_import(CHIBIOS_DIR "${STRISO_CHIBIOS_DIR}" CONFDIR "${STRISO_CONF_DIR}" BOARDMK "${STRISO_BOARD_MK}")
 
@@ -134,7 +156,7 @@ if(STRISO_VOICE STREQUAL "all")
   list(APPEND _defs SYNTH_VOICE_ALL)
 elseif(NOT STRISO_VOICE STREQUAL "strisy")
   awva_engine_defines(_voice_defs ${STRISO_VOICE})
-  list(APPEND _defs ${_voice_defs})
+  list(APPEND _defs ${_voice_defs} "SYNTH_DEFAULTS_HEADER=\"defaults_${STRISO_VOICE}.h\"")
 endif()
 if(STRISO_USB_AUDIO_PRE_VOLUME)
   list(APPEND _defs USB_AUDIO_PRE_VOLUME=1)
@@ -171,8 +193,9 @@ _fw_objects(fw_app_cxx SOURCES ${CHIBIOS_CPPSRC} ${STRISO_FW_CXX_SOURCES}
   OPTIONS ${_mcflags} ${_opt} ${_cppopt} ${_cppwarn} DEFINES ${_defs})
 # the Faust synth includes fastpow.h without the awva/ prefix
 _fw_objects(fw_synth SOURCES "${_synth_src}"
-  OPTIONS ${_mcflags} ${_opt_synth} ${_cppopt} ${_cppwarn} DEFINES ${_defs}
-  INCLUDES "${STRISO_DSP_INCLUDE_DIR}/striso_dsp" "${AWVA_INCLUDE_DIR}/awva")
+  OPTIONS ${_mcflags} ${_opt_synth} ${_cppopt} ${_cppwarn} DEFINES ${_defs} ${STRISO_BOARD_MIDI}
+  INCLUDES "${STRISO_DSP_INCLUDE_DIR}/striso_dsp" "${AWVA_INCLUDE_DIR}/awva" "${AWVA_DIR}/sdk/include" "${STRISO_DEFAULTS_DIR}")
+add_dependencies(fw_synth striso_engine_defaults)
 
 # --- the firmware ---------------------------------------------------------------------------------
 add_executable(striso_control
