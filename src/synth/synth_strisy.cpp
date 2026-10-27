@@ -133,10 +133,9 @@ static_assert(all_fit_the_board<SYNTH_BUILT_IN>(), "a built-in engine is over th
 struct BuiltIn {
 	nsc_entry_fn entry;
 	const char* (*factory_text)(int slot, int preset);
-	awva::MonoFamily mono;
 };
 template <class... V> static constexpr std::array<BuiltIn, sizeof...(V)> built_in_list() {
-	return {{{&built_in_entry<V>, &built_in_factory<V>, V::info.mono}...}};
+	return {{{&built_in_entry<V>, &built_in_factory<V>}...}};
 }
 static constexpr auto kBuiltIn = built_in_list<SYNTH_BUILT_IN>();
 template <class... V> static constexpr int built_in_params() { return (0 + ... + V::info.num_params); }
@@ -146,7 +145,6 @@ struct Engine {
 	const nsc_component* c;
 	int slot; // its module slot; 0: built into the firmware image
 	const char* (*factory_text)(int slot, int preset);
-	awva::MonoFamily mono; // (a module's: finger, the component ABI doesn't say)
 	// its parameters as the board shows them: the component's own, without its last, "output" (an
 	// output level: the board has its volume), as awva::ParamDesc
 	int params;
@@ -175,7 +173,7 @@ static std::array<VoiceEntry, MAX_ENTRIES> entries;
 static int num_entries;
 
 // engine c joins the voice list (false: its parameters don't fit, nothing of it is listed)
-static bool add_engine(const nsc_component* c, int slot, const char* (*factory_text)(int, int), awva::MonoFamily mono) {
+static bool add_engine(const nsc_component* c, int slot, const char* (*factory_text)(int, int)) {
 	const nsc_desc& d = *c->desc;
 	int np = d.num_params;
 	if (np > 0 && std::strcmp(d.params[np - 1].name, "output") == 0) np--;
@@ -187,7 +185,7 @@ static bool add_engine(const nsc_component* c, int slot, const char* (*factory_t
 	}
 	param_pool_used += np;
 	Engine& e = engines[static_cast<size_t>(num_engines)];
-	e = {c, slot, factory_text, mono, np, pd, num_entries, 0, 0};
+	e = {c, slot, factory_text, np, pd, num_entries, 0, 0};
 	const uint8_t k = static_cast<uint8_t>(num_engines++);
 	const int want = d.num_presets > 0 ? d.num_presets : 1;
 	e.count = want < MAX_ENTRIES - num_entries ? want : MAX_ENTRIES - num_entries;
@@ -200,11 +198,11 @@ static bool add_engine(const nsc_component* c, int slot, const char* (*factory_t
 // the voice list: the built-in engines, then the slots' modules that run (module_loader.hpp)
 static void build_entries(void) {
 	num_engines = num_entries = param_pool_used = 0;
-	for (const BuiltIn& b : kBuiltIn) (void)add_engine(b.entry(), 0, b.factory_text, b.mono);
+	for (const BuiltIn& b : kBuiltIn) (void)add_engine(b.entry(), 0, b.factory_text);
 	const int n = modules::load_all();
 	for (int i = 0; i < n; i++) {
 		const modules::Outcome& o = modules::outcome(i);
-		if (o.c && !add_engine(o.c, o.slot, &modules::factory_text, awva::MonoFamily::finger)) {
+		if (o.c && !add_engine(o.c, o.slot, &modules::factory_text)) {
 			modules::Outcome& w = const_cast<modules::Outcome&>(o);
 			w.c = nullptr;
 			w.reason = "params";
@@ -628,7 +626,7 @@ const char* synth_engine_short_name(const char* engine) {
 
 int synth_engine_mono_family(const char* engine) {
 	const int k = engine_of(engine);
-	return static_cast<int>(k >= 0 ? engines[static_cast<size_t>(k)].mono : awva::MonoFamily::finger);
+	return k >= 0 ? component(k).desc->mono : NSC_MONO_FINGER; // (its descriptor's: nsc_mono_family is awva::MonoFamily)
 }
 
 // Stce: "e engines <abi> <slots>", a line per slot with a module ("e ok <first> <count> <rrggbb>

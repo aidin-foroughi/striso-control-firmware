@@ -1298,7 +1298,7 @@ class Instrument {
 
         // mono, a control step (the main loop's 2 ms tick, through IDI_MONO_TICK, on this
         // thread): the one voice from every held key (awva/mono.h), in the style of the current
-        // voice's engine (its MonoFamily; a loaded engine and strisy: finger)
+        // voice's engine (its MonoFamily, its descriptor's: built in or loaded alike)
         void mono_step(float seconds) {
 #ifdef USE_INTERNAL_SYNTH
             if (!mono) return;
