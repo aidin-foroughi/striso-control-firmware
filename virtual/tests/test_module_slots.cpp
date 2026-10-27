@@ -365,6 +365,23 @@ TEST_CASE("module slots: refusals in the firmware's words, before anything is er
 		p.resize(4096);
 		CHECK(has(install(a.b, p.b, static_cast<int64_t>(p.b.size()) - 8), "m err package size"));
 	}
+	{ // an image section of 0 bytes, the module after it (was installed from outside its section)
+		Package p(pkg_path("accordion"));
+		p.resize(4096);
+		nscpkg::Section s = p.section_at(p.image());
+		s.size = 0;
+		s.crc = 0; // (crc32 of nothing)
+		std::memcpy(p.b.data() + 64 + 48 * p.image(), &s, sizeof s);
+		const uint32_t n = nscpkg::rd32(p.b.data() + 16);
+		const uint32_t tc = nscpkg::crc32(0, p.b.data() + 64, 48 * n);
+		std::memcpy(p.b.data() + 28, &tc, 4);
+		const uint32_t hc = nscpkg::crc32(0, p.b.data(), 60);
+		std::memcpy(p.b.data() + 60, &hc, 4);
+		const std::string r = install(a.b, p.b);
+		INFO(r);
+		CHECK(has(r, "m err bad image section"));
+		CHECK_FALSE(has(r, "m ok"));
+	}
 	CHECK(console(a.b, "o") == before);
 }
 

@@ -239,6 +239,9 @@ Installer::Status Installer::feed(const uint8_t* p, uint32_t n) {
 					r.s("no image for ").s(t_.tag);
 					return fail(r.text);
 				}
+				// (check_module checks the section's size only when it is known, not 0: smaller than
+				// a module header, the module would be read from outside its section)
+				if (sec_.size < sizeof(nscpkg::ModuleHeader)) return fail("bad image section");
 				phase_ = Phase::skip_to_image;
 			}
 			break;
