@@ -361,7 +361,9 @@ int32_t svh_usb_control(uint8_t type, uint8_t req, uint16_t value, uint16_t inde
 int32_t svh_midi_write(const uint8_t* bytes, int32_t n) {
 	if (!svh_usb_attached()) return -1;
 	const size_t whole = (size_t)n & ~(size_t)3;
-	if (bytes_count(&U.midi_out) + whole <= HOST_LIMIT) host_send(&U.midi_out, bytes, whole);
+	/* (none taken when the host's buffer is full, as the console's: it said n and dropped them) */
+	if (bytes_count(&U.midi_out) + whole > HOST_LIMIT) return 0;
+	host_send(&U.midi_out, bytes, whole);
 	return n;
 }
 

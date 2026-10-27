@@ -128,7 +128,9 @@ SV_API uint32_t sv_usb_generation(sv_board* b);
  * would pass 4 MB; write again after the board ran (a large upload goes in pieces). */
 SV_API int32_t sv_console_write(sv_board* b, const uint8_t* bytes, int32_t n);
 SV_API int32_t sv_console_read(sv_board* b, uint8_t* out, int32_t max);
-/* USB MIDI, 4-byte USB-MIDI event packets both ways (the board's MIDI out: MPE, CCs) */
+/* USB MIDI, 4-byte USB-MIDI event packets both ways (the board's MIDI out: MPE, CCs). sv_midi_write
+ * takes all n bytes or none (returns 0), as sv_console_write: none when the host's unsent ones would
+ * pass 4 MB. */
 SV_API int32_t sv_midi_write(sv_board* b, const uint8_t* packets, int32_t n);
 SV_API int32_t sv_midi_read(sv_board* b, uint8_t* out, int32_t max);
 /* MIDI 2.0 in: Universal MIDI Packets, n 32-bit words of whole packets (a packet cut off at the

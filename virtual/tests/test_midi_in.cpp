@@ -102,3 +102,20 @@ TEST_CASE("midi in: the board's own MIDI out echoed back doesn't play twice") {
 	CHECK(std::fabs(rms(with_echo) - rms(key_only)) < 0.05 * rms(key_only)); // not two voices
 	MESSAGE("key alone: rms " << rms(key_only) << ", with its MIDI echoed back: " << rms(with_echo));
 }
+
+TEST_CASE("midi in: sv_midi_write takes all or none: past the host's 4 MB unsent it says 0 (it said n and dropped them)") {
+	Board bd;
+	std::vector<uint8_t> chunk(256 * 1024);
+	for (size_t i = 0; i < chunk.size(); i += 4) { // (active sensing: nothing plays)
+		chunk[i] = 0x0f;
+		chunk[i + 1] = 0xfe;
+	}
+	int64_t taken = 0;
+	int32_t r = 0;
+	for (int k = 0; k < 20 && (r = sv_midi_write(bd.b, chunk.data(), static_cast<int32_t>(chunk.size()))) > 0; k++) taken += r;
+	CHECK(r == 0);
+	CHECK(taken > 3 * 1024 * 1024);
+	CHECK(taken <= 4 * 1024 * 1024); // (the host's packets' framing counts too)
+	bd.run_ms(50);
+	CHECK(sv_usb_state(bd.b) == SV_USB_ATTACHED);
+}
