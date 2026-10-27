@@ -237,8 +237,8 @@ foreach(f abi99 noentry)
   _test_package(${f} nsc_fixture_${f} MANIFEST "${CMAKE_CURRENT_BINARY_DIR}/fixture_${f}.json")
 endforeach()
 # and bytes no OS loads as a library, in a package that installs (its header is fine)
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/fixture_junk.json" "{\"id\": \"junk\", \"uid\": \"test.fixture.junk\", \"abi\": ${_nsc_abi}, \"version\": \"fixture\", \"schema_hash\": \"00000000\", \"colour\": \"101010\", \"channels\": 1, \"max_voices\": 16, \"hot_bytes\": 0, \"stream_bytes\": 0, \"bulk_bytes\": 0}
-")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/fixture_junk.json" CONTENT "{\"id\": \"junk\", \"uid\": \"test.fixture.junk\", \"abi\": ${_nsc_abi}, \"version\": \"fixture\", \"schema_hash\": \"00000000\", \"colour\": \"101010\", \"channels\": 1, \"max_voices\": 16, \"hot_bytes\": 0, \"stream_bytes\": 0, \"bulk_bytes\": 0}
+" @ONLY)
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/fixture_junk.lib" "not a library")
 add_custom_command(OUTPUT "${_pkgdir}/junk.awvapkg"
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${_pkgdir}"
@@ -246,7 +246,7 @@ add_custom_command(OUTPUT "${_pkgdir}/junk.awvapkg"
           ${_ptag} "none" "${_pkgdir}/junk.nscm"
   COMMAND "${Python3_EXECUTABLE}" "${_pack}" package "${_pkgdir}/junk.awvapkg" --image "${_ptag}=${_pkgdir}/junk.nscm"
           --manifest "${CMAKE_CURRENT_BINARY_DIR}/fixture_junk.json"
-  DEPENDS "${_pack}" "${AWVA_DIR}/component/include/nsc/nsc.h" VERBATIM) # (its manifest's ABI is nsc.h's)
+  DEPENDS "${_pack}" "${CMAKE_CURRENT_BINARY_DIR}/fixture_junk.json" VERBATIM) # (written when it changes: its ABI is nsc.h's)
 list(APPEND _pkgs "${_pkgdir}/junk.awvapkg")
 # the voice keys' engines (test_voice_keys.cpp): two that are only loaded, the reed and a fixture
 # of the va under another id (fixtures/nsc_renamed.cpp: the board-sized va library's own code)
