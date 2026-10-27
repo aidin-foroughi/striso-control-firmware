@@ -605,9 +605,21 @@ TEST_CASE("protocol: StcG, the key layout: every key's button, its physical plac
 	}
 	std::sort(buttons.begin(), buttons.end());
 	CHECK(std::adjacent_find(buttons.begin(), buttons.end()) == buttons.end()); // a button each
-	// flipped (settings key 11): the header says so, the places stay
-	REQUIRE(b.send(k(11), 30) == "K ok 11\r\n");
-	const auto f = vt::lines(b.cmd("G"));
+	// flipped (the console refuses the flip key: a user config whose boot preset flips): the header
+	// says so, the places stay
+	std::string page;
+	for (const char* s : {"MConfig ", "v1.0", "iGpreset", "1", "sP1flip", "yes", "MCfgEnd ", ""}) {
+		std::string f(s);
+		f.resize(8, ' ');
+		page += f;
+	}
+	sv_options o{};
+	o.size = sizeof o;
+	o.flash = reinterpret_cast<const uint8_t*>(page.data());
+	o.flash_len = static_cast<uint32_t>(page.size());
+	vt::Board flipped(&o);
+	const auto f = vt::lines(flipped.cmd("G"));
+	REQUIRE(f.size() == ls.size());
 	CHECK(f.front() == "layout 61 68 62 flip=1");
 	for (size_t i = 1; i < f.size(); i++) CHECK(f[i] == ls[i]);
 }
