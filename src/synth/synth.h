@@ -106,6 +106,10 @@ int synth_param_set(int target, int index, float value);
 // The hero parameters of the current voice (its preset's, else its engine's: EngineInfo::heroes)
 // and of the effects, by name, in display order: one line "H <voice> <name>... | <fx name>...".
 void synth_heroes_print(void *chp);
+// The current voice's parameters for people, in Stcp's order: "words 0 <name> <count>", then a line
+// per parameter "<index> <icon> <label>|<hover>" (icon: an awva icon, "concept" or
+// "concept+modifier"; "-" and nothing after it where the engine has no text), then "words end".
+void synth_words_print(void *chp);
 // a hash of the live parameters of both targets (their values) and of the writes queued so far:
 // changes when a value changes or a write is queued (the change counter, Stcy)
 uint32_t synth_params_signature(void);

@@ -182,7 +182,7 @@ static bool add_engine(const nsc_component* c, int slot, const char* (*factory_t
 	awva::ParamDesc* pd = &param_pool[static_cast<size_t>(param_pool_used)];
 	for (int i = 0; i < np; i++) {
 		const nsc_param& p = d.params[i];
-		pd[i] = {p.name, p.group, p.min, p.max, static_cast<awva::ParamKind>(p.kind)};
+		pd[i] = {p.name, p.group, p.min, p.max, static_cast<awva::ParamKind>(p.kind), p.label, p.hover, p.icon};
 	}
 	param_pool_used += np;
 	Engine& e = engines[static_cast<size_t>(num_engines)];
@@ -681,6 +681,24 @@ void synth_params_print(void* chp, int target) {
 			param_line(out, i, fx_engine.param_desc(i), p ? *p : 0.0f);
 		}
 	}
+}
+
+// a parameter's line of Stcw: "<index> <icon> <label>|<hover>", "-" for an icon and nothing after
+// it for a parameter without its text (an engine built with AWVA_PARAM_TEXT 0); in two writes, as
+// param_line
+static void words_line(BaseSequentialStream* out, int i, const awva::ParamDesc* d) {
+	chprintf(out, "%d %s ", i, d->icon && *d->icon ? d->icon : "-");
+	chprintf(out, "%s|%s\r\n", d->label ? d->label : "", d->hover ? d->hover : "");
+}
+
+void synth_words_print(void* chp) {
+	BaseSequentialStream* out = (BaseSequentialStream*)chp;
+	const VoiceEntry& en = entries[voice_request];
+	const int k = en.engine;
+	const int count = engine_param_count(k);
+	chprintf(out, "words 0 %s%s%s %d\r\n", en.engine_name, en.preset_name ? ":" : "", en.preset_name ? en.preset_name : "", count);
+	for (int i = 0; i < count; i++) words_line(out, i, engine_param_desc(k, i));
+	chprintf(out, "words end\r\n");
 }
 
 // voice entry n's hero parameters, by name (NULL-terminated, at most NSC_MAX_HEROES): its preset's,

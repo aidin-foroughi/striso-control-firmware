@@ -224,17 +224,20 @@ if(APPLE)
 endif()
 _test_package(modal2 modal2)
 # Stce's fixtures (test_external_engines.cpp): a library of another engine ABI, one without
-# nsc_entry; their packages say ABI 4 (they install), the libraries refuse at the load
+# nsc_entry; their packages say the host's ABI (nsc.h's NSC_ABI: they install), the libraries
+# refuse at the load
+file(STRINGS "${AWVA_DIR}/component/include/nsc/nsc.h" _nsc_abi_line REGEX "^#define NSC_ABI [0-9]+")
+string(REGEX REPLACE "^#define NSC_ABI ([0-9]+).*" "\\1" _nsc_abi "${_nsc_abi_line}")
 add_library(nsc_fixture_abi99 SHARED fixtures/nsc_abi99.c)
 target_include_directories(nsc_fixture_abi99 PRIVATE "${AWVA_DIR}/component/include")
 add_library(nsc_fixture_noentry SHARED fixtures/nsc_noentry.c)
 set_target_properties(nsc_fixture_abi99 nsc_fixture_noentry PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY "${_pkgdir}/lib" RUNTIME_OUTPUT_DIRECTORY "${_pkgdir}/lib")
 foreach(f abi99 noentry)
-  file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/fixture_${f}.json" "{\"id\": \"${f}\", \"uid\": \"test.fixture.${f}\", \"abi\": 5, \"version\": \"fixture\", \"schema_hash\": \"00000000\", \"colour\": \"101010\", \"channels\": 1, \"max_voices\": 16, \"hot_bytes\": 0, \"stream_bytes\": 0, \"bulk_bytes\": 0}\n")
+  file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/fixture_${f}.json" "{\"id\": \"${f}\", \"uid\": \"test.fixture.${f}\", \"abi\": ${_nsc_abi}, \"version\": \"fixture\", \"schema_hash\": \"00000000\", \"colour\": \"101010\", \"channels\": 1, \"max_voices\": 16, \"hot_bytes\": 0, \"stream_bytes\": 0, \"bulk_bytes\": 0}\n")
   _test_package(${f} nsc_fixture_${f} MANIFEST "${CMAKE_CURRENT_BINARY_DIR}/fixture_${f}.json")
 endforeach()
 # and bytes no OS loads as a library, in a package that installs (its header is fine)
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/fixture_junk.json" "{\"id\": \"junk\", \"uid\": \"test.fixture.junk\", \"abi\": 5, \"version\": \"fixture\", \"schema_hash\": \"00000000\", \"colour\": \"101010\", \"channels\": 1, \"max_voices\": 16, \"hot_bytes\": 0, \"stream_bytes\": 0, \"bulk_bytes\": 0}
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/fixture_junk.json" "{\"id\": \"junk\", \"uid\": \"test.fixture.junk\", \"abi\": ${_nsc_abi}, \"version\": \"fixture\", \"schema_hash\": \"00000000\", \"colour\": \"101010\", \"channels\": 1, \"max_voices\": 16, \"hot_bytes\": 0, \"stream_bytes\": 0, \"bulk_bytes\": 0}
 ")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/fixture_junk.lib" "not a library")
 add_custom_command(OUTPUT "${_pkgdir}/junk.awvapkg"
@@ -243,7 +246,7 @@ add_custom_command(OUTPUT "${_pkgdir}/junk.awvapkg"
           ${_ptag} "none" "${_pkgdir}/junk.nscm"
   COMMAND "${Python3_EXECUTABLE}" "${_pack}" package "${_pkgdir}/junk.awvapkg" --image "${_ptag}=${_pkgdir}/junk.nscm"
           --manifest "${CMAKE_CURRENT_BINARY_DIR}/fixture_junk.json"
-  DEPENDS "${_pack}" VERBATIM)
+  DEPENDS "${_pack}" "${AWVA_DIR}/component/include/nsc/nsc.h" VERBATIM) # (its manifest's ABI is nsc.h's)
 list(APPEND _pkgs "${_pkgdir}/junk.awvapkg")
 # the voice keys' engines (test_voice_keys.cpp): two that are only loaded, the reed and a fixture
 # of the va under another id (fixtures/nsc_renamed.cpp: the board-sized va library's own code)

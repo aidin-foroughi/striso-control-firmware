@@ -1,0 +1,309 @@
+> Stc\x80
+voice 0 strisy
+> Stcw
+words 0 strisy 0
+words end
+> Stc\x81
+voice 1 va:classic
+> Stcw
+words 0 va:classic 56
+0 level Level|The overall loudness of the sound. Range 0.5 to 5.
+1 dynamics+soft Dynamics (even)|The even part of how pressure becomes loudness: more here and a light touch already speaks. Range 0 to 1.
+2 dynamics+loud Dynamics (curved)|The curved part of how pressure becomes loudness: more here and the loud end opens up faster than the soft end. Range 0 to 1.5.
+3 response Response|How quickly the sound follows a change of pressure: low is a slow swell, high is immediate. Range 1 to 200 Hz.
+4 decay+hold Fall while held|The fastest the level can fall while the key stays down, so a quick lift still leaves a tail. Range 0.005 to 1 s.
+5 release Release|How long the sound takes to die away after the key is released. Range 0.02 to 4 s.
+6 release+pedal Release with pedal|How much longer the release gets with the sustain pedal down. Range 0 to 6 s.
+7 release+lift Release by lift speed|How much a quick lift-off shortens the tail: 0 no effect, higher cuts it short. Range 0 to 8.
+8 accent Accent|The extra push at the start of a struck note: 0 none, higher is a sharper attack. Range 0 to 2.5.
+9 accent+time Accent length|How long the accent lasts before the note settles. Range 0.005 to 0.4 s.
+10 accent+register Accent by register|How much longer the accent lasts on low notes than on high ones. Range 0 to 0.06.
+11 accent+bright Accent cutoff|How far the filter opens at a strike, in semitones. Range 0 to 48 semitones.
+12 accent+amount Accent drive|The extra saturation at a strike. Range 0 to 2.
+13 accent+rate Accent sync|The extra sync sweep at a strike, in semitones, when timbre is up. Range 0 to 24 semitones.
+14 accent+pitch Accent pitch|A pitch offset at the strike that fades with the accent: below 0 the note scoops up, above 0 it drops in. Range -1 to 1 semitones.
+15 filter Cutoff|Where the filter sits when closed, as a note number. Range -20 to 80 note.
+16 filter+register Cutoff tracking|How much the cutoff follows the note: 1 keeps the tone the same up the keyboard. Range 0 to 1.2.
+17 filter+press Cutoff by pressure|How far pressure opens the filter. Range 0 to 80 semitones.
+18 filter+back Cutoff, timbre down|How far the filter closes with timbre down. Range -24 to 24 semitones.
+19 filter+fwd Cutoff, timbre up|How far the filter opens with timbre up. Range -24 to 24 semitones.
+20 resonance Resonance|The filter's resonance: near 0.98 it rings on its own. Range 0 to 0.98.
+21 resonance+back Resonance, timbre down|How much timbre down adds to the resonance. Range -0.5 to 0.98.
+22 resonance+fwd Resonance, timbre up|How much timbre up takes from the resonance. Range -0.5 to 0.98.
+23 filter+low Bass compensation|How much the bass is brought back as the resonance rises. Range 0 to 1.
+24 drive Drive|The saturation after the filter. Range 0.1 to 3.
+25 drive+press Drive by pressure|How much more saturation pressure adds. Range 0 to 3.
+26 saw Saw|The level of the main sawtooth. Range 0 to 1.
+27 saw+back Saw, timbre down|How much timbre down reduces the saw. Range 0 to 1.
+28 saw+fwd Saw, timbre up|How much timbre up reduces the saw. Range 0 to 1.
+29 saw+pitch Second saw|The level of the detuned second sawtooth. Range 0 to 1.
+30 saw+back Second saw, timbre down|How much timbre down reduces the second saw. Range 0 to 1.
+31 saw+fwd Second saw, timbre up|How much timbre up reduces the second saw. Range 0 to 1.
+32 detune Second saw detune|How far the second saw is detuned. Range -0.5 to 0.5 semitones.
+33 pulse Pulse|The level of the pulse wave. Range 0 to 1.
+34 pulse+back Pulse, timbre down|How much timbre down adds pulse. Range 0 to 1.
+35 pulse+depth Pulse width sweep|How far the pulse width sweeps. Range 0 to 0.4.
+36 pulse+rate Pulse width rate|How fast the pulse width sweeps. Range 0.05 to 8 Hz.
+37 sub Sub|The level of the sub-oscillator an octave down. Range 0 to 1.
+38 sub+amount Sub at rest|How much of the sub sounds with the timbre at rest. Range 0 to 1.
+39 sub+back Sub, timbre down|How much timbre down adds sub. Range 0 to 1.
+40 sub+fwd Sub, timbre up|How much timbre up takes from the sub. Range 0 to 1.
+41 sync B synced|Whether the second oscillator is hard-synced to the first (on) or runs free and detuned (off). Range off or on.
+42 sync+level B level|The level of the second oscillator. Range 0 to 1.
+43 sync+fwd B, timbre up|How much timbre up adds of the second oscillator. Range 0 to 1.
+44 sync+pitch B detune|How far down the second oscillator is detuned when it runs free. Range -0.5 to 0.5 semitones.
+45 sync+rate Sync ratio|How far above the note the synced oscillator runs, with timbre up. Range 0 to 24 semitones.
+46 sync+fwd Sync, timbre up|How much further timbre up sweeps the sync. Range 0 to 24 semitones.
+47 sync+press Sync by pressure|How far pressure sweeps the sync. Range 0 to 24 semitones.
+48 timbre Timbre home|Where the timbre sits while the timbre control is centred: below 0 down, above 0 up. Range -1 to 1.
+49 drift Pitch drift|A slow wander of the main oscillator's pitch. Range 0 to 0.3 semitones.
+50 drift+pitch Second saw drift|A slow wander of the second saw's pitch. Range 0 to 0.3 semitones.
+51 drift+bright Cutoff drift|A slow wander of the filter cutoff. Range 0 to 2 semitones.
+52 spin+pitch Chorus by rotation|How much rotation (the motion input) detunes the second saw. Range 0 to 1.
+53 vibrato+shake Vibrato by shake|How much vibrato a shake (the motion input) adds, in semitones at a full shake. Range 0 to 1.5 semitones.
+54 vibrato+rate Vibrato rate|How fast the vibrato wavers. Range 1 to 9 Hz.
+55 life Life|Micro-randomness: 0 every note identical, 1 each one slightly different. Range 0 to 1.
+words end
+> Stc\x8F
+voice 15 bowed:violin
+> Stcw
+words 0 bowed:violin 38
+0 level Level|The overall loudness of the sound. Range 0 to 4.
+1 bow+soft Bow force, light|The bow's force against its speed at a light touch: low is airy, high bites. Range 0.3 to 1.6.
+2 bow+loud Bow force, full|The bow's force against its speed at a full press: above about 1.1 it turns raucous. Range 0.3 to 1.6.
+3 bow+press Bow grit|The grit added when pressing beyond a full press: 0 none. Range 0 to 2.
+4 dynamics Bow speed curve|How the bow speed follows pressure: 0 even, 1 the loud end opens up faster. Range 0 to 1.
+5 bow+noise Rosin|The bow's grainy noise texture. Range 0 to 0.2.
+6 bow-position Bow position|Where the bow sits on the string, as a fraction of its length from the bridge: small is bright and glassy, large is soft and dark. Range 0.05 to 0.2.
+7 bow-position+timbre Position by timbre|How far timbre moves the bow: up towards the bridge, down towards the fingerboard. Range 0 to 1.5 octaves.
+8 bow-position+press Position by pressure|How far a light bow drifts towards the fingerboard. Range 0 to 1 octaves.
+9 decay String ring|How long the string rings on its own, measured on a low note. Range 0.5 to 10 s.
+10 tone Brightness|How sharp the string's corners are: above 1 brighter, below 1 rounder. Range 0.3 to 3.
+11 tone+soft Treble, light|The treble at a light touch. Range 0 to 3.
+12 tone+loud Treble, full|The treble at a full press. Range 0 to 3.
+13 body+size Body size|The size of the body: 1 a violin, 0.8 a viola, 0.45 a cello, 0.3 a bass. Range 0.2 to 1.5.
+14 body+register Body follows register|Whether the body shrinks for low notes: 0 a fixed body, 1 it follows the note. Range 0 to 1.
+15 body Body|How much of the resonant body you hear. Range 0 to 2.
+16 body+q Body sharpness|How sharp the body's resonances are. Range 0.3 to 3.
+17 body+bright Bridge hill|The brilliance of the bridge hill, a violin body's 2 to 3 kHz glow. Range 0 to 3.
+18 body+off Direct string|How much of the string you hear without the body. Range 0 to 2.
+19 accent Accent|How much firmer the bow bites at a strike: the start's scratch and bite. Range 0 to 3.
+20 accent+time Accent length|How long the accent lasts before the note settles. Range 0.002 to 0.2 s.
+21 accent+noise Accent noise|The extra bow noise at a strike. Range 0 to 1.
+22 accent+bright Accent brightness|How much brighter the start of a struck note is than the sustain. Range 0 to 2.
+23 release Release|How long the string rings after a slow release, when the bow stops on the string. Range 0.02 to 3 s.
+24 release+pedal Release with pedal|How much longer the release gets with the sustain pedal down. Range 0 to 10 s.
+25 release+lift Release on a lift|How much longer the string rings after a quick lift-off, as a multiplier on the release. Range 0 to 20.
+26 vibrato Vibrato|The depth of the automatic vibrato that sets in after the note starts. Range 0 to 60.
+27 vibrato+rate Vibrato rate|How fast the vibrato wavers. Range 2 to 9 Hz.
+28 vibrato+time Vibrato delay|How long after the start the vibrato reaches its full depth. Range 0 to 2 s.
+29 life Life|Micro-randomness: 0 every note identical, 1 each one slightly different. Range 0 to 1.
+30 bow+shake Tremolo by shake|How much a shake (the motion input) moves the bow; a strong shake reverses it into a tremolo. Range 0 to 2.
+31 spin Body by rotation|How far rotation (the motion input) shifts the body resonances, in octaves. Range -2 to 2 octaves.
+32 ensemble Section|The level of two more players on the note: 0 solo. Range 0 to 1.5.
+33 ensemble+pitch Section detune|How far the extra players wander from the pitch. Range 0 to 25 cents.
+34 ensemble+time Section spread|How far apart in time the extra players play. Range 2 to 25 ms.
+35 pluck Pizzicato|Plucked instead of bowed: on or off. Range off or on.
+36 pluck+decay Pluck ring|How long a plucked note rings while held, measured on middle C. Range 0.1 to 5 s.
+37 pluck+bright Pluck sharpness|How sharp the pluck is: higher is brighter. Range 0.2 to 5.
+words end
+> Stc\x89
+voice 9 modal:vibraphone
+> Stcw
+words 0 modal:vibraphone 21
+0 level Level|The overall loudness of the sound. Range 0.1 to 3.
+1 strike+soft Strike threshold|How fast the key must be pressed for a strike to count as a hit. Range 0.005 to 0.2.
+2 strike+range Strike range|How much faster than the threshold a strike must be to count as a full-strength hit: lower is more sensitive. Range 0.2 to 1.5.
+3 mallet Mallet hardness|How hard the mallet is at the softest strike. Range 0.2 to 1.2.
+4 mallet+strike Hardness by strike|How much harder the mallet gets with a stronger strike. Range 0 to 1.
+5 mallet+timbre Hardness by timbre|How much timbre changes the mallet's hardness at the strike. Range 0 to 0.5.
+6 damper+strike Strike mute|How much of the ringing a full strike stops, like a hand on the bar. Range 0 to 1.
+7 overtone Upper partials|The level of all partials but the first, relative to the instrument's own. Range 0 to 2.
+8 decay Decay|How long the bar rings, as a scale on the instrument's own. Range 0.1 to 4.
+9 decay+register Decay by register|How much shorter the high notes ring than the low ones. Range 0 to 1.5.
+10 decay+bright Upper damping|How much faster the upper partials die than the fundamental. Range 0 to 1.
+11 damper Damper|How firmly the damper stops the note on release: 0 no dampers. Range 0 to 2.
+12 damper+press Damper lift|The key pressure above which the damper is fully lifted. Range 0.02 to 0.5.
+13 damper+pedal Damper by pedal|How far the pedal lifts the damper: 1 fully. Range 0 to 1.
+14 tremolo Motor tremolo|The vibraphone's motor tremolo: on or off. Range off or on.
+15 tremolo+rate Tremolo speed|How fast the motor turns. Range 1 to 10 Hz.
+16 tremolo+depth Tremolo depth|How deep the tremolo pulses the loudness. Range 0 to 1.
+17 tremolo+press Tremolo by pressure|The key pressure above which pressing harder adds tremolo. Range 0.2 to 1.2.
+18 rub Rub|The level of the rubbed tone per unit of pressure, like a finger on a glass: 0 off. Range 0 to 1.
+19 rub+noise Rub noise|How much of the rubbed tone is noise. Range 0 to 0.3.
+20 instrument Instrument|Which instrument: vibraphone, marimba, glockenspiel, church bell, kalimba or wine glass. Range steps 0 to 5.
+words end
+> Stc\xA0
+voice 32 wind:flute
+> Stcw
+words 0 wind:flute 38
+0 level Level|The overall loudness of the sound. Range 0.1 to 4.
+1 breath+soft Speaks at|The pressure where the tone starts to speak. Range 0.03 to 0.5.
+2 dynamics Dynamics|How hard the breath drives the tone at a full press: higher is louder and rougher. Range 0.4 to 1.5.
+3 response Breath response|How quickly the breath follows the key: higher is slower and smoother. Range 0.5 to 60 ms.
+4 dynamics+level Loudness by breath|How much the loudness follows the breath on top of the tone itself: 0 only the tone changes, 1 the level too. Range 0 to 1.
+5 strike Strike|How much a fast strike kicks the breath at the start of the note. Range 0 to 1.
+6 tongue Tongue noise|How much "t" a hard strike adds at the start of the note. Range 0 to 2.
+7 reed+open Reed opening|How open the reed rests: looser is louder and freer. Range 0.08 to 0.7.
+8 reed+rate Reed resonance|Where the reed's own resonance sits. Range 1500 to 8000 Hz.
+9 reed+q Reed damping|How much the lips damp the reed. Range 0.2 to 1.5.
+10 bore+decay Bore loss|How much of the wave the tube reflects: lower is more damped. Range 0.9 to 0.995.
+11 tone-holes Tone-hole cutoff|The frequency above which the open tone holes stop reflecting: the wind tone's brightness. Range 300 to 6000 Hz.
+12 tone-holes+press Cutoff by breath|How many octaves brighter the tone-hole cutoff gets with pressure. Range 0 to 1.5 octaves.
+13 bore+size Cone apex|The cone's apex as a share of the period at the lowest note. Range 0.15 to 0.5.
+14 bore+bright Apex tone|How dark the cone's apex reflection is, in multiples of the fundamental. Range 1.5 to 20.
+15 jet+rate Jet timing|The flute jet's travel time as a fraction of the period. Range 0.4 to 0.6.
+16 jet+amount Jet offset|How far the flute jet aims off the edge: adds even harmonics. Range 0 to 0.8.
+17 body Body|How much of the wave inside the tube is mixed into the radiated sound. Range 0 to 3.
+18 radiate+low Radiation low cut|The frequency below which the instrument radiates less. Range 20 to 2000 Hz.
+19 tone Brightness|The brightness of the tone: the frequency above which it rolls off. Range 500 to 16000 Hz.
+20 tone+press Brightness by breath|How much brighter the tone gets with pressure. Range 0 to 8.
+21 resonance+rate Formant 1 frequency|Where the first formant sits. Range 150 to 5000 Hz.
+22 resonance+level Formant 1 level|How much the first formant is boosted or cut. Range -12 to 15 dB.
+23 resonance+rate Formant 2 frequency|Where the second formant sits. Range 300 to 8000 Hz.
+24 resonance+level Formant 2 level|How much the second formant is boosted or cut. Range -12 to 15 dB.
+25 resonance+q Formant sharpness|How narrow the formants are. Range 0.5 to 6.
+26 air Breath noise|The audible breath in the tone. Range 0 to 3.
+27 air+noise Turbulence|The turbulence in the air stream. Range 0 to 0.15.
+28 air+rate Breath noise centre|Where the breath noise sits. Range 300 to 8000 Hz.
+29 tone+timbre Brightness by timbre|How much timbre brightens the embouchure. Range 0 to 1.
+30 air+back Breathiness by timbre|How much breathiness and subtone timbre below its centre adds. Range 0 to 1.
+31 growl Growl|The depth of the throaty growl when the note is pushed hard: 0 off. Range 0 to 0.8.
+32 growl+press Growl from|The pressure where the growl sets in. Range 0.5 to 1.5.
+33 vibrato Vibrato|The depth of the automatic vibrato. Range 0 to 0.6 semitones.
+34 vibrato+rate Vibrato rate|How fast the vibrato wavers. Range 2 to 8 Hz.
+35 vibrato+level Breath vibrato|How much the loudness wavers with the vibrato. Range 0 to 0.3.
+36 life Life|Micro-randomness: 0 every note identical, 1 each one slightly different. Range 0 to 1.
+37 instrument Instrument|Which instrument: clarinet, bass clarinet, soprano, alto, tenor or baritone sax, oboe, bassoon or flute. Range steps 0 to 8.
+words end
+> Stc\xAA
+voice 42 ep:wurli
+> Stcw
+words 0 ep:wurli 26
+0 mallet Hammer hardness|How hard the hammer tip is: harder is brighter with more bell and tick. Range 0.3 to 3.
+1 strike Strike sensitivity|How much the strike speed counts: higher turns a modest hit into a hard one. Range 0.5 to 4.
+2 dynamics Dynamic range|How much louder a hard strike is than a soft one: 0 flat, 1 the full range. Range 0 to 1.
+3 decay Decay|How long the tine rings, measured on middle C. Range 0.2 to 30 s.
+4 decay+register Decay by register|How much shorter the high notes ring than the low ones. Range 0 to 1.5.
+5 decay+early Prompt decay|How much the note drops in its first moment before the long sustain: 0 none, 1 a strong initial fall. Range 0 to 1.
+6 overtone Bell|The level of the tine's bell-like second mode. Range 0 to 2.
+7 overtone+pitch Bell pitch|Where the bell mode sits, as a multiple of the fundamental. Range 2 to 16.
+8 overtone+decay Bell decay|How long the bell mode rings, measured on middle C. Range 0.05 to 5 s.
+9 overtone+strike Tick|The level of the short attack tick. Range 0 to 1.5.
+10 overtone+rate Tick pitch|Where the tick sits, as a multiple of the fundamental. Range 6 to 30.
+11 beat Tonebar beat|The level of the tonebar's partner mode, which blooms and wavers against the tine. Range 0 to 0.5.
+12 beat+pitch Tonebar detune|How far the tonebar partner is detuned: the speed of the bloom. Range 0 to 25 cents.
+13 pickup Pickup alignment|Where the tine sits over the pickup: about 0.58 is sweet, above 0.8 barks, below 0.5 sounds hollow. Range 0.3 to 1.6.
+14 pickup+timbre Alignment by timbre|How far timbre moves the tine over the pickup. Range 0 to 0.6.
+15 pickup+amount Pickup drive|How far the tine swings into the pickup: more bark at the same strike. Range 0.2 to 4.
+16 pickup+press Dig|How much pressing into a held key drives the pickup harder. Range 0 to 1.
+17 pickup+timbre Pickup type|The pickup's character: 0 a magnetic Rhodes, 1 an electrostatic Wurlitzer. Range 0 to 1.
+18 damper Damper|How firmly the damper stops the note on release: 0 no dampers. Range 0 to 3.
+19 level Level|The overall loudness of the sound. Range 0 to 8.
+20 drive Amp grit|How hard the amp is driven. Range 0 to 1.
+21 tone Amp tone|The amp and speaker's brightness: the frequency above which they roll off. Range 800 to 16000 Hz.
+22 resonance+rate Body EQ frequency|Where the body EQ band sits. Range 60 to 4000 Hz.
+23 resonance+level Body EQ|How much the body EQ band is cut (below 0) or boosted. Range -0.9 to 2.
+24 drift Wobble|A tape-like wow and flutter of the pitch. Range 0 to 40 cents.
+25 life Life|Micro-randomness: 0 every note identical, 1 each one slightly different. Range 0 to 1.
+words end
+> Stc\xB5
+voice 53 brass:harmon
+> Stcw
+words 0 brass:harmon 47
+0 level Level|The overall loudness of the sound. Range 0.1 to 6.
+1 dynamics+soft Dynamics (even)|The even part of how pressure becomes loudness: more here and a light touch already speaks. Range 0 to 1.
+2 dynamics+loud Dynamics (curved)|The curved part of how pressure becomes loudness: more here and the loud end opens up faster than the soft end. Range 0 to 1.5.
+3 response Response|How quickly the sound follows a change of pressure: low is a slow swell, high is immediate. Range 2 to 200 Hz.
+4 release Release|How long the sound takes to die away after the key is released. Range 0.005 to 1 s.
+5 release+pedal Release with pedal|How much longer the release gets with the sustain pedal down. Range 0 to 3 s.
+6 embouchure+soft Lips, soft|How closed the lips play when soft: -2 pure and round, towards 0.8 buzzy. Range -2 to 0.8.
+7 embouchure+loud Lips, loud|How closed the lips play when loud: -2 pure and round, 0.85 buzzy. Range -2 to 0.85.
+8 embouchure+timbre Lips by timbre|How much timbre firms the lips: up brightens. Range -0.5 to 0.5.
+9 jitter Jitter|A fine, fast roughness of the pitch, like a living lip. Range 0 to 20 cents.
+10 air Breath noise|The audible breath in the tone. Range 0 to 0.8.
+11 brassiness Brassiness|How much the tone blares and steepens as it gets loud. Range 0 to 60.
+12 bore+decay Bore decay|How long the tube's resonance rings: the bloom and the tail. Range 0.005 to 0.2 s.
+13 flare Bell cutoff|The frequency above which the bell stops reflecting: the resonances above it fade. Range 150 to 4000 Hz.
+14 radiate+low Radiation low cut|The frequency below which the instrument radiates less. Range 20 to 2000 Hz.
+15 mouthpiece+rate Cup formant|Where the mouthpiece cup's formant sits. Range 150 to 3000 Hz.
+16 mouthpiece+q Cup sharpness|How narrow the cup formant is. Range 0.5 to 5.
+17 mouthpiece+level Cup boost|How much the cup formant is boosted. Range 0 to 4.
+18 tone Tone|The brightness of the radiated tone: the frequency above which it rolls off. Range 500 to 12000 Hz.
+19 tone+q Tone sharpness|How sharp the tone roll-off is. Range 0.5 to 2.
+20 tone+soft Tone by dynamics|How many octaves darker the tone gets when soft. Range 0 to 4 octaves.
+21 tone+timbre Tone by timbre|How far timbre moves the tone: down is darker and more closed. Range -2 to 2 octaves.
+22 mute Mute|How deep the mute sits in the bell: 0 open. Range 0 to 1.
+23 mute+rate Mute resonance|Where the mute's resonance sits. Range 300 to 5000 Hz.
+24 mute+q Mute sharpness|How sharp the mute's resonance is. Range 0.5 to 10.
+25 mute+high Straight mute|The straight-mute character: how much of the highs pass. Range 0 to 3.
+26 mute+q Harmon mute|The harmon-mute character: how much of the resonant middle passes. Range 0 to 4.
+27 mute+low Mute lows|How much of the lows pass the mute. Range 0 to 2.
+28 mute+timbre Wah|How far timbre moves the mute's resonance: up opens it. Range -2 to 2 octaves.
+29 strike Strike|How much a hard strike sharpens the start: the tongue's hold and release, the accent and the "t". Range 0 to 2.
+30 accent Accent|The extra push at the start of a struck note: 0 none, higher is a sharper attack. Range 0 to 1.5.
+31 accent+time Accent length|How long the accent lasts before the note settles. Range 0.01 to 0.3 s.
+32 accent+bright Accent brightness|How much brighter the start of a struck note is than the sustain. Range 0 to 1.5.
+33 scoop Scoop|How far the pitch scoops up from below at a strike. Range 0 to 1.5 semitones.
+34 jitter+strike Blat|The buzzy pitch flutter during a hard attack. Range 0 to 1.5 semitones.
+35 tongue Tongue "t"|The short noise burst of a tongued start. Range 0 to 1.
+36 slur Slur|How much articulation a legato note change gets: 0 seamless, 1 each new note is re-tongued. Range 0 to 1.
+37 vibrato Vibrato|The depth of the automatic vibrato that sets in after the note starts. Range 0 to 1.
+38 vibrato+rate Vibrato rate|How fast the vibrato wavers. Range 2 to 9 Hz.
+39 flutter Flutter by shake|How much flutter tongue a shake (the motion input) adds. Range 0 to 1.
+40 flutter+rate Flutter rate|How fast the flutter tongue rolls. Range 8 to 40 Hz.
+41 life Life|Micro-randomness: 0 every note identical, 1 each one slightly different. Range 0 to 1.
+42 growl Growl|The depth of the throaty growl when the note is pushed hard: 0 off. Range 0 to 1.
+43 growl+press Growl from|The pressure where the growl sets in. Range 0 to 1.5.
+44 growl+rate Growl rate|How fast the throat flutters in the growl. Range 10 to 80 Hz.
+45 ensemble Second player|The level of a second, slightly detuned player: 0 solo. Range 0 to 1.
+46 detune Detune|How far the second player is detuned. Range 0 to 30 cents.
+words end
+> Stc\xB8
+voice 56 accordion:clarinet
+> Stcw
+words 0 accordion:clarinet 43
+0 level Level|The overall loudness of the sound. Range 0 to 4.
+1 reed-bank+low 16' reeds|The level of the 16' (bassoon) reed bank: 0 off. Range 0 to 1.5.
+2 reed-bank 8' reeds|The level of the 8' (clarinet) reed bank: 0 off. Range 0 to 1.5.
+3 reed-bank+pitch 8' sharp reeds|The level of the 8' reeds tuned sharp (violin, musette): 0 off. Range 0 to 1.5.
+4 reed-bank+pitch 8' flat reeds|The level of the 8' reeds tuned flat (musette): 0 off. Range 0 to 1.5.
+5 reed-bank+high 4' reeds|The level of the 4' (piccolo) reed bank: 0 off. Range 0 to 1.5.
+6 beat Musette beat|How fast the musette reeds beat against each other on A4. Range 0 to 12 Hz.
+7 beat+low Flat reed beat|How fast the flat reed beats, relative to the sharp one. Range 0 to 2.
+8 beat+register Beat across the range|Whether the beat stays the same in Hz (0) or in cents (1) across the range. Range 0 to 1.
+9 chamber Cassotto|Whether the 16' and first 8' reeds sound through the tone chamber: on or off. Range off or on.
+10 bellows Shared bellows|Whether each note has its own air (0) or every note shares one bellows (1). Range 0 to 1.
+11 dynamics Bellows curve|The shape of the curve from key pressure to bellows pressure: below 1 normal playing sits at mezzo-forte, above 1 it stays soft until you push. Range 0.3 to 1.5.
+12 response Bellows response|How quickly the bellows pressure follows the keys. Range 5 to 300 ms.
+13 pallet+open Pallet opening|The key pressure that opens the key's valve fully. Range 0.05 to 1.
+14 pallet+amount Pallet throttle|How much a half-open valve chokes the reed. Range 0.05 to 1.5.
+15 pallet+time Pallet build-up|How long the pressure takes to build behind an opening valve. Range 1 to 100 ms.
+16 pallet+time Pallet closing|How long the key's valve takes to close when the key is released. Range 3 to 200 ms.
+17 reed+time Speaking time|How long a reed takes to speak at a medium touch. Range 5 to 300 ms.
+18 reed+register Slow low reeds|How much slower the low reeds speak than the high ones. Range 0 to 1.
+19 breath+soft Reed threshold|The pressure where the reed starts to sound. Range 0.005 to 0.3.
+20 reed+amount Reed swing|How far the reed tongue swings at a full press. Range 0.5 to 5.
+21 reed+open Reed rest|How high the reed tongue rests above the plate. Range 0 to 2.
+22 reed+press Reed push|How far the tongue is pushed into the slot at a full press. Range 0 to 1.2.
+23 reed+size Reed gap|The reed's clearance gap: rounds off the cut-off of the air. Range 0.02 to 0.6.
+24 reed+low Reed exit|How the air leaves below the plate as the tongue swings through, tip first. Range 0.05 to 1.5.
+25 reed+low Reed downstroke|How open the reed is below the plate relative to above. Range 0 to 2.5.
+26 reed+q Reed constriction|The narrowing where the air flow saturates. Range 0.3 to 4.
+27 reed+rate Reed pumping|How much air the tongue itself pumps. Range 0 to 1.5.
+28 reed+pitch Pitch drop|How far the pitch drops at a full press. Range 0 to 30 cents.
+29 pallet+pitch Pallet bend|How far the pitch bends down at full bellows on a barely open valve. Range 0 to 100 cents.
+30 detune Reed tolerance|How far the reeds are allowed to be out of tune with each other. Range 0 to 3 cents.
+31 keytrack+level Voicing|How the level changes across the compass: above 0 the low notes are louder. Range 0 to 2.
+32 resonance+rate Reed chamber frequency|Where the reed chamber's resonance sits. Range 500 to 5000 Hz.
+33 resonance+level Reed chamber peak|How strong the reed chamber's resonance is. Range 0 to 20 dB.
+34 resonance+q Reed chamber sharpness|How narrow the reed chamber's resonance is. Range 0.4 to 5.
+35 chamber+bright Cassotto tone|How dark the tone chamber makes its reeds: the frequency above which it rolls off. Range 400 to 4000 Hz.
+36 chamber+amount Cassotto leak|How much of the highs still pass the tone chamber. Range 0 to 1.
+37 tone Grille|The brightness of the grille and body: the frequency above which they roll off. Range 2000 to 12000 Hz.
+38 timbre Voicing by timbre|How much timbre changes the reeds' voicing. Range 0 to 1.
+39 bellows+pedal Reverse on pedal|Whether pressing the pedal reverses the bellows: on or off. Range off or on.
+40 bellows+shake Reverse on shake|Whether a shake (the motion input) reverses the bellows: on or off. Range off or on.
+41 bellows+time Reversal gap|How long the gap in the sound lasts when the bellows reverse. Range 20 to 300 ms.
+42 life Life|Micro-randomness: 0 every note identical, 1 each one slightly different. Range 0 to 1.
+words end

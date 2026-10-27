@@ -40,7 +40,9 @@ set(_mod_flags ${_mcflags} ${_opt_synth} "$<$<COMPILE_LANGUAGE:CXX>:-std=c++20;-
   -fno-math-errno
   # the MIDI side's tables at the board's sizes (awva's build knobs, from its midi-sizes change on;
   # an awva without them ignores them): events a block, host note ids, messages a control step
-  ${_board_midi_flags})
+  ${_board_midi_flags}
+  # the parameters' words as the firmware's (STRISO_PARAM_TEXT, StrisoFirmware.cmake)
+  $<$<NOT:$<BOOL:${STRISO_PARAM_TEXT}>>:-DAWVA_PARAM_TEXT=0>)
 set(_mod_link ${_mcflags} ${_opt_synth} -nostartfiles -nostdlib -static -Wl,-q -Wl,--gc-sections
   -Wl,--undefined=nsc_entry "-T${_mdir}/module.ld"
   $<$<VERSION_GREATER_EQUAL:${CMAKE_C_COMPILER_VERSION},12>:-Wl,--no-warn-rwx-segments>)

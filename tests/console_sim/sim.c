@@ -282,6 +282,7 @@ void synth_tuning_print(void *chp) { chprintf((BaseSequentialStream *)chp, "tuni
 void synth_layout_print(void *chp) { chprintf((BaseSequentialStream *)chp, "layout end\r\n"); }
 void synth_config_uf2_print(void *chp) { chprintf((BaseSequentialStream *)chp, "c end\r\n"); }
 void synth_profile_print(void *chp) { (void)chp; }
+void synth_words_print(void *chp) { chprintf((BaseSequentialStream *)chp, "words end\r\n"); }
 void synth_engines_report(void *chp) { chprintf((BaseSequentialStream *)chp, "e engines 5 0\r\ne end\r\n"); }
 void synth_params_print(void *chp, int target) {
   for (int i = 0; i < 20; i++)

@@ -207,6 +207,39 @@ TEST_CASE("protocol: StcH, the hero parameters of the selected voice (its preset
 	check_transcript("heroes", s.text);
 }
 
+TEST_CASE("protocol: Stcw, the selected voice's parameters' words (icon, label, hover) in Stcp's order") {
+	Session s;
+	// strisy (none), va:classic, bowed:violin, modal, wind:flute, ep:wurli, brass:harmon, accordion:clarinet
+	for (int n : {0, 1, 15, 9, 32, 42, 53, 56}) {
+		s.send(voice(n));
+		s.cmd("w", 40);
+	}
+	check_transcript("words", s.text);
+	// the words are the engine's for every parameter Stcp lists, in its order
+	for (int n : {1, 15, 9, 32, 42, 53, 56}) {
+		vt::Board a;
+		(void)a.send(voice(n), 30);
+		const std::vector<std::string> l = vt::lines(a.send("Stcp", 40) + a.send("Stcw", 40));
+		size_t p = 0, w = 0;
+		while (p < l.size() && l[p].rfind("params 0 ", 0) != 0) p++;
+		while (w < l.size() && l[w].rfind("words 0 ", 0) != 0) w++;
+		REQUIRE(p < l.size());
+		REQUIRE(w < l.size());
+		CAPTURE(n);
+		CHECK(l[p].substr(9) == l[w].substr(8)); // the voice's name and the count
+		const int count = std::stoi(l[w].substr(l[w].rfind(' ') + 1));
+		REQUIRE(w + static_cast<size_t>(count) + 1 < l.size());
+		for (int i = 0; i < count; i++) {
+			const std::string& line = l[w + 1 + static_cast<size_t>(i)];
+			CAPTURE(line);
+			CHECK(line.rfind(std::to_string(i) + " ", 0) == 0);
+			CHECK(line.find(" - ") == std::string::npos); // every built-in parameter has its words
+			CHECK(line.find('|') != std::string::npos);
+		}
+		CHECK(l[w + static_cast<size_t>(count) + 1] == "words end");
+	}
+}
+
 TEST_CASE("protocol: StcN in the tunings of the settings card (StcK)") {
 	Session s;
 	s.cmd("N", 40);

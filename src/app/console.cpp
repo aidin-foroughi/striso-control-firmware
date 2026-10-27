@@ -264,6 +264,9 @@ struct BoardCommands {
 	// the hero parameters of the current voice and of the effects
 	static void heroes(Reply& o, const Request& /*r*/) { synth_heroes_print(o.stream()); }
 
+	// the current voice's parameters for people: icon, label, hover text (awva's ParamDesc)
+	static void words(Reply& o, const Request& /*r*/) { synth_words_print(o.stream()); }
+
 	// the global touch parameters (target 2), in synth_params_print's line format: "index name
 	// group min max value kind", floats as hex bits
 	static void touch_params(Reply& o, const Request& /*r*/) {

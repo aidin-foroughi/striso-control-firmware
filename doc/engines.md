@@ -61,6 +61,9 @@ The first five are the board's key signals (`strisy::VoiceControls`): this is wh
   - The effects have theirs too: fx's are `rvmix` and `dlmix`.
   - They were seeded from Striso Live's `hero.dart`. The contract suite checks that every name is one of the engine's parameters and every override names one of its presets.
   - The board sends them: `StcH` replies `H <voice> <name>... | <fx name>...`, the current voice's list (its preset's override, else its engine's), a bar, then the effects'. The app reads them from the board.
+- **label, hover, icon.** Every parameter's words for people, from awva's `ParamDesc` (`param_text/<engine>.json` in awva; the icons are awva's `assets/icons`, `docs/icons.md`).
+  - The board sends them: `Stcw` replies `words 0 <voice> <count>`, then a line per parameter in `Stcp`'s order, `<index> <icon> <label>|<hover>`, then `words end`. The icon is `concept` or `concept+modifier`.
+  - A build without the text (`STRISO_PARAM_TEXT=OFF`: awva's `AWVA_PARAM_TEXT 0`) replies `<index> - |` for each: an app then shows the name.
 
 ### Memory and where it goes
 

@@ -25,6 +25,7 @@ option(STRISO_KERNEL_STATS "ChibiOS kernel statistics (CH_DBG_STATISTICS): StcU 
 # THE ONLY APPLICATION CODE THAT WRITES FLASH: bank 2 sectors 0-6 (src/app/bank2_flash.h: the sound
 # preset store in 0-1, engine modules in 2-6; never sector 7, the devspec). Off: no flash register is
 # touched, the preset store isn't there. On only for the guarded hardware test (doc/preset_store.md).
+option(STRISO_PARAM_TEXT "the engines' parameter words (awva's label, hover, icon: Stcw); OFF: awva's AWVA_PARAM_TEXT 0, NULL in the same layout" ON)
 option(STRISO_BANK2_WRITES "the application writes flash bank 2 (presets, modules: see doc/preset_store.md first)" OFF)
 find_program(FAUST_EXECUTABLE faust)
 if(FAUST_EXECUTABLE)
@@ -163,6 +164,9 @@ if(STRISO_USB_AUDIO_PRE_VOLUME)
 endif()
 if(STRISO_BANK2_WRITES)
   list(APPEND _defs STRISO_BANK2_WRITES=1)
+endif()
+if(NOT STRISO_PARAM_TEXT)
+  list(APPEND _defs AWVA_PARAM_TEXT=0)
 endif()
 set(_kernel_stats_src "")
 if(STRISO_KERNEL_STATS)

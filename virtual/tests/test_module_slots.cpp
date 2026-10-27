@@ -219,7 +219,7 @@ void render_pair(Board& a, int ea, Board& x, int ex, sdk::Player& player, double
 }
 
 // (Stco's first line: the board's limits, module_host.hpp)
-const std::string kLimits = "slot limits hot 34816 stream 102400 bulk 163840 stack 6400 voices 10 abi 5\r\n";
+const std::string kLimits = "slot limits hot 34816 stream 102400 bulk 163840 stack 6400 voices 10 abi " + std::to_string(NSC_ABI) + "\r\n";
 const std::string kEmpty = kLimits + "slot 2 empty\r\nslot 3 empty\r\nslot 4 empty\r\nslot 5 empty\r\nslot 6 empty\r\nslot end\r\n";
 
 } // namespace
