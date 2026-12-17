@@ -141,7 +141,11 @@ set(_synth_lto ${_lto})
 if(NOT STRISO_SYNTH_LTO)
   set(_synth_lto "")
 endif()
-set(_opt_synth ${_synth_opt} ${_gc} ${_synth_lto} ${_fpu})
+# -fno-math-errno: the synth's math as a module's (tools/target_render/modules.cmake: a module has no
+# libm, so sqrt is the FPU's vsqrt alone). With errno, GCC calls newlib's sqrtf for a negative
+# argument, whose NaN differs from vsqrt's: an engine that takes such a root (brass's trumpet at awva
+# 0a80aea) rendered differently built in than as a module. Now every engine is the same both ways.
+set(_opt_synth ${_synth_opt} ${_gc} ${_synth_lto} ${_fpu} -fno-math-errno)
 
 set(_copt -std=gnu17)
 set(_cwarn -Wall -Wextra -Wundef -Wstrict-prototypes)

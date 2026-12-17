@@ -110,7 +110,7 @@ words end
 > Stc\x89
 voice 9 modal:vibraphone
 > Stcw
-words 0 modal:vibraphone 21
+words 0 modal:vibraphone 22
 0 level Level|The overall loudness of the sound. Range 0.1 to 3.
 1 strike+soft Strike threshold|How fast the key must be pressed for a strike to count as a hit. Range 0.005 to 0.2.
 2 strike+range Strike range|How much faster than the threshold a strike must be to count as a full-strength hit: lower is more sensitive. Range 0.2 to 1.5.
@@ -132,6 +132,7 @@ words 0 modal:vibraphone 21
 18 rub Rub|The level of the rubbed tone per unit of pressure, like a finger on a glass: 0 off. Range 0 to 1.
 19 rub+noise Rub noise|How much of the rubbed tone is noise. Range 0 to 0.3.
 20 instrument Instrument|Which instrument: vibraphone, marimba, glockenspiel, church bell, kalimba or wine glass. Range steps 0 to 5.
+21 bow+press Pressure bow|Press harder than a normal hold and the note's fundamental is bowed: it sustains and swells back up gently, or sounds from silence without a strike. The strike stays as it is; 0 is off. Range 0 to 1.
 words end
 > Stc\xA0
 voice 32 wind:flute
@@ -179,7 +180,7 @@ words end
 > Stc\xAA
 voice 42 ep:wurli
 > Stcw
-words 0 ep:wurli 26
+words 0 ep:wurli 31
 0 mallet Hammer hardness|How hard the hammer tip is: harder is brighter with more bell and tick. Range 0.3 to 3.
 1 strike Strike sensitivity|How much the strike speed counts: higher turns a modest hit into a hard one. Range 0.5 to 4.
 2 dynamics Dynamic range|How much louder a hard strike is than a soft one: 0 flat, 1 the full range. Range 0 to 1.
@@ -206,11 +207,16 @@ words 0 ep:wurli 26
 23 resonance+level Body EQ|How much the body EQ band is cut (below 0) or boosted. Range -0.9 to 2.
 24 drift Wobble|A tape-like wow and flutter of the pitch. Range 0 to 40 cents.
 25 life Life|Micro-randomness: 0 every note identical, 1 each one slightly different. Range 0 to 1.
+26 decay+press Pressure swell|Press harder while holding and the note rings longer; with firm pressure it swells back up, gently. The strike stays as it is; 0 is off. Range 0 to 1.
+27 vibrato+press Pressure vibrato|The note's own vibrato as you press harder while holding, in cents at full pressure; 0 is off. Range 0 to 50 cents.
+28 tremolo+press Pressure tremolo|The note's own tremolo as you press harder while holding: how deep it dips at full pressure; 0 is off. Range 0 to 1.
+29 vibrato+rate Vibrato speed|How fast the pressure vibrato and tremolo waver. Range 0.5 to 12 Hz.
+30 tone+timbre Timbre brightness|Timbre above its centre adds the tine's upper harmonics, below it darkens the note; 0 is off. Range 0 to 1.
 words end
 > Stc\xB5
 voice 53 brass:harmon
 > Stcw
-words 0 brass:harmon 47
+words 0 brass:harmon 51
 0 level Level|The overall loudness of the sound. Range 0.1 to 6.
 1 dynamics+soft Dynamics (even)|The even part of how pressure becomes loudness: more here and a light touch already speaks. Range 0 to 1.
 2 dynamics+loud Dynamics (curved)|The curved part of how pressure becomes loudness: more here and the loud end opens up faster than the soft end. Range 0 to 1.5.
@@ -253,11 +259,15 @@ words 0 brass:harmon 47
 39 flutter Flutter by shake|How much flutter tongue a shake (the motion input) adds. Range 0 to 1.
 40 flutter+rate Flutter rate|How fast the flutter tongue rolls. Range 8 to 40 Hz.
 41 life Life|Micro-randomness: 0 every note identical, 1 each one slightly different. Range 0 to 1.
-42 growl Growl|The depth of the throaty growl when the note is pushed hard: 0 off. Range 0 to 1.
+42 growl Growl|How strongly the player sings into the instrument when the note is pushed hard: a rough voice in the air supply that roughens the note. 0 off. Range 0 to 1.
 43 growl+press Growl from|The pressure where the growl sets in. Range 0 to 1.5.
-44 growl+rate Growl rate|How fast the throat flutters in the growl. Range 10 to 80 Hz.
-45 ensemble Second player|The level of a second, slightly detuned player: 0 solo. Range 0 to 1.
-46 detune Detune|How far the second player is detuned. Range 0 to 30 cents.
+44 growl+pitch Growl interval|The note the player hums against the played one: 0 the same note, 1 a fifth below, 2 a fourth below, always in the voice's range. Range 0 to 2.
+45 detune Growl detune|How far the hum sits off its note, drawn afresh for every note and drifting: the beating and rasp of the growl. Range 6 to 50 Hz.
+46 jitter Growl roughness|How fast the voice turns rough as you press harder: irregular cycles, louder and softer pulses, breaks into a lower voice and breath noise. Range 0 to 1.
+47 drift Growl wander|How much the growl's strength moves by itself while you hold a note, with now and then a short dip. Range 0 to 6 dB.
+48 growl+strike Growl attack|The burst of rasp at the start of a struck note, more for a harder strike. Range 0 to 3.
+49 ensemble Second player|The level of a second, slightly detuned player: 0 solo. Range 0 to 1.
+50 detune Detune|How far the second player is detuned. Range 0 to 30 cents.
 words end
 > Stc\xB8
 voice 56 accordion:clarinet
