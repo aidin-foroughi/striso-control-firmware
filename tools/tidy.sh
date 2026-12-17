@@ -11,9 +11,6 @@
 # 15's dataflow analysis for it doesn't terminate on awva's sdk/tools/awva_render.cpp at awva f701fcc
 # (step 9; alone it ran 1 h 50 min), as on test_config_store.cpp; every other check takes seconds
 # there. Bring it back with a clang-tidy that bounds the analysis (LLVM 16 and later).
-# Not awva's sdk/tests/test_param_text_off.cpp (awva ff09ba9): it builds doctest's main itself, and
-# clang-analyzer reports NewDeleteLeaks inside doctest.h from it (6 findings, none in our code or
-# awva's); out until awva marks or splits that main (the icon lane's).
 # Each file has a time limit (tools/clang_tidy_timeout.sh, TIDY_FILE_TIMEOUT, 900 s: awva's
 # sdk/tests/contract.cpp takes about 300 s alone): a check that doesn't terminate fails the gate in
 # minutes, naming the file.
@@ -28,7 +25,6 @@ cmake --build --preset host --target striso_dsp_headers > /dev/null
 F=($(q "$@"))
 if [ \${#F[@]} -eq 0 ]; then
   F=(\$(ls build/host/tests/generated/header_*.cpp) awva/sdk/src/*.cpp awva/sdk/tools/*.cpp awva/sdk/tests/*.cpp build/host/sdk/generated/engine_*.cpp build/host/sdk/generated/effect_fx.cpp build/host/sdk/generated/engines.cpp tools/harness/fx_test.cpp tools/harness/keys_ctl.cpp tests/test_bowed_bounds.cpp tests/test_tuning.cpp tests/test_key_scanner.cpp tests/scan_replay.cpp tests/test_event_queue.cpp tests/messaging/test_messaging_model.cpp src/app/messaging.cpp src/app/control_thread.cpp tests/test_console.cpp src/app/console.cpp tests/test_preset_loader.cpp tests/test_settings_keys.cpp tests/test_led_view.cpp tests/test_config_uf2.cpp tests/aux_jack/test_jack_detector.cpp tests/led/test_led.cpp src/drivers/led.cpp tests/motion/test_motion_filter.cpp src/drivers/motion_filter.cpp tests/scan_seq/test_scan_seq.cpp src/app/config_store.cpp tests/config_page.cpp virtual/board/fw_app.cpp)
-  F=(\$(printf '%s\n' \"\${F[@]}\" | grep -vx 'awva/sdk/tests/test_param_text_off.cpp'))
 fi
 # run-clang-tidy takes each file as a pattern and checks what matches in compile_commands.json:
 # a file that matches nothing would be skipped and the run would pass, so it is an error
