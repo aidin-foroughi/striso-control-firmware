@@ -138,6 +138,24 @@ TEST_CASE("external engines: the engines installed in slots are listed after the
 	CHECK(console(with.b, "H").find("H ") != std::string::npos);
 }
 
+TEST_CASE("external engines: a module's parameter words (Stcw), installed then loaded at boot, are its compiled-in engine's") {
+	const test_packages::Store st{"accordion"};
+	Board b(&st); // (the store installed, the board booted again from it)
+	const std::vector<int> e = entries_of(b.b, "accordion");
+	REQUIRE(!e.empty());
+	REQUIRE(e.size() % 2 == 0); // compiled in, then loaded
+	const auto words = [&](int entry) {
+		REQUIRE(sv_select_voice(b.b, entry) == 0);
+		sv_advance_ms(b.b, 30);
+		const std::string w = console(b.b, "w");
+		return w.substr(w.find('\n') + 1); // (after "words 0 <voice> <count>")
+	};
+	const std::string builtin = words(e[0]), loaded = words(e[e.size() / 2]);
+	CHECK(builtin.rfind("0 level Level|", 0) == 0);
+	CHECK(builtin.find(" - |") == std::string::npos);
+	CHECK(loaded == builtin);
+}
+
 TEST_CASE("external engines: accordion and bowed loaded render as compiled in, in 24-bit PCM, through the board") {
 	const test_packages::Store st{"accordion", "bowed"};
 	Board a(&st), x(&st);
