@@ -502,11 +502,15 @@ TEST_CASE("protocol: the read-only replies are the real board's, field for field
 		CHECK(b.find("budget 266666 cycles") != std::string::npos);
 	}
 	SUBCASE("p: the board's voice's parameters (the virtual board selects the same voice first)") {
-		// The recording's voice is brass:trumpet, recorded on 4c0ab4e. awva #101 (the growl trumpet,
-		// in awva 0a80aea) gave brass 4 parameters more (47 -> 51), so the recording is older than
-		// the engine: board/ is recorded again from the board once it runs this firmware
-		// (research/flash_plan_next6.md), and this comparison comes back with it.
-		MESSAGE("p: not compared until board/ is recorded again (brass's parameters changed in awva #101)");
+		const std::string a = board_reply("p");
+		const std::string head = vt::lines(a)[0]; // "params 0 <engine:preset> <count>"
+		const std::string want = Fields(head).t[2];
+		int entry = -1;
+		for (const std::string& l : vt::lines(bd.cmd("v", 40)))
+			if (l.size() > 4 && l.substr(l.find(' ', 2) + 1) == want) entry = std::atoi(l.c_str() + 2);
+		REQUIRE_MESSAGE(entry >= 0, "the virtual board has no voice " << want);
+		bd.send(voice(entry));
+		compare_params("p", a, bd.cmd("p", 40), &value_diffs);
 	}
 	SUBCASE("f g k: effects, touch and key lists") {
 		compare_params("f", board_reply("f"), bd.cmd("f", 40), &value_diffs);

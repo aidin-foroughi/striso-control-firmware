@@ -1,9 +1,8 @@
 usb audio (UAC2): idle (alt 0), source synth
-since last U: packets sent 1304 missed 3 (host skipped 3, flushed early 0); built 1306 (47:0 48:1306 49:0)
-rate: 62688 frames in 1308 ms of host clock = 47926.605 Hz
-ring: level 29299776 now, 82 filtered, 72..144 before packets (target 80 = 1666 us, of 512)
-faults: underruns 0 overruns 0 primes 0 (silent packets 0), fast starts 1
-frames: not ready at SOF 0; SOF late (>1.1 ms) 0 lost 0, max interval 1035 us
-builds: after fetch 1304, after miss 1, at SOF 1; fetch at 165..231 us (avg 199) after SOF; build avg 1057 max 1192 cycles
-synth: commit 11 us avg, 366 max after its DMA interrupt (block 667 us); off cadence 0; since boot: blocks lost 0, repeated 0
-cpu: usb audio ISR hooks 2574834 cycles = 0.49% of 1308 ms; longest lock: thread 10737360 us, ISR 5 us
+since last U: packets sent 0 missed 0 (host skipped 0, flushed early 0); built 0 (47:0 48:0 49:0)
+ring: level 10816320 now, 96 filtered, 0..0 before packets (target 96 = 2000 us, of 512)
+faults: underruns 0 overruns 0 primes 0 (silent packets 0), fast starts 0
+frames: not ready at SOF 0; SOF late (>1.1 ms) 1 lost 54, max interval 55001 us
+builds: after fetch 0, after miss 0, at SOF 0; fetch at 0..0 us (avg 0) after SOF; build avg 0 max 0 cycles
+synth: commit 18 us avg, 580 max after its DMA interrupt (block 667 us); off cadence 0; since boot: blocks lost 0, repeated 0
+cpu: usb audio ISR hooks 0 cycles; longest lock: thread 10736953 us, ISR 5 us
