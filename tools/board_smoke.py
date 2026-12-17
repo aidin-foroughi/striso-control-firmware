@@ -69,10 +69,13 @@ class Smoke:
         return self.result(r.startswith("Y ") and "voice=" in r and len(r.splitlines()) == 1, "state", r or "no reply to StcY")
 
     def layout(self):
+        # "X keys <n>", a line per key, "X end"
         lines = self.console("X").strip().splitlines()
         m = re.match(r"X keys (\d+)$", lines[0]) if lines else None
-        ok = bool(m) and len(lines) == int(m.group(1)) + 1 and all(re.match(r"X \d+ ", ln) for ln in lines[1:])
-        return self.result(ok, "layout", f"{lines[0]}, {len(lines) - 1} key lines" if lines else "no reply to StcX")
+        keys = lines[1:-1] if len(lines) >= 2 and lines[-1] == "X end" else None
+        ok = bool(m) and keys is not None and len(keys) == int(m.group(1)) and all(re.match(r"X \d+ ", ln) for ln in keys)
+        detail = f"{lines[0]}, {len(keys)} key lines" if keys is not None else f"{lines[0]}, no 'X end'"
+        return self.result(ok, "layout", detail if lines else "no reply to StcX")
 
     def heroes(self):
         r = self.console("H").strip()

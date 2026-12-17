@@ -1,6 +1,8 @@
 """tools/board_smoke.py against a fake board (no USB): every check passes on a healthy board and
 leaves its voice as it was; a board without StcW, a scan counted twice and a switch over the block
-budget fail; --switch-all reports every voice's peak and the highest."""
+budget fail; StcX's reply as the firmware's ("X keys <n>", the keys, "X end"): its end line isn't a
+key, and a reply without it or with another count fails; --switch-all reports every voice's peak and
+the highest."""
 import sys
 from pathlib import Path
 
@@ -11,8 +13,8 @@ NAMES = ["strisy", "va:classic", "va:pad", "modal:vibraphone"]
 
 
 class Board:
-    def __init__(self, has_w=True, twice=False, peak=100000):
-        self.voice, self.has_w, self.twice, self.peak = 1, has_w, twice, peak
+    def __init__(self, has_w=True, twice=False, peak=100000, layout="X keys 2\r\nX 0 switch midi - - k MPE|MPE\r\nX 1 voice - - k va|va\r\nX end\r\n"):
+        self.voice, self.has_w, self.twice, self.peak, self.layout = 1, has_w, twice, peak, layout
         self.scans = 1000
 
     def console(self, cmd, wait=0.3):
@@ -22,7 +24,7 @@ class Board:
         if c == b"Y":
             return f"Y 1 voice={self.voice} midi=mpe ch=2 voices=10\r\n"
         if c == b"X":
-            return "X keys 2\r\nX 0 switch midi - - k MPE|MPE\r\nX 1 voice - - k va|va\r\n"
+            return self.layout
         if c == b"H":
             return f"H {self.voice} cut_base res | rvmix dlmix\r\n"
         if c == b"v":
@@ -62,6 +64,10 @@ def test():
     assert rc == 1 and any(ln.startswith("FAIL voice W") and "before StcW" in ln for ln in lines), lines
     rc, lines = run(Board(twice=True))
     assert rc == 1 and any(ln.startswith("FAIL scan") and "exactly once" in ln for ln in lines), lines
+    for bad in ("X keys 2\r\nX 0 switch midi - - k MPE|MPE\r\nX 1 voice - - k va|va\r\n",  # no end line
+                "X keys 3\r\nX 0 switch midi - - k MPE|MPE\r\nX 1 voice - - k va|va\r\nX end\r\n"):  # one key short
+        rc, lines = run(Board(layout=bad))
+        assert rc == 1 and any(ln.startswith("FAIL layout") for ln in lines), lines
     rc, lines = run(Board(peak=270000), switch_all=True)
     assert rc == 1 and any(ln.startswith("FAIL switch all") for ln in lines), lines
 
