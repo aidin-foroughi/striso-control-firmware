@@ -378,6 +378,7 @@ TEST_CASE("state: every switch StcK may press changes what StcY shows (or is pan
 		if (k.id == 0 || k.id == 2 || k.id == 4) CHECK(after["midikey"] == std::to_string(k.id));
 		pressed++;
 	}
-	// MIDI modes, one voice key per engine of this firmware (StcX lists only those), tunings, presets
-	CHECK(pressed == 3 + 1 + AWVA_ENGINE_ENGINES + 9 + 8); // midi, mono, voices, tunings, presets
+	// MIDI modes, a voice key per engine of this firmware (StcX lists only those) and brass's second
+	// (15, at its trumpet), tunings, presets
+	CHECK(pressed == 3 + 1 + AWVA_ENGINE_ENGINES + 1 + 9 + 8); // midi, mono, voices, tunings, presets
 }

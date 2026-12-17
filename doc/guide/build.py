@@ -123,11 +123,14 @@ VOICE_KEYS = [
     (26, 'wind', (0, 64, 0)),
     (28, 'ep', (40, 0, 64)),
     (13, 'brass', (64, 40, 0)),
-    (15, 'trumpet', (0, 48, 48)),
+    (15, 'brass', (64, 40, 0)),
     (16, 'accordion', (64, 16, 36)),
 ]
 # the card's label where the name is too long for one line
 VOICE_CARD_LINES = {'accordion': ['accor-', 'dion']}
+# a key whose factory default is a preset of its engine: the preset's name on the card
+# (config_schema.hpp sGv<key>p)
+VOICE_KEY_PRESET = {15: 'trumpet'}
 # awva's voice_*.h NUM_PRESETS / preset names; strisy has no presets
 VOICES = {
     'strisy': ('strisy', 'the original Striso sound', ['the original sound (no presets)']),
@@ -137,12 +140,11 @@ VOICES = {
     'wind': ('wind', 'woodwinds', ['clarinet', 'bass clarinet', 'soprano sax', 'alto sax', 'tenor sax', 'baritone sax', 'oboe', 'bassoon', 'flute']),
     'ep': ('EP', 'electric pianos', ['stage', 'suitcase', 'mk2', 'dyno', 'ballad', 'bark', 'neosoul', 'fm80s', 'lofi', 'wurli', 'wurlibark', 'pianet', 'felt', 'celesta']),
     'brass': ('brass', 'brass', ['trumpet', 'flugelhorn', 'trombone', 'horn', 'euphonium', 'tuba', 'harmon', 'plunger', 'section']),
-    'trumpet': ('trumpet', 'a physical trumpet', ['trumpet']),
     'accordion': ('accordion', 'free reeds and bellows', ['clarinet', 'bassoon', 'piccolo', 'violin', 'musette', 'organ', 'master', 'bandoneon', 'harmonium']),
 }
 VOICE_LED = {eng: led_hex(*rgb) for _, eng, rgb in VOICE_KEYS}
 VOICE_LED_NAME = {'strisy': 'white', 'va': 'orange', 'modal': 'blue', 'bowed': 'red',
-                  'wind': 'green', 'ep': 'purple', 'brass': 'amber', 'trumpet': 'cyan', 'accordion': 'pink'}
+                  'wind': 'green', 'ep': 'purple', 'brass': 'amber', 'accordion': 'pink'}
 
 TUNINGS = [  # key id, label lines, led colour (config.h hT<n>color at full brightness)
     (34, ['12TET'], '#00ff00'),
@@ -187,7 +189,8 @@ SETTINGS = [
     SKey(9, G_SYSTEM, ['Mono'], led=led_hex(0, 0x40, 0x20)),
 ] + [
     # 18 20 22 24 26 28 13 15 16 ("future use" on the official v2.2 card)
-    SKey(bid, G_VOICE, VOICE_CARD_LINES.get(eng, [VOICES[eng][0]]), led=led_hex(*rgb), knob='preset', bold=(eng == 'strisy'))
+    SKey(bid, G_VOICE, [VOICE_KEY_PRESET[bid]] if bid in VOICE_KEY_PRESET else VOICE_CARD_LINES.get(eng, [VOICES[eng][0]]),
+         led=led_hex(*rgb), knob='preset', bold=(eng == 'strisy'))
     for bid, eng, rgb in VOICE_KEYS
 ] + [
     # row 5: 34 36 38 23 25 27 29 31 33
@@ -526,8 +529,8 @@ def page_cover():
   </div>
 </div>
 <p class="lead">The Striso board is a standalone instrument: plug in headphones or a speaker and play.
-With this firmware it carries nine sound engines (bowed strings, woodwinds, brass, a physical trumpet, an
-accordion, electric pianos, tuned percussion, a virtual analog synth and the original strisy sound), plays over
+With this firmware it carries eight sound engines (bowed strings, woodwinds, brass, an accordion,
+electric pianos, tuned percussion, a virtual analog synth and the original strisy sound), plays over
 USB as a sound card,
 and still works as an MPE MIDI controller.</p>
 %s
@@ -576,13 +579,13 @@ fork itself, use the issues at %s.</p>
 
 def page_sounds():
     rows = []
-    for bid, eng, rgb in VOICE_KEYS:
+    for eng in dict.fromkeys(eng for _, eng, _ in VOICE_KEYS): # (each engine once: brass is on two keys)
         name, what, presets = VOICES[eng]
         rows.append('<tr><td>%s</td><td><b>%s</b><br><span class="dim">%s</span></td><td>%s</td></tr>' % (
             swatch(VOICE_LED[eng]), name, what, ', '.join(presets)))
     return '''
 <h2>The sounds</h2>
-<p>The on-board synth has nine voice engines. Several are physical models that react to the Striso&rsquo;s
+<p>The on-board synth has eight voice engines. Several are physical models that react to the Striso&rsquo;s
 touch the way the real instrument reacts to a player.</p>
 <ul class="tight">
 <li><b>Bowed strings:</b> a waveguide string driven by a friction bow, with a modelled body. Pressure is the bow,
@@ -590,7 +593,7 @@ tilt moves it from fingerboard to bridge, a hard strike gives a short bite; pizz
 <li><b>Woodwinds:</b> modelled reeds and flute (clarinets, saxophones, oboe, bassoon). Pressure is breath; a fast
 strike tongues the note.</li>
 <li><b>Brass:</b> a lip-reed model with a physical bore, from trumpet to tuba, with harmon and plunger mutes.</li>
-<li><b>Trumpet, accordion:</b> a physical trumpet; free reeds with registers and one bellows.</li>
+<li><b>Accordion:</b> free reeds with registers and one bellows.</li>
 <li><b>Electric pianos:</b> physically inspired tines and reeds (Rhodes, Wurlitzer, Pianet and more).</li>
 <li><b>Tuned percussion:</b> modal synthesis of real partials (vibraphone, marimba, glockenspiel, bell, kalimba,
 wine glass); pressure after the strike rubs and sustains.</li>
@@ -902,8 +905,11 @@ def verify_against_firmware():
     # the voice keys' engines: config_schema.hpp's defaults (sGv<key>a, b); a voice key with none
     # isn't on the card
     schema = read('src/app/config_schema.hpp')
-    parts = dict(re.findall(r'\.name = "(v\d+[ab])", \.value = "([^"]*)"', schema))
+    parts = dict(re.findall(r'\.name = "(v\d+[abpq])", \.value = "([^"]*)"', schema))
     voice_default = {int(k[1:-1]): parts.get(k, '') + parts.get(k[:-1] + 'b', '') for k in parts if k.endswith('a')}
+    preset_default = {int(k[1:-1]): parts.get(k, '') + parts.get(k[:-1] + 'q', '') for k in parts if k.endswith('p')}
+    if {k: v for k, v in preset_default.items() if v} != VOICE_KEY_PRESET:
+        sys.exit('voice key presets differ from config_schema.hpp: %s' % preset_default)
     keys -= set(k for k, e in voice_default.items() if not e)
     if keys != set(SETTINGS_BY_ID):
         sys.exit('settings keys differ from settings_key_table: %s' % sorted(keys ^ set(SETTINGS_BY_ID)))
@@ -920,7 +926,7 @@ def verify_against_firmware():
         sys.exit('the mono key led differs from led_view.hpp kMonoOn')
     # the factory presets are awva's files, presets/<engine>/NN-<name>.preset.json in order, each with
     # its title; the engine's NUM_PRESETS counts them
-    for eng in ('va', 'modal', 'bowed', 'wind', 'ep', 'brass', 'trumpet', 'accordion'):
+    for eng in ('va', 'modal', 'bowed', 'wind', 'ep', 'brass', 'accordion'):
         folder = os.path.join(REPO, 'awva', 'presets', eng)
         if not os.path.isdir(folder):
             sys.exit('awva/presets/%s not found (the awva submodule: git submodule update --init awva)' % eng)

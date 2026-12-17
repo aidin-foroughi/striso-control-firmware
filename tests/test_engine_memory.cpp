@@ -18,7 +18,6 @@
 #include "awva/engines/modal.h"
 #include "awva/engines/reed.h"
 #include "striso_dsp/engines/strisy.h"
-#include "awva/engines/trumpet.h"
 #include "awva/engines/va.h"
 #include "awva/engines/wind.h"
 
@@ -117,10 +116,6 @@ TEST_CASE("engine memory: the engines with regions say their init writes them al
 	SUBCASE("reed") {
 		static_assert(dsp::init_writes_memory<E::reed>);
 		check_init_writes_memory<E::reed>();
-	}
-	SUBCASE("trumpet") {
-		static_assert(dsp::init_writes_memory<E::trumpet>);
-		check_init_writes_memory<E::trumpet>();
 	}
 }
 

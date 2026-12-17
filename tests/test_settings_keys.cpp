@@ -80,7 +80,7 @@ TEST_CASE("settings keys: the table's rules") {
 	CHECK_FALSE(settings_keys::well_formed(voice_elsewhere));
 	const Key other_in_voice[] = {row(13, Action::mono, settings_keys::kVoice)};
 	CHECK_FALSE(settings_keys::well_formed(other_in_voice));
-	const Key long_label[] = {row(13, Action::voice, settings_keys::kVoice, -1, "trumpet")};
+	const Key long_label[] = {row(13, Action::voice, settings_keys::kVoice, -1, "accordion")};
 	CHECK_FALSE(settings_keys::well_formed(long_label));
 	const Key tuning_9[] = {row(33, Action::tuning, settings_keys::kTuning, 9)};
 	CHECK_FALSE(settings_keys::well_formed(tuning_9));

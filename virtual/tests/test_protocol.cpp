@@ -199,8 +199,8 @@ TEST_CASE("protocol: StcW and two bytes, the voice selection of any entry, as th
 TEST_CASE("protocol: StcH, the hero parameters of the selected voice (its preset's or its engine's) and the effects'") {
 	Session s;
 	// strisy (none), va:classic and va:pad (its own), bowed:violin and bowed:section (its own),
-	// modal, wind:flute, ep:wurli, brass:harmon, trumpet:bb jazz (voices.txt has the list)
-	for (int n : {0, 1, 2, 15, 19, 9, 32, 42, 53, 57}) {
+	// modal, wind:flute, ep:wurli, brass:harmon, accordion:clarinet (voices.txt has the list)
+	for (int n : {0, 1, 2, 15, 19, 9, 32, 42, 53, 56}) {
 		s.send(voice(n));
 		s.cmd("H");
 	}

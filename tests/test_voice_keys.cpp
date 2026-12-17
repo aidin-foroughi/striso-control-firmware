@@ -26,7 +26,7 @@ struct List {
 	const char* preset(int n) const { return e[static_cast<size_t>(n)].second; }
 };
 
-const List kAll = {{{"strisy", nullptr}, {"va", "pad"}, {"va", "lead"}, {"trumpet", nullptr}, {"accordion", "musette"},
+const List kAll = {{{"strisy", nullptr}, {"va", "pad"}, {"va", "lead"}, {"reed", nullptr}, {"accordion", "musette"},
     {"accordion", "violin"}, {"brassfamily", "flugelhorn"}, {"brassfamily", "tuba"}}};
 
 settings::ConfigTable defaults_only() { return {{}, settings::defaults()}; }
@@ -71,12 +71,16 @@ TEST_CASE("voice keys: the defaults are the settings card's layout") {
 	config_test_page = {};
 	Map m;
 	m.load(settings::board());
-	const std::pair<int, const char*> card[] = {{13, "brass"}, {15, "trumpet"}, {16, "accordion"}, {18, "strisy"}, {20, "va"},
-	    {22, "modal"}, {24, "bowed"}, {26, "wind"}, {28, "ep"}, {10, ""}, {12, ""}, {14, ""}};
-	for (const auto& [key, engine] : card) {
-		CAPTURE(key);
-		CHECK(std::string(m.slot(slot(key)).engine) == engine);
-		CHECK(std::string(m.slot(slot(key)).preset).empty());
+	struct Card {
+		int key;
+		const char *engine, *preset;
+	};
+	const Card card[] = {{13, "brass", ""}, {15, "brass", "trumpet"}, {16, "accordion", ""}, {18, "strisy", ""}, {20, "va", ""},
+	    {22, "modal", ""}, {24, "bowed", ""}, {26, "wind", ""}, {28, "ep", ""}, {10, "", ""}, {12, "", ""}, {14, "", ""}};
+	for (const Card& c : card) {
+		CAPTURE(c.key);
+		CHECK(std::string(m.slot(slot(c.key)).engine) == c.engine);
+		CHECK(std::string(m.slot(slot(c.key)).preset) == c.preset);
 	}
 }
 
@@ -89,11 +93,19 @@ TEST_CASE("voice keys: resolved by id against the voice list") {
 	CHECK(f.first == 4);
 	CHECK(f.count == 2);
 	CHECK(f.preset == 0);
-	// an engine without presets
-	f = voice_keys::find(kAll, m.slot(slot(15)));
+	// an engine without presets, on a free key
+	REQUIRE(m.set(slot(14), "reed", nullptr));
+	f = voice_keys::find(kAll, m.slot(slot(14)));
 	CHECK(f.state == State::ok);
 	CHECK(f.first == 3);
 	CHECK(f.count == 1);
+	// an engine at one of its presets (brass on 15, at its trumpet)
+	const List board = {{{"strisy", nullptr}, {"brass", "harmon"}, {"brass", "trumpet"}}};
+	f = voice_keys::find(board, m.slot(slot(15)));
+	CHECK(f.state == State::ok);
+	CHECK(f.first == 1);
+	CHECK(f.count == 2);
+	CHECK(f.preset == 1);
 	// not in the list: missing, no entries (never another engine)
 	f = voice_keys::find(kAll, m.slot(slot(26)));
 	CHECK(f.state == State::missing);
@@ -147,13 +159,13 @@ TEST_CASE("voice keys: the edits that keep the map, written and read back") {
 	voice_keys::edits(m, none, defaults_only(), std::ref(e0));
 	CHECK(e0.lines.empty());
 
-	// a loaded engine on key 12 at a preset, key 15 cleared, key 26 another engine
+	// a loaded engine on key 12 at a preset, key 15 cleared (its engine and its preset), key 26 another engine
 	REQUIRE(m.set(slot(12), "brassfamily", "flugelhorn"));
 	m.clear(slot(15));
 	REQUIRE(m.set(slot(26), "sax", nullptr));
 	Edits e;
 	voice_keys::edits(m, none, defaults_only(), std::ref(e));
-	CHECK(e.text() == "set sGv12a brassfam; set sGv12b ily; set sGv12p flugelho; set sGv12q rn; blank sGv15a; set sGv26a sax; ");
+	CHECK(e.text() == "set sGv12a brassfam; set sGv12b ily; set sGv12p flugelho; set sGv12q rn; blank sGv15a; blank sGv15p; set sGv26a sax; ");
 
 	// those records on the page: the map reads back the same, and needs no more edits
 	std::vector<std::pair<std::string, std::string>> recs;
@@ -180,7 +192,7 @@ TEST_CASE("voice keys: the edits that keep the map, written and read back") {
 	factory.load(defaults_only());
 	Edits restore;
 	voice_keys::edits(factory, settings::ConfigTable(page, {}), defaults_only(), std::ref(restore));
-	CHECK(restore.text() == "default sGv12a; default sGv12b; default sGv12p; default sGv12q; default sGv15a; default sGv26a; ");
+	CHECK(restore.text() == "default sGv12a; default sGv12b; default sGv12p; default sGv12q; default sGv15a; default sGv15p; default sGv26a; ");
 	// restore() puts a slot back to its default
 	back.restore(slot(26), defaults_only());
 	CHECK(std::string(back.slot(slot(26)).engine) == "wind");

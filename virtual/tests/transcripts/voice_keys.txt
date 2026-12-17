@@ -4,8 +4,8 @@ a 10 empty - - - - - - -
 a 12 empty - - - - - - -
 a 13 ok 402800 brass - 47 9 47 brass
 a 14 empty - - - - - - -
-a 15 ok 003030 trumpet - 56 1 56 trumpet
-a 16 ok 401024 accordion - 57 9 57 accordion
+a 15 ok 402800 brass trumpet 47 9 47 brass
+a 16 ok 401024 accordion - 56 9 56 accordion
 a 18 ok 282828 strisy - 0 1 0 strisy
 a 20 ok 401400 va - 1 8 1 va
 a 22 ok 001840 modal - 9 6 9 modal
@@ -27,8 +27,8 @@ a 10 empty - - - - - - -
 a 12 ok 400000 bowed cello 15 9 17 -
 a 13 ok 402800 brass - 47 9 47 brass
 a 14 empty - - - - - - -
-a 15 ok 003030 trumpet - 56 1 56 trumpet
-a 16 ok 401024 accordion - 57 9 57 accordion
+a 15 ok 402800 brass trumpet 47 9 47 brass
+a 16 ok 401024 accordion - 56 9 56 accordion
 a 18 ok 282828 strisy - 0 1 0 strisy
 a 20 ok 401400 va - 1 8 1 va
 a 22 ok 001840 modal - 9 6 9 modal
@@ -50,7 +50,7 @@ X 9 switch layout - - k Mono|Mono: one internal voice; each note slurs or re-att
 X 11 action layout - - - Flip|Flip the layout 180 degrees (with the glissando button also held: debug mode on/off)|
 X 12 switch voice bowed 400000 k bowed|Voice: bowed|step through its presets (the up/down leds show which)
 X 13 switch voice brass 402800 k brass|Voice: brass|step through its presets (the up/down leds show which)
-X 15 switch voice trumpet 003030 k tpt|Voice: trumpet|step through its presets (the up/down leds show which)
+X 15 switch voice brass 402800 k brass|Voice: brass|step through its presets (the up/down leds show which)
 X 16 switch voice accordion 401024 k accord|Voice: accordion|step through its presets (the up/down leds show which)
 X 17 dial sens - - - Thres|Note-on threshold|how light a touch starts a note (led dial 0 to 15)
 X 18 switch voice strisy 282828 k strisy|Voice: strisy|step through its presets (the up/down leds show which)
@@ -95,8 +95,8 @@ a 10 empty - - - - - - -
 a 12 empty - - - - - - -
 a 13 ok 402800 brass - 47 9 47 brass
 a 14 empty - - - - - - -
-a 15 ok 003030 trumpet - 56 1 56 trumpet
-a 16 ok 401024 accordion - 57 9 57 accordion
+a 15 ok 402800 brass trumpet 47 9 47 brass
+a 16 ok 401024 accordion - 56 9 56 accordion
 a 18 ok 282828 strisy - 0 1 0 strisy
 a 20 ok 401400 va - 1 8 1 va
 a 22 ok 001840 modal - 9 6 9 modal
@@ -114,7 +114,7 @@ X 8 dial sens - - - Tilt|Tilt (forward/back) sensitivity|0 to 3, steps of 1/8
 X 9 switch layout - - k Mono|Mono: one internal voice; each note slurs or re-attacks as played|
 X 11 action layout - - - Flip|Flip the layout 180 degrees (with the glissando button also held: debug mode on/off)|
 X 13 switch voice brass 402800 k brass|Voice: brass|step through its presets (the up/down leds show which)
-X 15 switch voice trumpet 003030 k tpt|Voice: trumpet|step through its presets (the up/down leds show which)
+X 15 switch voice brass 402800 k brass|Voice: brass|step through its presets (the up/down leds show which)
 X 16 switch voice accordion 401024 k accord|Voice: accordion|step through its presets (the up/down leds show which)
 X 17 dial sens - - - Thres|Note-on threshold|how light a touch starts a note (led dial 0 to 15)
 X 18 switch voice strisy 282828 k strisy|Voice: strisy|step through its presets (the up/down leds show which)

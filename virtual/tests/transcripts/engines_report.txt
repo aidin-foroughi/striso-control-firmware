@@ -1,7 +1,7 @@
 e engines 5 5
 e err abi slot2|99 5
-e ok 66 9 401024 accordion slot3
+e ok 65 9 401024 accordion slot3
 e err library slot4|<os message>
 e err entry slot5|
-e ok 75 1 003030 trumpet slot6
+e ok 74 9 400000 bowed slot6
 e end

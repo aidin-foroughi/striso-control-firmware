@@ -7,11 +7,11 @@ voice 47 brass:trumpet
 > StcW7\x00
 voice 55 brass:section
 > StcW8\x00
-voice 56 trumpet:trumpet
+voice 56 accordion:clarinet
+> StcW@\x00
+voice 64 accordion:harmonium
 > StcWA\x00
-voice 65 accordion:harmonium
-> StcWB\x00
-no voice 66
+no voice 65
 > StcW\x7F\x00
 no voice 127
 > StcW\x80\x00

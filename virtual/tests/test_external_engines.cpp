@@ -1,6 +1,6 @@
 // Engines loaded on the virtual board from engine packages installed into its slots (the one way
 // a loaded engine reaches it: test_packages.h), next to the compiled-in ones: they are listed after
-// them, and the accordion and the trumpet loaded render as compiled in (in 24-bit PCM), through the
+// them, and the accordion and the bowed loaded render as compiled in (in 24-bit PCM), through the
 // board's synth thread (its voice controls, their gates), over every preset and the scripted
 // performances, and the key streams (tools/harness/keys).
 #include <algorithm>
@@ -123,7 +123,7 @@ void render_pair(Board& a, int ea, Board& x, int ex, sdk::Player& player, double
 } // namespace
 
 TEST_CASE("external engines: the engines installed in slots are listed after the compiled-in engines") {
-	const test_packages::Store st{"accordion", "trumpet"};
+	const test_packages::Store st{"accordion", "bowed"};
 	Board none(nullptr), with(&st);
 	const std::vector<int> a = entries_of(none.b, "accordion"), b = entries_of(with.b, "accordion");
 	REQUIRE(!a.empty());
@@ -138,10 +138,10 @@ TEST_CASE("external engines: the engines installed in slots are listed after the
 	CHECK(console(with.b, "H").find("H ") != std::string::npos);
 }
 
-TEST_CASE("external engines: accordion and trumpet loaded render as compiled in, in 24-bit PCM, through the board") {
-	const test_packages::Store st{"accordion", "trumpet"};
+TEST_CASE("external engines: accordion and bowed loaded render as compiled in, in 24-bit PCM, through the board") {
+	const test_packages::Store st{"accordion", "bowed"};
 	Board a(&st), x(&st);
-	for (const char* id : {"accordion", "trumpet"}) {
+	for (const char* id : {"accordion", "bowed"}) {
 		const std::vector<int> e = entries_of(a.b, id);
 		REQUIRE(!e.empty());
 		REQUIRE(e.size() % 2 == 0);
@@ -202,8 +202,8 @@ std::string normalised(const std::string& report) {
 
 TEST_CASE("external engines: Stce reports every slot's module, loaded or refused, in slot order") {
 	// a library of another engine ABI, the accordion, bytes that are no library, a library without
-	// nsc_entry, the trumpet: in slots 2..6
-	const test_packages::Store st{"abi99", "accordion", "junk", "noentry", "trumpet"};
+	// nsc_entry, the bowed: in slots 2..6
+	const test_packages::Store st{"abi99", "accordion", "junk", "noentry", "bowed"};
 	std::string text;
 	{
 		Board b(&st);

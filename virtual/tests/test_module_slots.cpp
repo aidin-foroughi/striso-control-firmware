@@ -269,19 +269,19 @@ TEST_CASE("module slots: install, list, persist, load at boot, render bit for bi
 TEST_CASE("module slots: the same engine again replaces its slot, another takes the next, a full store refuses") {
 	Store s;
 	Board a(s);
-	const std::vector<uint8_t> acc = Package(pkg_path("accordion")).resize(4096).b, tr = Package(pkg_path("trumpet")).resize(4096).b;
+	const std::vector<uint8_t> acc = Package(pkg_path("accordion")).resize(4096).b, bw = Package(pkg_path("bowed")).resize(4096).b;
 	CHECK(has(install(a.b, acc), "m ok 2 accordion "));
-	CHECK(has(install(a.b, tr), "m ok 3 trumpet "));
+	CHECK(has(install(a.b, bw), "m ok 3 bowed "));
 	CHECK(has(install(a.b, acc), "m ok 2 accordion "));
 	for (const char* id : {"x1", "x2", "x3"}) {
-		Package p(pkg_path("trumpet"));
+		Package p(pkg_path("bowed"));
 		p.resize(4096);
 		std::memset(p.header().id, 0, sizeof p.header().id);
 		std::strcpy(p.header().id, id);
 		p.sign();
 		CHECK(has(install(a.b, p.b), std::string("m ok ") + std::to_string(static_cast<int>(id[1] - '0') + 3) + " " + id + " "));
 	}
-	Package p(pkg_path("trumpet"));
+	Package p(pkg_path("bowed"));
 	p.resize(4096);
 	std::strcpy(p.header().id, "x4");
 	p.sign();
@@ -291,13 +291,13 @@ TEST_CASE("module slots: the same engine again replaces its slot, another takes 
 	// nothing was erased for it
 	const std::string l = console(a.b, "o");
 	INFO(l);
-	for (const char* k : {"slot 2 accordion", "slot 3 trumpet", "slot 4 x1", "slot 5 x2", "slot 6 x3"}) CHECK(has(l, k));
+	for (const char* k : {"slot 2 accordion", "slot 3 bowed", "slot 4 x1", "slot 5 x2", "slot 6 x3"}) CHECK(has(l, k));
 }
 
 TEST_CASE("module slots: refusals in the firmware's words, before anything is erased") {
 	Store s;
 	Board a(s);
-	REQUIRE(has(install(a.b, Package(pkg_path("trumpet")).resize(4096).b), "m ok 2 trumpet "));
+	REQUIRE(has(install(a.b, Package(pkg_path("bowed")).resize(4096).b), "m ok 2 bowed "));
 	const std::string before = console(a.b, "o");
 	const std::string abi_reply = "m err accordion: abi " + std::to_string(NSC_ABI + 1) + ", the host has " + std::to_string(NSC_ABI);
 	struct Case {

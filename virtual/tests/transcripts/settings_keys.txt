@@ -195,16 +195,15 @@ K err 69
   53 brass:harmon
   54 brass:plunger
   55 brass:section
-  56 trumpet:trumpet
-  57 accordion:clarinet
-  58 accordion:bassoon
-  59 accordion:piccolo
-  60 accordion:violin
-  61 accordion:musette
-  62 accordion:organ
-  63 accordion:master
-  64 accordion:bandoneon
-  65 accordion:harmonium
+  56 accordion:clarinet
+  57 accordion:bassoon
+  58 accordion:piccolo
+  59 accordion:violin
+  60 accordion:musette
+  61 accordion:organ
+  62 accordion:master
+  63 accordion:bandoneon
+  64 accordion:harmonium
 > StcN
 tuning 2 40DE50D7 41400000 00000000 0000AA 42780000 61
 0 F_1 4224A1B0 00000000

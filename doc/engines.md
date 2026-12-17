@@ -2,7 +2,7 @@
 
 The engines, the effects, the engine contract and the SDK are in the engines repository: the `engines/` git submodule, pinned by commit (awva/README.md, awva/PROVENANCE.md). Paths below such as `dsp/`, `sdk/` and `tools/harness/` are in it. Exceptions stay in this repository: `strisy.h` (the port of the upstream `synth.dsp`), `fastpow.h` and `ump_out.h`.
 
-Every sound engine of the Striso (strisy, va, modal, bowed, wind, ep, brass, trumpet, reed, sine) and the master effects keep one contract. The firmware is one host of it, a program on the PC another. An engine can be built, tested, rendered and played without the firmware.
+Every sound engine of the Striso (strisy, va, modal, bowed, wind, ep, brass, accordion, reed, sine) and the master effects keep one contract. The firmware is one host of it, a program on the PC another. An engine can be built, tested, rendered and played without the firmware.
 
 - **The contract:** `dsp/include/awva/engine.h`. It has the `awva::VoiceEngine` and `awva::Effect` concepts, `VoiceControls`, `EngineInfo` and the memory placements.
 - **Each engine as a VoiceEngine:** `dsp/include/awva/engines/<name>.h` is `awva::engines::<name>`. The master effects are `effects/fx.h`, `awva::effects::fx`.
@@ -83,7 +83,6 @@ What each engine needs:
 | wind | | | 160 KB |
 | reed | | | 160 KB |
 | fx | | delay and pre-delay, 80 KB | reverb ring, 64 KB |
-| trumpet | | bores of voices 0-7, 64 KB | bores of voices 8-9, 16 KB |
 
 On the board only one engine runs at a time, so every engine, built in or loaded, runs in the same three arenas (`src/synth/module_host.hpp`, the board's limits): hot 34 KB in DTCM (the largest is strisy's component state, its engine with the shim's MIDI side), stream 100 KB (bowed's strings) and bulk 160 KB (reed's). A switch zeroes the new engine's share of each (the component ABI's zero-filled regions) and runs its `init()`, so an engine always starts from the state it has at power on; nothing of an engine is kept while another one runs. The console reports the limits (Stco's first line, `slot limits ...`); an engine over them is refused (a built-in one at compile time, a module at its build by `nsc_pack.py --limits` and again at its install). An engine whose `init()` writes every byte of its regions itself declares `static constexpr bool init_writes_memory = true;` in its traits (`engines/<name>.h`); `tests/test_engine_memory.cpp` checks that `init()` over arbitrary bytes leaves the same regions and renders the same as over zeros.
 
@@ -304,29 +303,6 @@ MIDI is taken in 2 ms steps, as on the board: the voices' level decay and the st
 
 ## Porting notes
 
-### The trumpet rewrite (Track B, `trumpet-phys`)
-
-Done in `trumpet-phys-sdk`: the bore delay lines are `FastMemory` (voices 0-7) and `LargeMemory` (voices 8-9), the test hooks compile only under `TRUMPET_TEST_HOOK`, and the contract passes (17/17, independence included). Renders are bit-identical to the static-array version. The steps, for reference:
-
-1. Merge. Your header needs no change to build.
-2. Move the delay lines into the contract's memory and drop the section attributes: the host places them now.
-   ```cpp
-   struct FastMemory {
-       alignas(32) float cyl_f[NP][CLEN];
-       alignas(32) float cyl_b[NP][CLEN];
-       alignas(32) float room[ROOML];
-   };
-   ```
-   Add `FastMemory* fast;` to `Engine`. Access `e.fast->cyl_f[i]`, best through a local `float* __restrict__` as the hot loops already do. In `engines/trumpet.h`, set `using FastMemory = ::trumpet::FastMemory;`.
-3. Make the `dbg_*` globals (calibration, captures) members of `Engine`, or compile them in only under a macro.
-4. Remove the `shares_static_memory()` entry in `sdk/tests/contract.cpp`.
-5. Check:
-   - `ctest -R contract.trumpet`: all pass, including independence;
-   - the goldens: unchanged, or updated with `tools/update_goldens.sh` for a new model;
-   - `tools/build.sh VOICE=all`'s memory report: ram1 holds the trumpet's 36 KB as before.
-6. Set `budget.instr_per_block` from `tools/target_render/profile.sh trumpet`, and the tail from what the contract suite prints.
-7. Check `heroes` and `preset_heroes` in `engines/trumpet.h` against the new parameter table. `contract.trumpet.heroes` fails on a name the table no longer has, or a preset that was renamed.
-
 ### The accordion (`voice-accordion`)
 
 1. Keep `voice_accordion.h` as it is, with the free functions.
@@ -339,7 +315,7 @@ Done in `trumpet-phys-sdk`: the bore delay lines are `FastMemory` (voices 0-7) a
 
 - **The engine list.** `VOICE_LIST(X, XP)` is gone. A branch that edits it adds its engine to `SYNTH_ENGINES_ALL` instead, and adds an `engines/<name>.h`.
 - **Firmware selection.** `SYNTH_VOICE_HEADER` is now `SYNTH_ENGINE_HEADER` (the traits header). `awva_engine_defines()` gives it.
-- **Engine code with static buffers.** It needs the region pointers; see the trumpet notes.
+- **Engine code with static buffers.** It needs the region pointers: its buffers move into its FastMemory or LargeMemory, which the host places.
 - **Direct `ns::init` callers.** Code that calls `ns::init(e, ...)` directly on an engine with regions must set `e.fast` and `e.large` first. Better, it uses the adapter: `awva::engines::<name>` and `init(mem.fast, mem.large, sr, nv)`.
 - **The renderer.** `render_<voice>` and `render_strisy.cpp` are gone; it is `awva_render --engine <voice> --perf <name>`. `render.<...>` keeps its test names.
 - **Moved tests.** The parameter fuzz of `tests/test_params.cpp` is now part of the contract suites.
