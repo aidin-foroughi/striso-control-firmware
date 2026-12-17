@@ -2081,13 +2081,11 @@ struct SynthVoiceList {
     }
 };
 
-// the key holds its factory engine (config_schema.hpp's defaults: the settings card's layout)
-__attribute__((noinline)) static bool voice_key_factory(int slot) {
-    char factory[voice_keys::kText + 1];
-    voice_keys::read_text(settings::ConfigTable({}, settings::defaults()), voice_keys::config_key(slot, 'a'),
-                          voice_keys::config_key(slot, 'b'), factory);
-    return voice_keys::same(factory, voice_map.slot(slot).engine);
-}
+// each key's factory engine (config_schema.hpp's defaults: the settings card's layout), read at boot
+// (the defaults never change): voice_key_find compares with it without a frame on the console's path
+static char voice_key_factory_engine[voice_keys::kSlots][voice_keys::kText + 1];
+
+static bool voice_key_factory(int slot) { return voice_keys::same(voice_key_factory_engine[slot], voice_map.slot(slot).engine); }
 
 // a key's engine in the voice list; a key on its factory engine where this firmware image hasn't that
 // engine (a single-engine image: every factory key but its own) is a key without one, not "missing"
@@ -2120,6 +2118,9 @@ static int voice_key_index(int slot, const voice_keys::Found& f) {
 // the voice map at boot: the settings' (the defaults' when the board starts with them)
 __attribute__((noinline)) static void voice_keys_boot(bool with_settings) {
     for (int16_t& a : voice_key_at) a = -1;
+    for (int s = 0; s < voice_keys::kSlots; s++)
+        voice_keys::read_text(settings::ConfigTable({}, settings::defaults()), voice_keys::config_key(s, 'a'),
+                              voice_keys::config_key(s, 'b'), voice_key_factory_engine[s]);
     voice_key_last = -1;
     if (with_settings) voice_map.load(settings::board());
     else voice_map.load(settings::ConfigTable({}, settings::defaults()));
