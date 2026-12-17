@@ -31,7 +31,7 @@ if(NOT _mver)
   endif()
 endif()
 
-list(TRANSFORM STRISO_BOARD_MIDI PREPEND -D OUTPUT_VARIABLE _board_midi_flags)
+list(TRANSFORM STRISO_BOARD_COMPONENT PREPEND -D OUTPUT_VARIABLE _board_component_flags)
 # the synth DSP's flags (fw_synth: _mcflags, _opt_synth, the C++ options), and what a module adds:
 # only word-sized absolute relocations, no guard variables
 set(_mod_flags ${_mcflags} ${_opt_synth} "$<$<COMPILE_LANGUAGE:CXX>:-std=c++20;-fno-exceptions;-fno-rtti>"
@@ -39,9 +39,8 @@ set(_mod_flags ${_mcflags} ${_opt_synth} "$<$<COMPILE_LANGUAGE:CXX>:-std=c++20;-
   # no errno from a math function GCC computes itself: sqrt is the FPU's vsqrt alone, never a call
   # to the library's errno wrapper (newlib's errno is writable static data, which a module can't have)
   -fno-math-errno
-  # the MIDI side's tables at the board's sizes (awva's build knobs, from its midi-sizes change on;
-  # an awva without them ignores them): events a block, host note ids, messages a control step
-  ${_board_midi_flags}
+  # an embedded host's component (awva's AWVA_COMPONENT_EMBEDDED: no MIDI side, no preset files)
+  ${_board_component_flags}
   # the parameters' words as the firmware's (STRISO_PARAM_TEXT, StrisoFirmware.cmake)
   $<$<NOT:$<BOOL:${STRISO_PARAM_TEXT}>>:-DAWVA_PARAM_TEXT=0>)
 set(_mod_link ${_mcflags} ${_opt_synth} -nostartfiles -nostdlib -static -Wl,-q -Wl,--gc-sections

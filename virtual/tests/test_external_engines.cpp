@@ -220,7 +220,7 @@ std::string normalised(const std::string& report) {
 
 TEST_CASE("external engines: Stce reports every slot's module, loaded or refused, in slot order") {
 	// a library of another engine ABI, the accordion, bytes that are no library, a library without
-	// nsc_entry, the bowed: in slots 2..6
+	// nsc_entry, the bowed: in slots 0..4
 	const test_packages::Store st{"abi99", "accordion", "junk", "noentry", "bowed"};
 	std::string text;
 	{

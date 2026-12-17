@@ -162,7 +162,7 @@ void open(BaseSequentialStream* out, uint16_t id) {
 		return;
 	}
 	int n = -1;
-	const int r = synth_presets::load(parsed, text, e->len, resolved, &n);
+	const int r = synth_presets::load(parsed, resolved, &n);
 	if (!out) return;
 	if (r == -1) {
 		chprintf(out, "O err engine ");

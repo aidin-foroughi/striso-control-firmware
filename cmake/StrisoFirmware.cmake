@@ -197,7 +197,7 @@ _fw_objects(fw_app_cxx SOURCES ${CHIBIOS_CPPSRC} ${STRISO_FW_CXX_SOURCES}
   OPTIONS ${_mcflags} ${_opt} ${_cppopt} ${_cppwarn} DEFINES ${_defs})
 # the Faust synth includes fastpow.h without the awva/ prefix
 _fw_objects(fw_synth SOURCES "${_synth_src}"
-  OPTIONS ${_mcflags} ${_opt_synth} ${_cppopt} ${_cppwarn} DEFINES ${_defs} ${STRISO_BOARD_MIDI}
+  OPTIONS ${_mcflags} ${_opt_synth} ${_cppopt} ${_cppwarn} DEFINES ${_defs} ${STRISO_BOARD_COMPONENT}
   INCLUDES "${STRISO_DSP_INCLUDE_DIR}/striso_dsp" "${AWVA_INCLUDE_DIR}/awva" "${AWVA_DIR}/sdk/include" "${STRISO_DEFAULTS_DIR}")
 add_dependencies(fw_synth striso_engine_defaults)
 

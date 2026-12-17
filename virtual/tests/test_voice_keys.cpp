@@ -205,7 +205,7 @@ TEST_CASE("voice keys: Stcy goes up when the map changes") {
 }
 
 TEST_CASE("voice keys: a loaded engine on a key, played from it, nudged through its presets, kept after a restart") {
-	// two engines that are only loaded: a va under another id and the reed, in slots 2 and 3
+	// two engines that are only loaded: a va under another id and the reed, in slots 0 and 1
 	const test_packages::Store st{"loadedva", "reed"};
 	const sv_options o = st.options();
 	Board bd(&o);

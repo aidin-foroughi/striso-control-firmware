@@ -18,6 +18,9 @@ function(striso_engine_defaults tool)
   add_custom_target(striso_engine_defaults DEPENDS ${headers})
   set(STRISO_DEFAULTS_DIR "${dir}" PARENT_SCOPE)
 endfunction()
-# the component shim's MIDI side at the board's sizes (awva's build knobs: events a block, host
-# note ids, messages a control step), for the built-in engines as for the modules
-set(STRISO_BOARD_MIDI AWVA_MIDI_QUEUE=256 AWVA_NOTE_IDS=16 AWVA_MIDI_STEP_QUEUE=256)
+# The board's engines are embedded components (awva's AWVA_COMPONENT_EMBEDDED, nsc/shim.h: no MIDI
+# side, no preset files; the board plays them by process_voices and loads presets by load_values):
+# the built-in one compiled into the synth, and every module (tools/target_render/modules.cmake)
+set(STRISO_BOARD_COMPONENT AWVA_COMPONENT_EMBEDDED=1)
+# the MIDI side's sizes of a PC package's library (awva's AWVA_PACKAGE_MIDI), for the test packages
+set(STRISO_PACKAGE_MIDI AWVA_MIDI_QUEUE=256 AWVA_NOTE_IDS=16 AWVA_MIDI_STEP_QUEUE=256)

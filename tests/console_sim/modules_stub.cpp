@@ -1,5 +1,5 @@
 // The console's engine-module slots in console_sim (console.cpp Stci/Stco/Stcz): the firmware's
-// own store (src/synth/module_store.cpp) over five erased slots in RAM, with the flash's discipline,
+// own store (src/synth/module_store.cpp) over the board's erased slots in RAM, with the flash's discipline,
 // and the board's target. Nothing here is installed by the sim's hosts; the slots stay empty.
 #include <cstring>
 
@@ -7,16 +7,17 @@
 
 namespace {
 
-constexpr uint32_t kSlotBytes = 128 * 1024;
+constexpr uint32_t kSlotBytes = modules::kSlotBytes;
 
 class RamSlots final : public modules::Storage {
 public:
 	RamSlots() { std::memset(bytes_, 0xff, sizeof bytes_); }
 	uint32_t slot_bytes() const override { return kSlotBytes; }
 	uint32_t base(int) const override { return 0; }
-	bool erase(int slot) override {
-		if (!valid(slot)) return false;
-		std::memset(at(slot), 0xff, kSlotBytes);
+	int slots_per_sector() const override { return modules::kSlotsPerSector; }
+	bool erase_sector(int s) override {
+		if (s < 0 || s >= modules::kSlots / modules::kSlotsPerSector) return false;
+		std::memset(at(modules::kFirstSlot + s * modules::kSlotsPerSector), 0xff, kSlotBytes * modules::kSlotsPerSector);
 		return true;
 	}
 	bool program(int slot, uint32_t offset, const uint8_t* word) override {
@@ -45,4 +46,13 @@ constexpr nscpkg::Target kTarget = {modules::kBoardTag, "armv7em", "fpv5-d16", "
 namespace modules {
 Storage& storage() { return slots; }
 const nscpkg::Target& target() { return kTarget; }
+// (the board's: the synth's bulk arena; nothing runs from these slots)
+EraseGuard& erase_guard() {
+	static struct Stage final : EraseGuard {
+		uint8_t* begin_erase(int /*slot*/, uint32_t bytes) override { return bytes <= sizeof buf ? buf : nullptr; }
+		void end_erase() override {}
+		uint8_t buf[(kSlotsPerSector - 1) * kSlotBytes];
+	} stage;
+	return stage;
+}
 } // namespace modules

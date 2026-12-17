@@ -2,19 +2,24 @@
 // straight on an engine, and checks the hash against the golden one (tests/golden/renders.txt).
 //
 // Usage: virtual_render --voice <engine> [--preset N] [--perf default] [--rec stream.csv]
-//                       [--fx | --usb] [--expect HASH] [--switch-from N] [--out file.f32]
-// The board boots, the motion thread hands the globals over, and at a block boundary the voice
+//                       [--fx | --usb] [--expect HASH] [--switch-from <engine>[:<preset>]]
+//                       [--store <file>] [--out file.f32]
+// The board boots (--store: on a copy of that engine-module store, virtual_store: the engines
+// installed in its slots are in the voice list after strisy, as on the board), the motion thread hands the globals over, and at a block boundary the voice
 // entry of the engine and preset is opened (SV_TEST_OPEN_VOICE, synth_open_voice: engine_init and
 // set_preset at the next block, also for the voice that plays at power on). Then every block: the performance's
 // controls go where synth_control writes them (synth_interface), one block renders, and the
 // engine's output (before the effects; with --fx the effects' stereo output, the effects
-// re-initialised first, as the renderer starts them) is kept. --switch-from N first plays the
-// default performance 2 s on voice entry N, so the engine under test starts on a board that ran
-// another voice. Prints "hash <hex>"; with --expect, exits 1 unless it matches.
+// re-initialised first, as the renderer starts them) is kept. --switch-from first plays the
+// default performance 2 s on that engine (at its preset, else its first entry), so the engine under
+// test starts on a board that ran another voice. Prints "hash <hex>"; with --expect, exits 1 unless it matches.
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -64,7 +69,8 @@ int entry_of(sv_board* b, const std::string& engine, int preset) {
 
 int main(int argc, char** argv) {
 	std::string voice, perf = "default", rec, expect, out_path;
-	int preset = -1, switch_from = -1;
+	std::string store, switch_from;
+	int preset = -1;
 	bool fx = false, usb = false;
 	for (int a = 1; a < argc; a++) {
 		const std::string s = argv[a];
@@ -78,7 +84,8 @@ int main(int argc, char** argv) {
 		} else if (s == "--fx") fx = true;
 		else if (s == "--usb") usb = true; // the USB audio tap: the board's output samples, the volume applied
 		else if (s == "--expect") expect = next();
-		else if (s == "--switch-from") switch_from = std::atoi(next().c_str());
+		else if (s == "--switch-from") switch_from = next();
+		else if (s == "--store") store = next();
 		else if (s == "--out") out_path = next();
 		else {
 			std::fprintf(stderr, "unknown option %s\n", s.c_str());
@@ -99,7 +106,30 @@ int main(int argc, char** argv) {
 		return 2;
 	}
 
-	sv_board* b = sv_create(nullptr);
+	// a copy of the store (the board may write it; the tests share the original)
+	std::string copy;
+	sv_options o{};
+	o.size = sizeof o;
+	if (!store.empty()) {
+		std::error_code ec;
+		copy = (std::filesystem::temp_directory_path(ec) / ("virtual_render_" + std::to_string(std::random_device{}()) + "_" +
+		                                                   std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + "_" +
+		                                                   std::filesystem::path(store).filename().string()))
+		           .string();
+		if (!std::filesystem::copy_file(store, copy, std::filesystem::copy_options::overwrite_existing, ec)) {
+			std::fprintf(stderr, "cannot copy %s: %s\n", store.c_str(), ec.message().c_str());
+			return 2;
+		}
+		o.module_store = copy.c_str();
+	}
+	struct Remove {
+		const std::string& f;
+		~Remove() {
+			std::error_code ec;
+			if (!f.empty()) std::filesystem::remove(f, ec);
+		}
+	} remove_copy{copy};
+	sv_board* b = sv_create(store.empty() ? nullptr : &o);
 	if (!b) {
 		std::fprintf(stderr, "sv_create: %s\n", sv_last_error());
 		return 2;
@@ -116,8 +146,15 @@ int main(int argc, char** argv) {
 		for (int v = 0; v < NV; v++) sv_set_engine_controls(b, v, vc + 5 * v);
 		sv_set_engine_controls(b, -1, g);
 	};
-	if (switch_from >= 0) {
-		sv_select_voice(b, switch_from);
+	if (!switch_from.empty()) {
+		const size_t colon = switch_from.find(':');
+		const int from = entry_of(b, switch_from.substr(0, colon), colon == std::string::npos ? -1 : std::atoi(switch_from.c_str() + colon + 1));
+		if (from < 0) {
+			std::fprintf(stderr, "the board has no voice %s\n", switch_from.c_str());
+			sv_destroy(b);
+			return 2;
+		}
+		sv_select_voice(b, from);
 		for (int blk = 0; blk < 2 * SR / BLOCK; blk++) {
 			perf_default(blk, NV, vc, g);
 			send();

@@ -152,7 +152,7 @@ TEST_CASE("console table: every command of the protocol, its payload length") {
 		REQUIRE(entry(static_cast<uint8_t>(c)) != nullptr);
 		CHECK(entry(static_cast<uint8_t>(c))->payload_len == 0);
 	}
-	const std::pair<char, int> with_payload[] = {{'K', 1}, {'Q', 6}, {'t', 3}, {'l', 1}, {'R', 2}, {'W', 2}, {'T', 5}, {'j', 2}, {'F', 5}, {'x', 2}, {'O', 2}, {'A', 3}, {'i', 5}, {'z', 1}};
+	const std::pair<char, int> with_payload[] = {{'K', 1}, {'Q', 6}, {'t', 3}, {'l', 1}, {'R', 2}, {'W', 2}, {'T', 5}, {'j', 2}, {'F', 5}, {'x', 2}, {'O', 2}, {'A', 3}, {'i', 5}, {'z', 2}};
 	for (const auto& cn : with_payload) {
 		const char c = cn.first;
 		const int n = cn.second;

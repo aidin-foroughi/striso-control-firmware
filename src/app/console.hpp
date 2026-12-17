@@ -107,7 +107,7 @@ inline constexpr Command<typename H::Out> kCommands[] = {
 	{'O',    2, &H::preset_open,            kNone},        // id (LE): the sound loaded, "O ok <id> ..." | "O err <why>"
 	{'i',    5, &H::module_install,         kStreams},     // dest ('s' slot), length (LE), then the package: "m ..." lines
 	{'o',    0, &H::module_slots,           kNone},        // the engine-module slots: "slot <k> ..." lines, "slot end"
-	{'z',    1, &H::module_erase,           kDangerous},   // slot digit: "m erased <k>" | "m err <why>"
+	{'z',    2, &H::module_erase,           kDangerous},   // slot, 2 digits: "m erased <k>" | "m err <why>"
 	{'e',    0, &H::engines,                kNone},        // the slots' engines: "e ..." lines, "e end"
 };
 // clang-format on

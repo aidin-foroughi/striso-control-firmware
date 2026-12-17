@@ -5,8 +5,11 @@
 //     in the console's 256-byte pieces, checks it against the board's target (its image section,
 //     its module header against the board's limits, module_host.hpp), erases a slot and programs the
 //     image through the relocator a 32-byte flash word at a time, reads it back, writes the record
-//     and the header last. The slots are five 128 KB "sectors" in RAM with the flash's discipline
-//     (erased bytes 0xff, a word programmed once), at addresses that aren't 0;
+//     and the header last. The slots are the board's, three of 43,680 bytes in each of five 128 KB
+//     "sectors" in RAM with the flash's discipline (erased bytes 0xff, a word programmed once), at
+//     addresses that aren't 0; the slot's two neighbours hold bytes before the install, and its
+//     erase (one sector erase, the neighbours staged in the bulk arena as the board does) must
+//     keep them;
 //   - the boot: the firmware's loader (src/synth/module_loader.cpp load_all) inspects every slot
 //     (module_store.cpp inspect: the header, the record, the image's crc as stored) and opens the
 //     image in place, at its slot's address, as the board does (src/synth/module_image.cpp);
@@ -17,7 +20,8 @@
 //     render_target's bit for bit (tests/golden/target_renders.txt).
 // Usage (QEMU semihosting arguments): render_module <out.f32> <preset> <voices> <package.awvapkg>
 // Prints what render_target prints ("hash <FNV-1a 64> peak <p> nonfinite <n>"), after a line
-// "module <id> <version> slot <k> at 0x<address> image <bytes> stack <bytes>".
+// "module <id> <version> slot <k> at 0x<address> image <bytes> stack <bytes>" and "neighbours kept 2
+// erases 1".
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -35,20 +39,25 @@
 
 namespace {
 
-constexpr uint32_t SLOT_BYTES = 128 * 1024; // a bank-2 sector
+constexpr uint32_t SLOT_BYTES = modules::kSlotBytes;
+constexpr uint32_t SECTOR_BYTES = 128 * 1024; // a bank-2 sector
+constexpr int SECTORS = modules::kSlots / modules::kSlotsPerSector;
 
-// the slots: RAM with the flash's discipline
-alignas(32) uint8_t flash[modules::kSlots][SLOT_BYTES];
+// the slots: RAM with the flash's discipline and the board's geometry (three slots to a sector)
+alignas(32) uint8_t flash[SECTORS][SECTOR_BYTES];
 
 class RamFlash final : public modules::Storage {
 public:
 	uint32_t slot_bytes() const override { return SLOT_BYTES; }
 	uint32_t base(int slot) const override { return valid(slot) ? static_cast<uint32_t>(reinterpret_cast<uintptr_t>(at(slot))) : 0; }
-	bool erase(int slot) override {
-		if (!valid(slot)) return false;
-		std::memset(at(slot), 0xff, SLOT_BYTES);
+	int slots_per_sector() const override { return modules::kSlotsPerSector; }
+	bool erase_sector(int s) override {
+		if (s < 0 || s >= SECTORS) return false;
+		std::memset(flash[s], 0xff, SECTOR_BYTES);
+		erases++;
 		return true;
 	}
+	int erases = 0;
 	bool program(int slot, uint32_t offset, const uint8_t* word) override {
 		if (!valid(slot) || offset % modules::kWord || offset + modules::kWord > SLOT_BYTES) return false;
 		for (uint32_t i = 0; i < modules::kWord; i++)
@@ -62,9 +71,11 @@ public:
 		return true;
 	}
 
-private:
 	static bool valid(int slot) { return slot >= modules::kFirstSlot && slot < modules::kFirstSlot + modules::kSlots; }
-	static uint8_t* at(int slot) { return flash[slot - modules::kFirstSlot]; }
+	static uint8_t* at(int slot) {
+		const int k = slot - modules::kFirstSlot;
+		return flash[k / modules::kSlotsPerSector] + static_cast<uint32_t>(k % modules::kSlotsPerSector) * SLOT_BYTES;
+	}
 };
 RamFlash store;
 
@@ -87,6 +98,12 @@ int fail(const char* what, const char* why) {
 namespace modules {
 Storage& storage() { return store; }
 const nscpkg::Target& target() { return BOARD; }
+// the board's guard (synth_strisy.cpp): the bulk arena stages the neighbours (nothing runs here)
+struct StageInLarge final : EraseGuard {
+	uint8_t* begin_erase(int /*slot*/, uint32_t bytes) override { return bytes <= sizeof large ? large : nullptr; }
+	void end_erase() override {}
+} stage_in_large;
+EraseGuard& erase_guard() { return stage_in_large; }
 // in place, as the board (module_image.cpp)
 nsc_entry_fn open_image(int slot, const nscpkg::ModuleHeader& h, Outcome& /*o*/) {
 	return reinterpret_cast<nsc_entry_fn>(static_cast<uintptr_t>(store.base(slot) + h.entry_offset));
@@ -111,12 +128,34 @@ int main(int argc, char** argv) {
 	const size_t total = std::fread(package, 1, sizeof package, pf);
 	std::fclose(pf);
 	modules::Installer installer{store, BOARD};
-	if (!installer.begin(static_cast<uint32_t>(total))) return fail("install", installer.reason());
+	// the slot's neighbours (slots 1 and 2 of its sector; the install takes slot 0, the first empty
+	// one): words of bytes no erase leaves, here and there, no header (they list as partial)
+	const auto pattern = [](int slot, uint32_t o) { return static_cast<uint8_t>(slot * 37 + o / modules::kWord); };
+	for (int k = 1; k <= 2; k++)
+		for (uint32_t o = 0; o + modules::kFaultAt < SLOT_BYTES; o += 7 * modules::kWord) {
+			uint8_t w[modules::kWord];
+			for (uint32_t i = 0; i < modules::kWord; i++) w[i] = static_cast<uint8_t>(pattern(k, o) ^ i);
+			if (!store.program(k, o, w)) return fail("neighbours", "not programmed");
+		}
+	if (!installer.begin(static_cast<uint32_t>(total), modules::erase_guard())) return fail("install", installer.reason());
 	modules::Installer::Status st = modules::Installer::Status::running;
 	for (size_t at = 0; at < total && st == modules::Installer::Status::running; at += 256)
 		st = installer.feed(package + at, static_cast<uint32_t>(total - at < 256 ? total - at : 256));
 	if (st != modules::Installer::Status::done) return fail("install", installer.reason());
 	std::memset(package, 0, sizeof package); // (nothing of the upload is left to run from)
+	if (installer.slot() != 0) return fail("install", "not into slot 0");
+	int kept = 0;
+	for (int k = 1; k <= 2; k++) {
+		bool same = true;
+		for (uint32_t o = 0; o < SLOT_BYTES; o += modules::kWord) {
+			const uint8_t* w = RamFlash::at(k) + o;
+			const bool written = o % (7 * modules::kWord) == 0 && o + modules::kFaultAt < SLOT_BYTES;
+			for (uint32_t i = 0; i < modules::kWord; i++) same = same && w[i] == (written ? static_cast<uint8_t>(pattern(k, o) ^ i) : 0xff);
+		}
+		kept += same;
+	}
+	std::printf("neighbours kept %d erases %d\n", kept, store.erases);
+	if (kept != 2 || store.erases != 1) return fail("install", "the slot's neighbours were not kept");
 
 	// the boot: the slots looked at, the module opened in place
 	if (modules::load_all() != 1) return fail("boot", "no module in the slots");

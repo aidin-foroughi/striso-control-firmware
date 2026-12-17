@@ -113,7 +113,7 @@ set(_indirect
   # (nsc::Shim<E>), a module's are budgeted (src/synth/module_image.cpp: module_audio_budget, the
   # board's kStackSpare). At boot the main thread calls each engine's entry: the built-ins', and a
   # module's nsc_entry (nsc_pack.py: one constant returned), budgeted as module_entry_budget.
-  "--indirect=_ZL11synthThreadPv=_ZN3nsc4ShimI.*E(4init|4mode|10set_preset|14process_voices|9set_param|5param|13active_voices|11load_preset)E.*,module_audio_budget"
+  "--indirect=_ZL11synthThreadPv=_ZN3nsc4ShimI.*E(4init|4mode|10set_preset|14process_voices|9set_param|5param|13active_voices|11load_values)E.*,_ZL12retired_init.*,module_audio_budget"
   "--indirect=start_synth_thread=_Z14built_in_entryI.*,module_entry_budget"
   "--indirect=_ZN7modules8load_allEv=module_entry_budget"
   "--indirect=_ZN13synth_presets12factory_textEt=_Z16built_in_factoryI.*,_ZN7modules12factory_textEii"
@@ -125,7 +125,8 @@ set(_indirect
   "--indirect=_ZN7modules9Installer11start_imageEv=_ZN12_GLOBAL__N_112FlashStorage.*"
   "--indirect=_ZN7modules9Installer10image_wordEPKhm=_ZN12_GLOBAL__N_112FlashStorage.*"
   "--indirect=_ZN7modules9Installer6finishEv=_ZN12_GLOBAL__N_112FlashStorage.*"
-  "--indirect=_ZN7modules10erase_slotERNS_7StorageEi=_ZN12_GLOBAL__N_112FlashStorage.*"
+  "--indirect=_ZN7modules10erase_slotERNS_7StorageEiRNS_10EraseGuardE=_ZN12_GLOBAL__N_112FlashStorage.*,_ZN15SynthEraseGuard.*"
+  "--indirect=_ZN7modules12_GLOBAL__N_112erase_stagedERNS_7StorageEiPh=_ZN12_GLOBAL__N_112FlashStorage.*"
   "--indirect=_ZN7modules12_GLOBAL__N_16crc_ofERNS_7StorageEimRm=_ZN12_GLOBAL__N_112FlashStorage.*"
   "--indirect=_ZN7modules12mark_faultedERNS_7StorageEimm=_ZN12_GLOBAL__N_112FlashStorage.*"
   "--indirect=_ZN12_GLOBAL__N_113BoardCommands12module_eraseER9OutStreamI13BulkUSBDriverERKN7console7RequestE=_ZN12_GLOBAL__N_112FlashStorage.*"

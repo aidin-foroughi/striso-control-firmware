@@ -16,6 +16,22 @@
 #include "doctest/doctest.h"
 #include "striso_virtual.h"
 
+// this PC's image tag (module_store_host.cpp's): per slice, so a universal macOS build's x86_64
+// slice, run under Rosetta, has its own
+#if defined(_WIN32) && (defined(_M_ARM64) || defined(__aarch64__))
+#define NSC_PACKAGE_TAG "arm64-windows"
+#elif defined(_WIN32)
+#define NSC_PACKAGE_TAG "x86_64-windows"
+#elif defined(__APPLE__) && defined(__aarch64__)
+#define NSC_PACKAGE_TAG "arm64-macos"
+#elif defined(__APPLE__)
+#define NSC_PACKAGE_TAG "x86_64-macos"
+#elif defined(__linux__) && defined(__aarch64__)
+#define NSC_PACKAGE_TAG "arm64-linux"
+#else
+#define NSC_PACKAGE_TAG "x86_64-linux"
+#endif
+
 namespace test_packages {
 
 // a test package by its name, or a package file given by its path (a name ending in .awvapkg)
@@ -72,7 +88,7 @@ inline std::string install(sv_board* b, const std::vector<uint8_t>& pkg) {
 	return out;
 }
 
-// a slot store with these packages installed, in this order (slots 2, 3, ...); the file goes
+// a slot store with these packages installed, in this order (slots 0, 1, ...); the file goes
 // with it
 struct Store {
 	std::string file;

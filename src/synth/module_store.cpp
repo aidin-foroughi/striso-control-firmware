@@ -109,7 +109,42 @@ const SlotInfo& inspect(Storage& s, int slot, const nscpkg::Target& t) {
 	return info;
 }
 
-bool erase_slot(Storage& s, int slot) { return valid_slot(slot) && s.erase(slot); }
+namespace {
+// slot's sector erased, the others of it programmed back from staging (out of line: its frame stays
+// off the guard's wait, on the board's 1 KB main stack)
+__attribute__((noinline)) bool erase_staged(Storage& s, int slot, uint8_t* staging) {
+	const uint32_t S = s.slot_bytes();
+	const int per = s.slots_per_sector();
+	const int first = (slot - kFirstSlot) / per * per + kFirstSlot;
+	// the others of the sector, as they are (one that can't be read, ECC, is not kept)
+	bool kept[kSlots] = {};
+	uint8_t* at = staging;
+	for (int k = first; k < first + per; k++) {
+		if (k == slot) continue;
+		kept[k - kFirstSlot] = s.read(k, 0, at, S);
+		at += S;
+	}
+	if (!s.erase_sector((slot - kFirstSlot) / per)) return false;
+	// back as they were: every word that isn't erased, in order (each one's header, at its end, last)
+	at = staging;
+	for (int k = first; k < first + per; k++) {
+		if (k == slot) continue;
+		for (uint32_t o = 0; kept[k - kFirstSlot] && o < S; o += kWord)
+			if (!blank(at + o, kWord) && !s.program(k, o, at + o)) return false;
+		at += S;
+	}
+	return true;
+}
+} // namespace
+
+bool erase_slot(Storage& s, int slot, EraseGuard& guard) {
+	if (!valid_slot(slot)) return false;
+	uint8_t* staging = guard.begin_erase(slot, static_cast<uint32_t>(s.slots_per_sector() - 1) * s.slot_bytes());
+	if (staging == nullptr) return false;
+	const bool ok = erase_staged(s, slot, staging);
+	guard.end_erase();
+	return ok;
+}
 
 bool mark_faulted(Storage& s, int slot, uint32_t pc, uint32_t cfsr) {
 	if (!valid_slot(slot)) return false;
@@ -126,7 +161,8 @@ bool mark_faulted(Storage& s, int slot, uint32_t pc, uint32_t cfsr) {
 
 // --- the installer --------------------------------------------------------------------------------
 
-bool Installer::begin(uint32_t length) {
+bool Installer::begin(uint32_t length, EraseGuard& guard) {
+	guard_ = &guard;
 	status_ = Status::running;
 	phase_ = Phase::package_header;
 	why_ = Reason();
@@ -176,7 +212,7 @@ bool Installer::start_image() {
 		if (st == SlotState::empty || st == SlotState::partial) pick = k;
 	}
 	if (pick < 0) return fail("no free slot (erase one: Stcz<slot>)"), false;
-	if (!s_.erase(pick)) return fail("erase failed"), false;
+	if (!erase_slot(s_, pick, *guard_)) return fail("erase failed"), false;
 	slot_ = pick;
 	base_ = s_.base(pick);
 	return true;

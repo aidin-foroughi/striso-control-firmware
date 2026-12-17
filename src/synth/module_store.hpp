@@ -1,9 +1,17 @@
 // The engine-module slots (research/board_engine_modules.md §2, §4): installing a package (.awvapkg)
 // streamed over the console into a slot, listing and erasing slots, and the checks that decide
 // whether a slot's module may run. The same code on the board and on the virtual board; only the
-// storage differs (Storage: bank 2 sectors 2..6 through bank2_flash on the board, a file on
-// Virtual) and the image each takes (Target: the board's armv7em image, relocated into its slot
-// as it is programmed; the PC's DLL / dylib / so, stored as it is).
+// storage differs (Storage: on the board 15 slots, three in each of bank 2's sectors 2..6, through
+// bank2_flash; on Virtual a file) and the image each takes (Target: the board's armv7em image,
+// relocated into its slot as it is programmed; the PC's DLL / dylib / so, stored as it is).
+//
+// A slot shares its flash sector, the unit of erasing, with the others of its sector (the board's
+// research/board_slot_layout.md: 43,680 bytes, three to a 128 KB sector). Erasing one (an install
+// over it, Stcz) keeps the others: their bytes are copied into a staging buffer (EraseGuard: on the
+// board the synth's bulk arena, the engines held silent meanwhile), the sector is erased, and they
+// are programmed back as they were, word by word in order (each one's header, at its end, last). A
+// power cut in between can lose them; a slot left without its header lists as partial, as after
+// any interrupted install.
 //
 // A slot (Storage::slot_bytes() long, flash discipline: erased bytes are 0xff, a 32-byte word is
 // programmed once):
@@ -15,7 +23,7 @@
 // header is a whole module by construction, and an interrupted install leaves no header (the slot
 // lists as "partial" and the next install there erases it).
 //
-// Install: Installer::begin(length), then feed() the package's bytes as they come. Everything the
+// Install: Installer::begin(length, guard), then feed() the package's bytes as they come. Everything the
 // package says is checked before anything is erased (header, section table, the module header
 // against the target); a slot is erased only then: the slot holding the same engine (replaced),
 // else the first empty one. Nothing here allocates; the board's buffers are static.
@@ -28,8 +36,8 @@
 
 namespace modules {
 
-constexpr int kSlots = 5;                                            // bank 2 sectors 2..6 (sectors 0-1: the preset store; 7: devspec)
-constexpr int kFirstSlot = 2;                                        // slots are named by their bank-2 sector: 2..6
+constexpr int kSlots = 15;                                           // the board's: 3 in each of bank 2's sectors 2..6
+constexpr int kFirstSlot = 0;                                        // slots are numbered 0..14
 constexpr uint32_t kWord = 32;                                       // a flash word: the unit of programming
 constexpr uint32_t kHeaderAt = 256, kRecordAt = 288, kFaultAt = 320; // from the slot's end
 constexpr uint32_t kRecordMagic = 0x5343534eu;                       // "NSCS"
@@ -41,7 +49,9 @@ public:
 	// the address the slot's image runs at (the board: its flash address, which the image is
 	// relocated to); 0 where the image isn't run in place (Virtual: the OS loads it)
 	virtual uint32_t base(int slot) const = 0;
-	virtual bool erase(int slot) = 0;                                         // false: failed
+	// the slots of one erase unit (the board: 3 to a sector); a slot's sector is slot / this
+	virtual int slots_per_sector() const = 0;
+	virtual bool erase_sector(int sector) = 0;                                // every slot of it; false: failed
 	virtual bool program(int slot, uint32_t offset, const uint8_t* word) = 0; // kWord bytes, onto erased flash
 	virtual bool read(int slot, uint32_t offset, void* out, uint32_t n) = 0;  // false: unreadable (ECC)
 
@@ -87,8 +97,24 @@ struct SlotInfo {
 // (off the board's 1 KB main stack, which runs the console): the next inspect() overwrites it.
 const SlotInfo& inspect(Storage& s, int slot, const nscpkg::Target& t);
 
-// erase slot k; false: no such slot or the erase failed
-bool erase_slot(Storage& s, int slot);
+// What an erase needs from the rest of the firmware: that no code runs from the slot's sector
+// while it is erased and programmed back, nor from the slot itself after it (its module is gone),
+// and a buffer for the slots that share its sector, bytes long ((slots_per_sector - 1) x
+// slot_bytes; 0 with one slot to a sector).
+class EraseGuard {
+public:
+	// before slot's sector is erased: the buffer (nullptr: refused, nothing is erased)
+	virtual uint8_t* begin_erase(int slot, uint32_t bytes) = 0;
+	// after it (done or failed)
+	virtual void end_erase() = 0;
+
+protected:
+	~EraseGuard() = default;
+};
+
+// erase slot k, the other slots of its sector kept (staged, programmed back); false: no such slot,
+// refused by the guard, or the erase failed
+bool erase_slot(Storage& s, int slot, EraseGuard& guard);
 
 // mark slot k faulted (the fault handler's record of the module that was running): it lists as
 // disabled until it is reinstalled
@@ -105,8 +131,9 @@ public:
 	Installer(Storage& s, const nscpkg::Target& t) :
 	    s_(s), t_(t) {}
 
-	// a package of length bytes is coming; false (reason()) when one can't be taken
-	bool begin(uint32_t length);
+	// a package of length bytes is coming; guard: for erasing the slot it goes into (erase_slot);
+	// false (reason()) when one can't be taken
+	bool begin(uint32_t length, EraseGuard& guard);
 	// the package's next bytes; returns the status after them
 	Status feed(const uint8_t* p, uint32_t n);
 	// a stalled upload: the install is abandoned (a slot erased for it stays erased)
@@ -148,6 +175,7 @@ private:
 	uint32_t image_at_ = 0, next_reloc_ = 0, image_crc_ = 0;
 	int slot_ = -1;
 	uint32_t base_ = 0;
+	EraseGuard* guard_ = nullptr;
 	alignas(4) uint8_t word_[kWord];
 	alignas(4) uint8_t head_[sizeof(nscpkg::PackageHeader) + nscpkg::MAX_SECTIONS * sizeof(nscpkg::Section)];
 	alignas(4) uint8_t relocs_[4 * nscpkg::MAX_RELOCS];

@@ -143,7 +143,7 @@ template <class... V> static constexpr int built_in_params() { return (0 + ... +
 // an engine of the voice list
 struct Engine {
 	const nsc_component* c;
-	int slot; // its module slot; 0: built into the firmware image
+	int slot; // its module slot; -1: built into the firmware image
 	const char* (*factory_text)(int slot, int preset);
 	// its parameters as the board shows them: the component's own, without its last, "output" (an
 	// output level: the board has its volume), as awva::ParamDesc
@@ -156,7 +156,7 @@ static std::array<Engine, MAX_ENGINES> engines;
 static int num_engines;
 // the engines' parameter descriptions (filled from their descriptors at boot)
 static constexpr int PARAM_POOL = built_in_params<SYNTH_BUILT_IN>() + modules::kSlots * awva::preset::MAX_PARAMS;
-// (in AHB SRAM1/2, beside the stream arena: AXI SRAM is the bulk arena's)
+// (46 KB with 15 slots: in AHB SRAM1/2, beside the stream arena; AXI SRAM is the bulk arena's)
 static std::array<awva::ParamDesc, PARAM_POOL> param_pool __attribute__((section(".ram1_clear")));
 static int param_pool_used;
 
@@ -198,7 +198,7 @@ static bool add_engine(const nsc_component* c, int slot, const char* (*factory_t
 // the voice list: the built-in engines, then the slots' modules that run (module_loader.hpp)
 static void build_entries(void) {
 	num_engines = num_entries = param_pool_used = 0;
-	for (const BuiltIn& b : kBuiltIn) (void)add_engine(b.entry(), 0, b.factory_text);
+	for (const BuiltIn& b : kBuiltIn) (void)add_engine(b.entry(), -1, b.factory_text);
 	const int n = modules::load_all();
 	for (int i = 0; i < n; i++) {
 		const modules::Outcome& o = modules::outcome(i);
@@ -389,16 +389,16 @@ static void restore_edits(int entry, int k) {
 }
 
 // A sound preset for a voice entry (synth_presets::load, from the main thread), taken by the synth
-// thread at the next block: the entry from a clean start, then the preset's text through the
-// engine's load_preset (its values by name: out of range clamped, unknown skipped, missing at
-// their declared defaults). load_pending: set by the main thread after the rest, cleared by the
-// synth thread when taken.
+// thread at the next block: the entry from a clean start, then the preset's values, resolved by
+// the main thread (awva/preset.h resolve: by name, out of range clamped, unknown skipped, missing
+// at their declared defaults), through the engine's load_values: bit for bit its load_preset of
+// the same text (the component ABI). load_pending: set by the main thread after the rest, cleared
+// by the synth thread when taken.
 static constexpr int LOAD_PARAMS = awva::preset::MAX_PARAMS;
 static volatile int load_entry = -1;
 static volatile int load_pending = 0;
-static constexpr uint32_t PRESET_TEXT = 8192; // a preset's text, at most (preset_store.hpp kMaxText)
-static char load_text[PRESET_TEXT];
-static uint32_t load_length;
+static float load_values[LOAD_PARAMS];
+static int load_count;
 
 // the heroes of the sound preset the current voice was loaded from (StcH, a save), until the next
 // voice switch: a preset's own heroes are the ones it was made with
@@ -407,7 +407,7 @@ static int num_loaded_heroes;
 static volatile int loaded_entry = -1;
 
 static void apply_load(int k) {
-	if (k == engine_live) (void)component(k).load_preset(engine_hot.bytes, load_text, load_length, nullptr);
+	if (k == engine_live) (void)component(k).load_values(engine_hot.bytes, load_values, load_count);
 }
 
 synth_interface_t synth_interface;
@@ -420,8 +420,16 @@ static int32_t* inbuf;
 static float output0[CHANNEL_BUFFER_SIZE];
 static float out_l[CHANNEL_BUFFER_SIZE], out_r[CHANNEL_BUFFER_SIZE];
 
-// 8 KB stack in DTCM: an engine's load_preset (the component ABI: on the audio thread, about 5 KB) and the host's own frame
-static THD_WORKING_AREA(waSynthThread, 8192) __attribute__((section(".ram5_clear")));
+// An erase of a module's slot (module_store.hpp EraseGuard: Stcz, an install) holds the synth: no
+// engine runs while flash is erased (a module runs from its slot, and its neighbours share the
+// sector), and the bulk arena, idle, stages the neighbours. hold_request: set and cleared by the
+// main thread; held: the synth thread's answer, once no engine runs (silence meanwhile). After
+// it the voice starts again from a clean state, with its live edits.
+static volatile int hold_request = 0;
+static volatile int held = 0;
+
+// 4 KB stack in DTCM: the host's frame and an engine's call (a module's: module_host.hpp kStackSpare)
+static THD_WORKING_AREA(waSynthThread, 4096) __attribute__((section(".ram5_clear")));
 static thread_t* pThreadDSP = 0;
 static void synthThread(void* arg) { // THE SYNTH THREAD
 	(void)arg;
@@ -460,40 +468,52 @@ static void synthThread(void* arg) { // THE SYNTH THREAD
 		chEvtWaitOne(1);
 		rtcnt_t t_start = chSysGetRealtimeCounterX();
 
-		// switch voices between blocks; the new one starts from a clean state with its live edits of
-		// this session (a sound preset loaded onto it starts from one too, synth_presets::load,
-		// and replaces them)
-		int req = voice_request;
-		const bool load = load_pending != 0 && load_entry == req;
-		const bool fresh = fresh_entry == req;
-		const bool switched = req != voice_current || load || fresh;
-		if (switched) {
-			if (voice_current >= 0 && engine_live >= 0) {
-				if (req != voice_current) keep_edits(voice_current, engine_live);
-				else memset(edited_now, 0, sizeof edited_now); // (a preset onto the voice that plays)
+		if (hold_request) {
+			if (!held) {
+				if (voice_current >= 0 && engine_live >= 0) keep_edits(voice_current, engine_live);
+				engine_live = -1;
+				param_now_engine = -1;
+				voice_current = -1; // (the voice starts again after it)
+				held = 1;
 			}
-			engine_live = -1;
-			param_now_engine = -1;
-			voice_current = req;
-			if (engine_init(entries[req].engine)) {
-				engine_live = entries[req].engine; // (before the preset and the load: they act on the new instance)
-				if (entries[req].preset >= 0) engine_set_preset(entries[req].engine, entries[req].preset);
+			std::memset(output0, 0, sizeof output0);
+		} else {
+			held = 0;
+			// switch voices between blocks; the new one starts from a clean state with its live edits of
+			// this session (a sound preset loaded onto it starts from one too, synth_presets::load,
+			// and replaces them)
+			int req = voice_request;
+			const bool load = load_pending != 0 && load_entry == req;
+			const bool fresh = fresh_entry == req;
+			const bool switched = req != voice_current || load || fresh;
+			if (switched) {
+				if (voice_current >= 0 && engine_live >= 0) {
+					if (req != voice_current) keep_edits(voice_current, engine_live);
+					else memset(edited_now, 0, sizeof edited_now); // (a preset onto the voice that plays)
+				}
+				engine_live = -1;
+				param_now_engine = -1;
+				voice_current = req;
+				if (engine_init(entries[req].engine)) {
+					engine_live = entries[req].engine; // (before the preset and the load: they act on the new instance)
+					if (entries[req].preset >= 0) engine_set_preset(entries[req].engine, entries[req].preset);
+				}
+				if (load) {
+					forget_edits(req);
+					apply_load(entries[req].engine);
+					load_pending = 0;
+				} else if (fresh) {
+					forget_edits(req);
+				} else {
+					restore_edits(req, entries[req].engine);
+				}
+				if (fresh) fresh_entry = -1;
 			}
-			if (load) {
-				forget_edits(req);
-				apply_load(entries[req].engine);
-				load_pending = 0;
-			} else if (fresh) {
-				forget_edits(req);
-			} else {
-				restore_edits(req, entries[req].engine);
-			}
-			if (fresh) fresh_entry = -1;
+			const bool written = apply_params(entries[voice_current].engine);
+			if ((switched || written) && engine_live >= 0) read_params(engine_live);
+			engine_process(entries[voice_current].engine, output0);
+			if (engine_live >= 0) active_now = component(engine_live).active_voices(engine_hot.bytes);
 		}
-		const bool written = apply_params(entries[voice_current].engine);
-		if ((switched || written) && engine_live >= 0) read_params(engine_live);
-		engine_process(entries[voice_current].engine, output0);
-		if (engine_live >= 0) active_now = component(engine_live).active_voices(engine_hot.bytes);
 		{
 			const float* const fx_in[1] = {output0};
 			float* const fx_out[2] = {out_l, out_r};
@@ -550,6 +570,45 @@ static void synthThread(void* arg) { // THE SYNTH THREAD
 	pThreadDSP = NULL;
 	palToggleLine(LINE_LED1);
 }
+
+// A module whose slot was erased under it (Stcz, an install over it) is retired: its engine keeps
+// its place and its entries until the next start (the voice list's numbers stay), named "erased",
+// and never runs again (its init refuses: a switch to it is silence). Nothing of it is read again:
+// its descriptor, names and parameters were in the slot.
+static int32_t retired_init(void* /*state*/, void* /*stream*/, void* /*bulk*/, const nsc_config* /*config*/) { return -1; }
+static const nsc_desc retired_desc = {.magic = NSC_MAGIC, .abi = NSC_ABI, .id = "erased", .uid = "", .name = "erased", .short_name = "-", .summary = "", .version = "", .schema_hash = 0, .inputs = 0, .channels = 1, .colour = 0x404040, .max_voices = 1, .cost = 0.0f, .tail_seconds = 0.0f, .min_rate = 0, .max_rate = 0, .hot_bytes = 0, .stream_bytes = 0, .bulk_bytes = 0, .num_params = 0, .num_presets = 0, .params = nullptr, .presets = nullptr, .heroes = {}, .max_events = 0, .max_note_ids = 0, .max_notes = 0, .mono = NSC_MONO_FINGER};
+static const nsc_component retired_component = {.desc = &retired_desc, .init = retired_init, .reset = nullptr, .mode = nullptr, .process = nullptr, .process_voices = nullptr, .active_voices = nullptr, .ended = nullptr, .voices = nullptr, .preset = nullptr, .set_preset = nullptr, .param = nullptr, .set_param = nullptr, .param_index = nullptr, .load_preset = nullptr, .save_preset = nullptr, .load_values = nullptr};
+
+static void retire(int k) {
+	Engine& e = engines[static_cast<size_t>(k)];
+	e.c = &retired_component;
+	e.params = 0;
+	for (int n = e.first; n < e.first + e.count; n++) {
+		VoiceEntry& v = entries[static_cast<size_t>(n)];
+		v.engine_name = retired_desc.id;
+		if (v.preset_name) v.preset_name = retired_desc.id;
+	}
+}
+
+class SynthEraseGuard final : public modules::EraseGuard {
+public:
+	uint8_t* begin_erase(int slot, uint32_t bytes) override {
+		if (bytes > sizeof engine_large.bytes) return nullptr;
+		hold_request = 1;
+		// (one block, 1.3 ms; before the synth thread runs, nothing to wait for)
+		for (int i = 0; i < 100 && pThreadDSP != nullptr && !held; i++) chThdSleepMilliseconds(1);
+		if (pThreadDSP != nullptr && !held) {
+			hold_request = 0;
+			return nullptr;
+		}
+		const int k = engine_of_slot(slot);
+		if (k >= 0) retire(k);
+		return reinterpret_cast<uint8_t*>(engine_large.bytes);
+	}
+	void end_erase() override { hold_request = 0; }
+};
+static SynthEraseGuard erase_guard_;
+modules::EraseGuard& modules::erase_guard() { return erase_guard_; }
 
 void start_synth_thread(void) {
 	build_entries();
@@ -626,7 +685,7 @@ const char* synth_engine_short_name(const char* engine) {
 
 int synth_engine_mono_family(const char* engine) {
 	const int k = engine_of(engine);
-	return k >= 0 ? component(k).desc->mono : NSC_MONO_FINGER; // (its descriptor's: nsc_mono_family is awva::MonoFamily)
+	return k >= 0 ? component(k).desc->mono : static_cast<int>(NSC_MONO_FINGER); // (its descriptor's: nsc_mono_family is awva::MonoFamily)
 }
 
 // Stce: "e engines <abi> <slots>", a line per slot with a module ("e ok <first> <count> <rrggbb>
@@ -839,7 +898,7 @@ bool save(int n, awva::preset::Preset& p) {
 	return true;
 }
 
-int load(const awva::preset::Preset& p, const char* text, uint32_t length, awva::preset::Resolved& r, int* entry) {
+int load(const awva::preset::Preset& p, awva::preset::Resolved& r, int* entry) {
 	r.refused = r.exact = false;
 	r.num_clamped = r.num_skipped = r.num_missing = 0;
 	const int n = first_entry(p.engine.c_str());
@@ -850,17 +909,17 @@ int load(const awva::preset::Preset& p, const char* text, uint32_t length, awva:
 	if (load_pending) return -2;
 	const int k = entries[n].engine;
 	const int count = engine_param_count(k);
-	if (count > LOAD_PARAMS || length > sizeof load_text) {
+	if (count > LOAD_PARAMS) {
 		r.refused = true;
 		return -1;
 	}
-	// what the engine's load_preset will do, for the reply (resolve: awva/preset.h, the
-	// component's rules); the engine takes the text itself
-	static float keep[LOAD_PARAMS], values[LOAD_PARAMS];
+	// the values, as the engine's load_preset would resolve them (awva/preset.h, against each
+	// parameter's declared default: its value after init()); the synth thread loads them at once
+	static float defaults[LOAD_PARAMS];
+	for (int i = 0; i < count; i++) defaults[i] = component(k).desc->params[i].def;
 	awva::preset::resolve(
-	    p, entries[n].engine_name, schema_hash(k), count, [k](int i) { return engine_param_desc(k, i); }, keep, values, r);
-	std::memcpy(load_text, text, length);
-	load_length = length;
+	    p, entries[n].engine_name, schema_hash(k), count, [k](int i) { return engine_param_desc(k, i); }, defaults, load_values, r);
+	load_count = count;
 	num_loaded_heroes = 0;
 	for (int i = 0; i < p.num_heroes && i < awva::preset::MAX_HEROES; i++) loaded_heroes[num_loaded_heroes++] = p.heroes[i];
 	loaded_entry = n;

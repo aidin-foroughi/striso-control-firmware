@@ -11,10 +11,13 @@
 #   build   configure (the host-virtual preset) and build
 #   test    ctest (the goldens through the board, the protocol, the API)
 #   all     both (default)
+#   STRISY=1      the strisy-only image (STRISO_VIRTUAL_STRISY: every other engine a module from a
+#                 package in a slot; its tests are the renders), in <build dir>-strisy
 #   UNIVERSAL=1   macOS: one library for arm64 and x86_64, macOS 11 and later (std::binary_semaphore;
 #                 Striso Live itself runs on 10.15),
 #                 in build/host-virtual-universal; tools/ctest_arch.py runs its x86_64 slice
 #   BUILD_DIR     the build directory, relative to the checkout (default build/host-virtual)
+#   JOBS          builds and tests at once (default: the cores)
 #   CHIBIOS_DIR   ChibiOS (its os/hal is built in) when the checkout has no third_party/ChibiOS
 #                 and is no git worktree of one that has it (e.g. a `git archive` copy)
 # The library: <build dir>/virtual/striso_virtual.dll | libstriso_virtual.dylib | .so
@@ -24,7 +27,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 FW="$(cd "${FW_DIR:-$HERE/..}" && pwd)"
 what="${1:-all}"
 [ $# -gt 0 ] && shift
-jobs="$( (nproc || sysctl -n hw.ncpu) 2>/dev/null || echo 4)"
+jobs="${JOBS:-$( (nproc || sysctl -n hw.ncpu) 2>/dev/null || echo 4)}"
 
 case "$(uname -s)" in
 MINGW* | MSYS* | CYGWIN*)
@@ -68,12 +71,18 @@ if [ "${UNIVERSAL:-0}" = 1 ]; then
   bdir="${BUILD_DIR:-build/host-virtual-universal}"
   cfg+=("-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0)
 fi
+if [ "${STRISY:-0}" = 1 ]; then
+  [ -n "${BUILD_DIR:-}" ] || bdir="$bdir-strisy"
+  cfg+=(-DSTRISO_VIRTUAL_STRISY=ON)
+else
+  cfg+=(-DSTRISO_VIRTUAL_STRISY=OFF)
+fi
 
 q() { [ $# -eq 0 ] || printf '"%s" ' "$@"; }
 if [ "$what" = build ] || [ "$what" = all ]; then
   log="$(mktemp)"
   in_env "cmake --preset host-virtual -B $(q "$bdir" ${cfg[@]+"${cfg[@]}"})" > "$log" 2>&1 || { cat "$log"; exit 1; }
-  in_env "cmake --build $(q "$bdir")"
+  in_env "cmake --build $(q "$bdir") -j$jobs"
 fi
 if [ "$what" = test ] || [ "$what" = all ]; then
   # as the host-virtual test preset (which only knows build/host-virtual)

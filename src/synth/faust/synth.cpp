@@ -1122,6 +1122,16 @@ int synth_engine_mono_family(const char* engine) {
 
 // Stce: no engine modules here
 extern "C" void synth_engines_report(void* chp) { chprintf((BaseSequentialStream*)chp, "e engines 0 0\r\ne end\r\n"); }
+// the Faust synth runs no module: an erase of a slot needs nothing of it but its staging buffer,
+// which it hasn't (module_store.hpp EraseGuard: refused)
+#include "module_host.hpp"
+namespace {
+struct NoEraseGuard final : modules::EraseGuard {
+	uint8_t* begin_erase(int, uint32_t) override { return nullptr; }
+	void end_erase() override {}
+} no_erase_guard;
+} // namespace
+modules::EraseGuard& modules::erase_guard() { return no_erase_guard; }
 
 void synth_params_print(void *chp, int target) {
 	chprintf((BaseSequentialStream *)chp, "params %d faust 0\r\n", target);
@@ -1147,8 +1157,7 @@ int entry_of(uint16_t id) { return id == kFactory ? 0 : -1; }
 bool engine_known(const char* id) { (void)id; return false; }
 const char* factory_text(uint16_t id) { (void)id; return 0; }
 bool save(int n, awva::preset::Preset& p) { (void)n; (void)p; return false; }
-int load(const awva::preset::Preset& p, const char* text, uint32_t length, awva::preset::Resolved& r, int* entry) {
-	(void)text; (void)length;
+int load(const awva::preset::Preset& p, awva::preset::Resolved& r, int* entry) {
 	(void)p; (void)entry;
 	r.refused = true;
 	return -1;

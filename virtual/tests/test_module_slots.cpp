@@ -83,11 +83,18 @@ struct Package {
 		std::memcpy(&s, b.data() + 64 + 48 * i, sizeof s);
 		return s;
 	}
+	// this PC's image section (a universal macOS package has one for each slice), else the first
+	// image section (one whose tag a test changed)
 	int image() const {
 		const uint32_t n = nscpkg::rd32(b.data() + 16);
-		for (uint32_t i = 0; i < n; i++)
-			if (section_at(static_cast<int>(i)).kind == nscpkg::KIND_IMAGE) return static_cast<int>(i);
-		return -1;
+		int first = -1;
+		for (uint32_t i = 0; i < n; i++) {
+			const nscpkg::Section s = section_at(static_cast<int>(i));
+			if (s.kind != nscpkg::KIND_IMAGE) continue;
+			if (std::strncmp(s.tag, NSC_PACKAGE_TAG, sizeof s.tag) == 0) return static_cast<int>(i);
+			if (first < 0) first = static_cast<int>(i);
+		}
+		return first;
 	}
 	nscpkg::ModuleHeader& header() { return *reinterpret_cast<nscpkg::ModuleHeader*>(b.data() + section_at(image()).offset); }
 	// every crc again: the module header's, its payload's, the section's, the table's, the package header's
@@ -107,15 +114,24 @@ struct Package {
 		std::memcpy(b.data() + 60, &hc, 4);
 	}
 	// the image cut (or padded) to n bytes (no library any more: for the checks before it, and the install's own steps)
+	// (the sections after it, the preset files', move with its end)
 	Package& resize(uint32_t n) {
-		const nscpkg::Section s = section_at(image());
-		REQUIRE(s.offset + s.size == b.size());
+		const int k = image();
+		const nscpkg::Section s = section_at(k);
 		header().image_size = n;
 		header().reloc_count = 0;
-		b.resize(s.offset + 256 + n);
-		nscpkg::Section t = s;
-		t.size = 256 + n;
-		std::memcpy(b.data() + 64 + 48 * image(), &t, sizeof t);
+		std::vector<uint8_t> image_bytes(b.begin() + s.offset, b.begin() + s.offset + 256);
+		image_bytes.resize(256 + n);
+		b.erase(b.begin() + s.offset, b.begin() + s.offset + s.size);
+		b.insert(b.begin() + s.offset, image_bytes.begin(), image_bytes.end());
+		const int64_t delta = static_cast<int64_t>(256 + n) - static_cast<int64_t>(s.size);
+		const uint32_t count = nscpkg::rd32(b.data() + 16);
+		for (uint32_t i = 0; i < count; i++) {
+			nscpkg::Section t = section_at(static_cast<int>(i));
+			if (static_cast<int>(i) == k) t.size = 256 + n;
+			else if (t.offset > s.offset) t.offset = static_cast<uint32_t>(t.offset + delta);
+			std::memcpy(b.data() + 64 + 48 * i, &t, sizeof t);
+		}
 		const uint32_t size = static_cast<uint32_t>(b.size());
 		std::memcpy(b.data() + 24, &size, 4);
 		sign();
@@ -219,19 +235,26 @@ void render_pair(Board& a, int ea, Board& x, int ex, sdk::Player& player, double
 }
 
 // (Stco's first line: the board's limits, module_host.hpp)
-const std::string kLimits = "slot limits hot 34816 stream 102400 bulk 163840 stack 6400 voices 10 abi " + std::to_string(NSC_ABI) + "\r\n";
-const std::string kEmpty = kLimits + "slot 2 empty\r\nslot 3 empty\r\nslot 4 empty\r\nslot 5 empty\r\nslot 6 empty\r\nslot end\r\n";
+// (image: a slot here holds a PC library, module_store_host.cpp: 16 MB less the trailer)
+const std::string kLimits =
+    "slot limits hot 24576 stream 102400 bulk 163840 stack 3072 voices 10 abi " + std::to_string(NSC_ABI) + " image 16776896\r\n";
+const std::string kEmpty = [] {
+	std::string e = kLimits;
+	for (int k = 0; k < 15; k++) e += "slot " + std::to_string(k) + " empty\r\n";
+	return e + "slot end\r\n";
+}();
 
 } // namespace
 
-TEST_CASE("module slots: an empty store lists five empty slots, and erase names the slots there are") {
+TEST_CASE("module slots: an empty store lists fifteen empty slots, and erase names the slots there are") {
 	Store s;
 	Board a(s);
 	CHECK(console(a.b, "o") == kEmpty);
-	CHECK(console(a.b, "z2") == "m erased 2\r\n");
-	CHECK(has(console(a.b, "z7"), "m err no slot 7 (slots 2..6)"));
-	CHECK(has(console(a.b, "z1"), "m err no slot 1"));
-	CHECK(has(console(a.b, "zx"), "m err no slot x"));
+	CHECK(console(a.b, "z00") == "m erased 0\r\n");
+	CHECK(console(a.b, "z14") == "m erased 14\r\n");
+	CHECK(has(console(a.b, "z15"), "m err no slot 15 (slots 00..14)"));
+	CHECK(has(console(a.b, "z-1"), "m err no slot -1"));
+	CHECK(has(console(a.b, "zx1"), "m err no slot x1"));
 	CHECK(has(console(a.b, std::string("it\x10\0\0\0", 6)), "m err dest t: only 's' (a slot)"));
 }
 
@@ -242,13 +265,13 @@ TEST_CASE("module slots: install, list, persist, load at boot, render bit for bi
 		Board a(s);
 		const std::string r = install(a.b, pkg);
 		INFO(r);
-		CHECK(has(r, std::string("m begin ok ") + NSC_PACKAGE_TAG + " 5\r\n"));
+		CHECK(has(r, std::string("m begin ok ") + NSC_PACKAGE_TAG + " 15\r\n"));
 		CHECK(has(r, "\r\nm 4096 "));
-		CHECK(has(r, "m ok 2 accordion "));
+		CHECK(has(r, "m ok 0 accordion "));
 		const std::string l = console(a.b, "o");
 		INFO(l);
-		CHECK(has(l, "slot 2 accordion "));
-		CHECK(has(l, " ok\r\nslot 3 empty\r\n"));
+		CHECK(has(l, "slot 0 accordion "));
+		CHECK(has(l, " ok\r\nslot 1 empty\r\n"));
 	}
 	// a new board with the same store: the module's entries after the compiled-in engine's
 	Board a(s), plain(s);
@@ -260,30 +283,73 @@ TEST_CASE("module slots: install, list, persist, load at boot, render bit for bi
 		std::string err;
 		auto pl = sdk::scripted_player("default", NV, SR, &err);
 		REQUIRE(pl != nullptr);
-		render_pair(a, e[p], plain, e[presets + p], *pl, 3.0, "accordion preset " + std::to_string(p) + ": compiled in vs slot 2");
+		render_pair(a, e[p], plain, e[presets + p], *pl, 3.0, "accordion preset " + std::to_string(p) + ": compiled in vs slot 0");
 	}
-	CHECK(console(a.b, "z2") == "m erased 2\r\n");
+	CHECK(console(a.b, "z00") == "m erased 0\r\n");
 	CHECK(console(a.b, "o") == kEmpty);
+}
+
+namespace {
+// the engine's output energy over `seconds` of a held chord on entry n (selected first)
+double energy(Board& a, int n, double seconds) {
+	a.to_block();
+	sv_select_voice(a.b, n);
+	double e2 = 0;
+	std::vector<float> out(BLK);
+	for (int k = 0; k < static_cast<int>(seconds * SR / BLK); k++) {
+		for (int v = 0; v < 3; v++) {
+			const float c[5] = {60.0f + 4.0f * static_cast<float>(v), 0.5f, 0.0f, 0.0f, 0.0f};
+			sv_set_engine_controls(a.b, v, c);
+		}
+		REQUIRE(sv_render_taps(a.b, BLK, nullptr, out.data(), nullptr) == BLK);
+		for (float x : out) e2 += static_cast<double>(x) * x;
+	}
+	return e2;
+}
+} // namespace
+
+TEST_CASE("module slots: a loaded module's slot erased under it: its entries are listed as erased, silent until the next start") {
+	Store s;
+	{
+		Board a(s);
+		REQUIRE(has(install(a.b, read_file(pkg_path("accordion"))), "m ok 0 accordion "));
+	}
+	Board a(s);
+	const std::vector<int> e = entries_of(a.b, "accordion");
+	REQUIRE(e.size() % 2 == 0);
+	const size_t presets = e.size() / 2;
+	CHECK(energy(a, e[presets], 0.5) > 0.0); // (the module's first entry, playing)
+	CHECK(console(a.b, "z00") == "m erased 0\r\n");
+	CHECK(entries_of(a.b, "accordion").size() == presets); // (the compiled-in engine's)
+	CHECK(entries_of(a.b, "erased").size() == presets);
+	CHECK(has(console(a.b, "e"), " erased slot0\r\n"));
+	CHECK(energy(a, e[presets], 0.5) == 0.0);
+	CHECK(energy(a, e[0], 0.5) > 0.0); // (another engine plays on)
+	// the next start: gone
+	Board b(s);
+	CHECK(entries_of(b.b, "accordion").size() == presets);
+	CHECK(entries_of(b.b, "erased").empty());
 }
 
 TEST_CASE("module slots: the same engine again replaces its slot, another takes the next, a full store refuses") {
 	Store s;
 	Board a(s);
 	const std::vector<uint8_t> acc = Package(pkg_path("accordion")).resize(4096).b, bw = Package(pkg_path("bowed")).resize(4096).b;
-	CHECK(has(install(a.b, acc), "m ok 2 accordion "));
-	CHECK(has(install(a.b, bw), "m ok 3 bowed "));
-	CHECK(has(install(a.b, acc), "m ok 2 accordion "));
-	for (const char* id : {"x1", "x2", "x3"}) {
+	CHECK(has(install(a.b, acc), "m ok 0 accordion "));
+	CHECK(has(install(a.b, bw), "m ok 1 bowed "));
+	CHECK(has(install(a.b, acc), "m ok 0 accordion "));
+	for (int x = 1; x <= 13; x++) {
+		const std::string id = "x" + std::to_string(x);
 		Package p(pkg_path("bowed"));
 		p.resize(4096);
 		std::memset(p.header().id, 0, sizeof p.header().id);
-		std::strcpy(p.header().id, id);
+		std::strcpy(p.header().id, id.c_str());
 		p.sign();
-		CHECK(has(install(a.b, p.b), std::string("m ok ") + std::to_string(static_cast<int>(id[1] - '0') + 3) + " " + id + " "));
+		CHECK(has(install(a.b, p.b), "m ok " + std::to_string(x + 1) + " " + id + " "));
 	}
 	Package p(pkg_path("bowed"));
 	p.resize(4096);
-	std::strcpy(p.header().id, "x4");
+	std::strcpy(p.header().id, "x14");
 	p.sign();
 	const std::string r = install(a.b, p.b);
 	INFO(r);
@@ -291,13 +357,15 @@ TEST_CASE("module slots: the same engine again replaces its slot, another takes 
 	// nothing was erased for it
 	const std::string l = console(a.b, "o");
 	INFO(l);
-	for (const char* k : {"slot 2 accordion", "slot 3 bowed", "slot 4 x1", "slot 5 x2", "slot 6 x3"}) CHECK(has(l, k));
+	CHECK(has(l, "slot 0 accordion"));
+	CHECK(has(l, "slot 1 bowed"));
+	for (int x = 1; x <= 13; x++) CHECK(has(l, "slot " + std::to_string(x + 1) + " x" + std::to_string(x) + " "));
 }
 
 TEST_CASE("module slots: refusals in the firmware's words, before anything is erased") {
 	Store s;
 	Board a(s);
-	REQUIRE(has(install(a.b, Package(pkg_path("bowed")).resize(4096).b), "m ok 2 bowed "));
+	REQUIRE(has(install(a.b, Package(pkg_path("bowed")).resize(4096).b), "m ok 0 bowed "));
 	const std::string before = console(a.b, "o");
 	const std::string abi_reply = "m err accordion: abi " + std::to_string(NSC_ABI + 1) + ", the host has " + std::to_string(NSC_ABI);
 	struct Case {
@@ -313,7 +381,7 @@ TEST_CASE("module slots: refusals in the firmware's words, before anything is er
 	     },
 	        "m err accordion: arch armv7em, this is "},
 	    {"float abi", [](Package& p) { std::strcpy(p.header().float_abi, "hard"); }, "m err accordion: float abi hard, this is none"},
-	    {"hot", [](Package& p) { p.header().hot_bytes = 130 * 1024; }, "m err accordion: hot 130 KB > 34 KB"},
+	    {"hot", [](Package& p) { p.header().hot_bytes = 130 * 1024; }, "m err accordion: hot 130 KB > 24 KB"},
 	    {"stream", [](Package& p) { p.header().stream_bytes = 130 * 1024; }, "m err accordion: stream 130 KB > 100 KB"},
 	    {"bulk", [](Package& p) { p.header().bulk_bytes = 200 * 1024; }, "m err accordion: bulk 200 KB > 160 KB"},
 	    {"voices", [](Package& p) { p.header().max_voices = 4; }, "m err accordion: voices 4 < 10"},
@@ -395,20 +463,24 @@ TEST_CASE("module slots: a damaged image is refused at its end and leaves a part
 	const std::string r = install(a.b, p.b);
 	INFO(r);
 	CHECK(has(r, "m err crc (image section)"));
-	CHECK(has(console(a.b, "o"), "slot 2 partial\r\n"));
-	CHECK(has(install(a.b, Package(pkg_path("accordion")).resize(8192).b), "m ok 2 accordion "));
+	CHECK(has(console(a.b, "o"), "slot 0 partial\r\n"));
+	CHECK(has(install(a.b, Package(pkg_path("accordion")).resize(8192).b), "m ok 0 accordion "));
 	CHECK(has(console(a.b, "o"), " ok\r\n"));
 }
 
 TEST_CASE("module slots: an upload that stops is given up after 2 s (m err timeout), and the console works again") {
 	Store s;
 	Board a(s);
-	const std::vector<uint8_t> pkg = Package(pkg_path("accordion")).resize(16384).b;
-	const std::vector<uint8_t> half(pkg.begin(), pkg.begin() + static_cast<long>(pkg.size() / 2));
-	const std::string r = install(a.b, half, static_cast<int64_t>(pkg.size()), 4000);
+	Package p(pkg_path("accordion"));
+	const std::vector<uint8_t> pkg = p.resize(16384).b;
+	// up to the middle of this PC's image (in a universal macOS package it may come after another's)
+	const nscpkg::Section im = p.section_at(p.image());
+	const std::vector<uint8_t> half(pkg.begin(), pkg.begin() + static_cast<long>(im.offset + im.size / 2));
+	// (time for what is sent, at the console's 64 KB/s, and the 2 s after it)
+	const std::string r = install(a.b, half, static_cast<int64_t>(pkg.size()), 4000 + static_cast<int>(half.size() / 32));
 	INFO(r);
 	CHECK(has(r, "m err timeout"));
-	CHECK(has(console(a.b, "o"), "slot 2 partial\r\n"));
+	CHECK(has(console(a.b, "o"), "slot 0 partial\r\n"));
 	CHECK(has(console(a.b, "V"), "\r\n"));
 }
 
@@ -416,9 +488,9 @@ TEST_CASE("module slots: a module that faulted is listed disabled with the fault
 	Store s;
 	{
 		Board a(s);
-		REQUIRE(has(install(a.b, Package(pkg_path("accordion")).resize(4096).b), "m ok 2 accordion "));
-		CHECK(sv_test(a.b, SV_TEST_MODULE_FAULT, 2) == 0);
-		CHECK(has(console(a.b, "o"), "slot 2 accordion "));
+		REQUIRE(has(install(a.b, Package(pkg_path("accordion")).resize(4096).b), "m ok 0 accordion "));
+		CHECK(sv_test(a.b, SV_TEST_MODULE_FAULT, 0) == 0);
+		CHECK(has(console(a.b, "o"), "slot 0 accordion "));
 		CHECK(has(console(a.b, "o"), " disabled: faulted (pc 0x00001234, cfsr 0x00005678)\r\n"));
 	}
 	Board a(s);
@@ -427,7 +499,7 @@ TEST_CASE("module slots: a module that faulted is listed disabled with the fault
 	Board plain(empty);
 	CHECK(e.size() == entries_of(plain.b, "accordion").size()); // (the compiled-in engine's only)
 	// reinstalled: it runs again
-	CHECK(has(install(a.b, Package(pkg_path("accordion")).resize(4096).b), "m ok 2 accordion "));
+	CHECK(has(install(a.b, Package(pkg_path("accordion")).resize(4096).b), "m ok 0 accordion "));
 	CHECK(has(console(a.b, "o"), " ok\r\n"));
 }
 
@@ -438,7 +510,7 @@ TEST_CASE("module slots: a module whose header doesn't describe its library is n
 		Package p(pkg_path("accordion"));
 		p.header().schema_hash ^= 1;
 		p.sign();
-		REQUIRE(has(install(a.b, p.b), "m ok 2 accordion "));
+		REQUIRE(has(install(a.b, p.b), "m ok 0 accordion "));
 	}
 	Board a(s);
 	Store empty;
@@ -449,9 +521,9 @@ TEST_CASE("module slots: a module whose header doesn't describe its library is n
 TEST_CASE("module slots: a refused upload's bytes are taken and dropped, never run as commands") {
 	Store s;
 	Board a(s);
-	REQUIRE(has(install(a.b, Package(pkg_path("accordion")).resize(4096).b), "m ok 2 accordion "));
-	// commands a host could send after a refusal it didn't wait for: StcV (a reply), Stcz2 (an erase)
-	const std::string cmds = "StcVStcz2StcoStcz2StcV";
+	REQUIRE(has(install(a.b, Package(pkg_path("accordion")).resize(4096).b), "m ok 0 accordion "));
+	// commands a host could send after a refusal it didn't wait for: StcV (a reply), Stcz00 (an erase)
+	const std::string cmds = "StcVStcz00StcoStcz00StcV";
 	// refused at once (a dest that isn't a slot)
 	{
 		std::string b = "Stcit";
@@ -477,13 +549,13 @@ TEST_CASE("module slots: a refused upload's bytes are taken and dropped, never r
 		CHECK_FALSE(has(r, "slot end"));
 	}
 	// nothing ran: the slot is still there, and the console takes commands again
-	CHECK(has(console(a.b, "o"), "slot 2 accordion "));
+	CHECK(has(console(a.b, "o"), "slot 0 accordion "));
 }
 
 // (the console takes about 64 KB/s: two 256-byte USB buffers, 256 bytes a pass of the main loop;
-// the package is cut to a 64 KB image, whatever this PC's library weighs: 80 KB on Windows,
-// 400 KB on Linux)
-TEST_CASE("module slots: a 64 KB package installs within 2 s of board time and 4 s of the PC's") {
+// this PC's image is cut to 64 KB, whatever its library weighs: 80 KB on Windows, 400 KB on Linux;
+// the package's other sections, another slice's image and the preset files, come with it)
+TEST_CASE("module slots: a package installs at 48 KB/s of board time or more, within 4 s of the PC's") {
 	Store s;
 	Board a(s);
 	Package p(pkg_path("accordion"));
@@ -504,8 +576,8 @@ TEST_CASE("module slots: a 64 KB package installs within 2 s of board time and 4
 	INFO(out);
 	const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 	MESSAGE(pkg.size() << " bytes installed in " << ms << " ms of board time, " << wall << " s of the PC's");
-	CHECK(has(out, "m ok 2 accordion "));
-	CHECK(ms <= 2000);
+	CHECK(has(out, "m ok 0 accordion "));
+	CHECK(static_cast<double>(pkg.size()) / ms >= 48.0 * 1024 / 1000);
 	CHECK(wall < 4.0);
 }
 
@@ -516,7 +588,7 @@ TEST_CASE("module slots: one package for every target: this PC's image installed
 		const std::string r = install(a.b, read_file(pkg_path("accordion_all")));
 		INFO(r);
 		CHECK(has(r, std::string("m begin ok ") + NSC_PACKAGE_TAG));
-		CHECK(has(r, "m ok 2 accordion "));
+		CHECK(has(r, "m ok 0 accordion "));
 	}
 	// it plays as the accordion's own package does: its entries after the compiled-in ones
 	Board a(s);
@@ -541,8 +613,8 @@ TEST_CASE("module slots: a library of a few MB (a sanitizer's build) has room in
 	p.resize(5 * 1024 * 1024); // (more than the host buffers at once: the upload goes in pieces)
 	const std::string r = install(a.b, p.b);
 	INFO(r.substr(r.size() > 200 ? r.size() - 200 : 0));
-	CHECK(has(r, "m ok 2 accordion "));
-	CHECK(has(console(a.b, "o"), "slot 2 accordion "));
-	CHECK(has(console(a.b, "z2"), "m erased 2"));
+	CHECK(has(r, "m ok 0 accordion "));
+	CHECK(has(console(a.b, "o"), "slot 0 accordion "));
+	CHECK(has(console(a.b, "z00"), "m erased 0"));
 	CHECK(console(a.b, "o") == kEmpty);
 }

@@ -1,5 +1,5 @@
-// The virtual board's engine-module slot store (src/synth/module_host.hpp): the board's five
-// bank-2 slots kept in a file (sv_options.module_store, or a temporary one), with the flash's
+// The virtual board's engine-module slot store (src/synth/module_host.hpp): the board's slots kept
+// in a file, each its own erase unit (sv_options.module_store, or a temporary one), with the flash's
 // discipline (erased bytes are 0xff, a word is programmed only onto erased bytes), and the image
 // this board takes: the package's library for this PC (the OS loader relocates it). A slot here is
 // larger than the board's 128 KB sector because a PC library is (100 KB .. a few MB); everything
@@ -53,7 +53,10 @@ public:
 	uint32_t slot_bytes() const override { return kSlotBytes; }
 	uint32_t base(int) const override { return 0; }
 
-	bool erase(int slot) override {
+	int slots_per_sector() const override { return 1; }
+	bool erase_sector(int s) override { return erase(modules::kFirstSlot + s); }
+	// (the slot's part of the file zeroed: erased)
+	bool erase(int slot) {
 		FILE* f = file(true);
 		if (!f || std::fseek(f, 0, SEEK_END) != 0) return false;
 		const long end = std::ftell(f), from = at(slot);

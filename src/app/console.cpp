@@ -123,11 +123,13 @@ __attribute__((noinline)) void install_feed() {
 
 // Stco's first line: what an engine may take on this board (module_host.hpp: the synth's arenas,
 // the stack an engine's call may take, the voices), for a packager and a host to read, not copy:
-// "slot limits hot <bytes> stream <bytes> bulk <bytes> stack <bytes> voices <n> abi <n>"
+// "slot limits hot <bytes> stream <bytes> bulk <bytes> stack <bytes> voices <n> abi <n> image <bytes>"
+// (image: the largest a slot holds, this board's store's)
 void module_limits(BaseSequentialStream* out) {
-	chprintf(out, "slot limits hot %lu stream %lu bulk %lu stack %lu voices %d abi %d\r\n",
+	chprintf(out, "slot limits hot %lu stream %lu bulk %lu stack %lu voices %d abi %d image %lu\r\n",
 	    static_cast<unsigned long>(modules::kStateArena), static_cast<unsigned long>(modules::kFastArena),
-	    static_cast<unsigned long>(modules::kLargeArena), static_cast<unsigned long>(modules::kStackSpare), VOICECOUNT, NSC_ABI);
+	    static_cast<unsigned long>(modules::kLargeArena), static_cast<unsigned long>(modules::kStackSpare), VOICECOUNT, NSC_ABI,
+	    static_cast<unsigned long>(modules::storage().slot_bytes() - modules::kFaultAt));
 }
 
 // The handlers of console::kCommands. Each writes its reply to `o`.
@@ -464,7 +466,7 @@ struct BoardCommands {
 			chprintf(out, "m err busy\r\n");
 			return;
 		}
-		if (!installer.begin(length)) {
+		if (!installer.begin(length, modules::erase_guard())) {
 			chprintf(out, "m err %s\r\n", installer.reason());
 			return;
 		}
@@ -516,16 +518,18 @@ struct BoardCommands {
 		chprintf(out, "slot end\r\n");
 	}
 
-	// Stcz: erase a slot (one digit): "m erased <k>" or "m err <reason>"
+	// Stcz: erase a slot (two digits, Stcz07): "m erased <k>" or "m err <reason>"
 	static void module_erase(Reply& o, const Request& r) {
 		BaseSequentialStream* out = o.stream();
-		const int k = r.payload[0] - '0';
+		const auto digit = [](uint8_t c) { return c >= '0' && c <= '9' ? c - '0' : -100; };
+		const int k = digit(r.payload[0]) * 10 + digit(r.payload[1]);
 		if (installer.status() == modules::Installer::Status::running) {
 			chprintf(out, "m err busy\r\n");
 		} else if (k < modules::kFirstSlot || k >= modules::kFirstSlot + modules::kSlots) {
-			chprintf(out, "m err no slot %c (slots %d..%d)\r\n", r.payload[0] >= 0x20 && r.payload[0] < 0x7f ? r.payload[0] : '?',
-			    modules::kFirstSlot, modules::kFirstSlot + modules::kSlots - 1);
-		} else if (!modules::erase_slot(modules::storage(), k)) {
+			const auto shown = [](uint8_t c) { return c >= 0x20 && c < 0x7f ? static_cast<char>(c) : '?'; };
+			chprintf(out, "m err no slot %c%c (slots %02d..%02d)\r\n", shown(r.payload[0]), shown(r.payload[1]), modules::kFirstSlot,
+			    modules::kFirstSlot + modules::kSlots - 1);
+		} else if (!modules::erase_slot(modules::storage(), k, modules::erase_guard())) {
 			chprintf(out, "m err erase failed\r\n");
 		} else {
 			chprintf(out, "m erased %d\r\n", k);
