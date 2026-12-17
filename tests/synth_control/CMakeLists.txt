@@ -36,7 +36,7 @@ set(STRISO_SYNTH_CONTROL_SCENARIOS
   b15_time_wrap
   sc01_dummy_voices sc02_poly_to_mpe sc02_mpe_to_poly sc02_switch_held sc03_mono_delay
   sc04_toff_stale release_rate tilt_dead_out sc05_pres_hyst sc05_pres_hyst_normal sc06_pingpong sc07_stale_cc74
-  sc08_bend_like_mpe sc09_alt_light sc10_normal_internal sc10_normal_midi_unchanged
+  sc08_bend_like_mpe sc09_alt_light voice_keys_image sc10_normal_internal sc10_normal_midi_unchanged
   sc11_midinote_knob sc11_midinote_preset sc12_flip_offsets sc13_ranges sc14_mcm_zero sc15_pb_in
   sc16_echo sc17_rpn_boot sc18_pedal_channel sc19_poly_pgm sc20_bend_range_key sc21_motion_hyst
   sc22_free_transpose_range sc22_octave_release sc23_panic sc24_knob_y0 sc25_midiparam_first

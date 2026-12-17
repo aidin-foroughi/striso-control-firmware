@@ -114,23 +114,18 @@ def led_hex(r, g, b):
     return '#%02x%02x%02x' % tuple(int(round(v / m * 255)) for v in (r, g, b))
 
 
-# the engines of the board's voice list, each with its colour (its traits' led), in the order the
-# sounds page lists them
-ENGINES = [
-    ('strisy', (40, 40, 40)),
-    ('va', (64, 20, 0)),
-    ('modal', (0, 24, 64)),
-    ('bowed', (64, 0, 0)),
-    ('wind', (0, 64, 0)),
-    ('ep', (40, 0, 64)),
-    ('brass', (64, 40, 0)),
-    ('trumpet', (0, 48, 48)),
-    ('accordion', (64, 16, 36)),
+# the voice keys of the factory layout (config_schema.hpp sGv<key>a): key id -> (engine, its colour)
+VOICE_KEYS = [
+    (18, 'strisy', (40, 40, 40)),
+    (20, 'va', (64, 20, 0)),
+    (22, 'modal', (0, 24, 64)),
+    (24, 'bowed', (64, 0, 0)),
+    (26, 'wind', (0, 64, 0)),
+    (28, 'ep', (40, 0, 64)),
+    (13, 'brass', (64, 40, 0)),
+    (15, 'trumpet', (0, 48, 48)),
+    (16, 'accordion', (64, 16, 36)),
 ]
-ENGINE_RGB = dict(ENGINES)
-# the voice keys of the factory layout (config_schema.hpp sGv<key>a): key id -> (engine, its colour);
-# the other voice keys are blank until an engine is put on one (Striso Live, StcA)
-VOICE_KEYS = [(18, 'strisy', ENGINE_RGB['strisy'])]
 # the card's label where the name is too long for one line
 VOICE_CARD_LINES = {'accordion': ['accor-', 'dion']}
 # awva's voice_*.h NUM_PRESETS / preset names; strisy has no presets
@@ -145,7 +140,7 @@ VOICES = {
     'trumpet': ('trumpet', 'a physical trumpet', ['trumpet']),
     'accordion': ('accordion', 'free reeds and bellows', ['clarinet', 'bassoon', 'piccolo', 'violin', 'musette', 'organ', 'master', 'bandoneon', 'harmonium']),
 }
-VOICE_LED = {eng: led_hex(*rgb) for eng, rgb in ENGINES}
+VOICE_LED = {eng: led_hex(*rgb) for _, eng, rgb in VOICE_KEYS}
 VOICE_LED_NAME = {'strisy': 'white', 'va': 'orange', 'modal': 'blue', 'bowed': 'red',
                   'wind': 'green', 'ep': 'purple', 'brass': 'amber', 'trumpet': 'cyan', 'accordion': 'pink'}
 
@@ -191,8 +186,7 @@ SETTINGS = [
     # 9: mono on/off, the internal synth (led_view.hpp kMonoOn)
     SKey(9, G_SYSTEM, ['Mono'], led=led_hex(0, 0x40, 0x20)),
 ] + [
-    # 18 (strisy); the other voice keys, 10 12 13 14 15 16 20 22 24 26 28, hold an engine once one is
-    # put on them, and are not on the card
+    # 18 20 22 24 26 28 13 15 16 ("future use" on the official v2.2 card)
     SKey(bid, G_VOICE, VOICE_CARD_LINES.get(eng, [VOICES[eng][0]]), led=led_hex(*rgb), knob='preset', bold=(eng == 'strisy'))
     for bid, eng, rgb in VOICE_KEYS
 ] + [
@@ -582,7 +576,7 @@ fork itself, use the issues at %s.</p>
 
 def page_sounds():
     rows = []
-    for eng, rgb in ENGINES:
+    for bid, eng, rgb in VOICE_KEYS:
         name, what, presets = VOICES[eng]
         rows.append('<tr><td>%s</td><td><b>%s</b><br><span class="dim">%s</span></td><td>%s</td></tr>' % (
             swatch(VOICE_LED[eng]), name, what, ', '.join(presets)))
@@ -603,8 +597,6 @@ wine glass); pressure after the strike rubs and sustains.</li>
 <li><b>Virtual analog:</b> saws, sync, a ladder filter and expressive envelopes.</li>
 <li><b>strisy:</b> the original Striso sound, the default at power on.</li>
 </ul>
-<p>From the factory, voice key 18 on the settings card holds strisy. Striso Live puts any engine and preset on a
-voice key; settings + that key then selects it.</p>
 <p>All of them play with <b>10-voice polyphony</b> through <b>stereo master effects</b>: chorus, delay, reverb and
 tremolo. Every voice responds to pressure, strike velocity, tilt and the pedal. Page 4 explains how to pick a
 voice and a preset on the board; the table lists them in the order the up/down LEDs count.</p>

@@ -80,35 +80,6 @@ bool has_flag(const SettingsKey& k, char f) { return k.flags != "-" && k.flags.f
 
 std::string k_cmd(int id) { return std::string("K") + static_cast<char>(id); }
 
-
-// every engine of the voice list on a voice key, as the app puts them there (StcA: the key, the
-// engine's first entry): the built-in's factory key kept, the others on the free keys in order
-void key_every_engine(Board& bd) {
-	std::vector<std::pair<std::string, int>> first; // engine, its first entry
-	for (const std::string& l : lines(bd.cmd("v", 40))) {
-		if (l.size() < 4) continue;
-		const std::string name = l.substr(l.find(' ', 2) + 1);
-		const std::string engine = name.substr(0, name.find(':'));
-		if (first.empty() || first.back().first != engine) first.emplace_back(engine, std::atoi(l.c_str() + 2));
-	}
-	// the voice keys (voice_keys.hpp kKeys); StcX lists only the ones with an engine
-	std::set<int> taken;
-	for (const SettingsKey& k : layout(bd))
-		if (k.group == "voice") taken.insert(k.id);
-	std::vector<int> free;
-	for (int id : {10, 12, 13, 14, 15, 16, 18, 20, 22, 24, 26, 28})
-		if (taken.count(id) == 0) free.push_back(id);
-	size_t f = 0;
-	for (const auto& [engine, entry] : first) {
-		bool keyed = false;
-		for (const SettingsKey& k : layout(bd)) keyed = keyed || (k.group == "voice" && k.engine == engine);
-		if (keyed) continue;
-		REQUIRE(f < free.size());
-		const std::string a = std::string("StcA") + static_cast<char>(free[f++]) + static_cast<char>(entry & 0xff) + static_cast<char>(entry >> 8);
-		REQUIRE(bd.send(a, 40).rfind("A ok", 0) == 0);
-	}
-}
-
 } // namespace
 
 TEST_CASE("state: StcX, the settings-key layout: its k flags are exactly what StcK accepts") {
@@ -130,7 +101,6 @@ TEST_CASE("state: StcX, the settings-key layout: its k flags are exactly what St
 
 TEST_CASE("state: StcX, every voice key's engine is in the voice list (Stcv), every engine has its key") {
 	Board bd;
-	key_every_engine(bd); // (the factory layout has the built-in engine only)
 	std::set<std::string> engines;
 	for (const std::string& l : lines(bd.cmd("v", 40))) {
 		if (l.size() < 4) continue;
@@ -262,7 +232,7 @@ TEST_CASE("state: StcY has every field, its counter is Stcy's, idle reads don't 
 		CHECK_MESSAGE(z.f.count(k) == 1, "no " << k);
 	CHECK(z.f.size() == 23);
 	CHECK(z["mono"] == "0");
-	CHECK(z["voice"] == "0"); // (the first entry at power on)
+	CHECK(z["voice"] == "1");
 	CHECK(z["midi"] == "mpe");
 	CHECK(z["midikey"] == "0");
 	CHECK(z["ch"] == "2");
@@ -363,7 +333,6 @@ TEST_CASE("state: every switch StcK may press changes what StcY shows (or is pan
 	o.flash = reinterpret_cast<const uint8_t*>(data.data());
 	o.flash_len = static_cast<uint32_t>(data.size());
 	Board bd(&o);
-	key_every_engine(bd);
 	const std::vector<SettingsKey> keys = layout(bd);
 	int pressed = 0;
 	for (const SettingsKey& k : keys) {

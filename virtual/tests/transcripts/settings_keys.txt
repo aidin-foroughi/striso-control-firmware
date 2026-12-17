@@ -25,13 +25,13 @@ K err 11
 > StcK\x0C
 K err 12
 > StcK\x0D
-K err 13
+K ok 13
 > StcK\x0E
 K err 14
 > StcK\x0F
-K err 15
+K ok 15
 > StcK\x10
-K err 16
+K ok 16
 > StcK\x11
 K err 17
 > StcK\x12
@@ -39,23 +39,23 @@ K ok 18
 > StcK\x13
 K err 19
 > StcK\x14
-K err 20
+K ok 20
 > StcK\x15
 K err 21
 > StcK\x16
-K err 22
+K ok 22
 > StcK\x17
 K ok 23
 > StcK\x18
-K err 24
+K ok 24
 > StcK\x19
 K ok 25
 > StcK\x1A
-K err 26
+K ok 26
 > StcK\x1B
 K ok 27
 > StcK\x1C
-K err 28
+K ok 28
 > StcK\x1D
 K ok 29
 > StcK\x1E
@@ -139,7 +139,7 @@ K err 68
 > StcKE
 K err 69
 > Stcv
-* 0 strisy
+  0 strisy
   1 va:classic
   2 va:pad
   3 va:lead
@@ -172,7 +172,7 @@ K err 69
   30 wind:oboe
   31 wind:bassoon
   32 wind:flute
-  33 ep:stage
+* 33 ep:stage
   34 ep:suitcase
   35 ep:mk2
   36 ep:dyno

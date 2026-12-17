@@ -10,8 +10,8 @@ control_replay.legato.midimono fb5fd4880f8c666e
 control_replay.legato.mono 0cf3a18a68a46bbb
 control_replay.legato.mpe cca0b595caac39ed
 control_replay.legato.normal 4e1ac54a80d76cbf
-control_replay.settings.keys e5064529af054ab9
-control_replay.settings.leds d17e43dbdc1e955d
+control_replay.settings.keys 103b4a4c6d61b59d
+control_replay.settings.leds 2f256f42c1440ce0
 control_replay.settings.presets ba011f982f0b5cff
 control_replay.staccato.midimono f64b09412de930f8
 control_replay.staccato.mono c3aa87d60c500aec

@@ -2081,7 +2081,21 @@ struct SynthVoiceList {
     }
 };
 
-static voice_keys::Found voice_key_find(int slot) { return voice_keys::find(SynthVoiceList{}, voice_map.slot(slot)); }
+// the key holds its factory engine (config_schema.hpp's defaults: the settings card's layout)
+__attribute__((noinline)) static bool voice_key_factory(int slot) {
+    char factory[voice_keys::kText + 1];
+    voice_keys::read_text(settings::ConfigTable({}, settings::defaults()), voice_keys::config_key(slot, 'a'),
+                          voice_keys::config_key(slot, 'b'), factory);
+    return voice_keys::same(factory, voice_map.slot(slot).engine);
+}
+
+// a key's engine in the voice list; a key on its factory engine where this firmware image hasn't that
+// engine (a single-engine image: every factory key but its own) is a key without one, not "missing"
+static voice_keys::Found voice_key_find(int slot) {
+    const voice_keys::Found f = voice_keys::find(SynthVoiceList{}, voice_map.slot(slot));
+    if (f.state == voice_keys::State::missing && voice_key_factory(slot)) return voice_keys::Found{};
+    return f;
+}
 
 static bool voice_key_plays(voice_keys::State st) { return st == voice_keys::State::ok || st == voice_keys::State::preset; }
 

@@ -1,5 +1,5 @@
 > StcX
-X keys 35
+X keys 43
 X 0 switch midi - - k MPE|MPE MIDI mode|number of MPE voices, 1 to 15
 X 2 switch midi - - k Poly|Normal MIDI mode (all notes on one channel)|MIDI channel, 1 to 16
 X 4 switch midi - - k Mono|MIDI mono: the Mono (glissando) MIDI mode|MIDI channel, 1 to 16
@@ -7,13 +7,21 @@ X 6 dial sens - - - Bend|Pitch bend sensitivity (sideways tilt)|0 to 4, steps of
 X 8 dial sens - - - Tilt|Tilt (forward/back) sensitivity|0 to 3, steps of 1/8
 X 9 switch layout - - k Mono|Mono: one internal voice; each note slurs or re-attacks as played|
 X 11 action layout - - - Flip|Flip the layout 180 degrees (with the glissando button also held: debug mode on/off)|
+X 13 switch voice brass 402800 k brass|Voice: brass|step through its presets (the up/down leds show which)
+X 15 switch voice trumpet 003030 k tpt|Voice: trumpet|step through its presets (the up/down leds show which)
+X 16 switch voice accordion 401024 k accord|Voice: accordion|step through its presets (the up/down leds show which)
 X 17 dial sens - - - Thres|Note-on threshold|how light a touch starts a note (led dial 0 to 15)
 X 18 switch voice strisy 282828 k strisy|Voice: strisy|step through its presets (the up/down leds show which)
 X 19 dial sens - - - Press|Pressure sensitivity|0 to 3, steps of 1/8
+X 20 switch voice va 401400 k va|Voice: va|step through its presets (the up/down leds show which)
 X 21 dial sens - - - Velo|Velocity sensitivity|0 to 2, steps of 1/8
+X 22 switch voice modal 001840 k modal|Voice: modal|step through its presets (the up/down leds show which)
 X 23 switch tuning - - k Pyth|Tuning 3: Pythagorean|fine tuning offset, 1/32 semitone per step
+X 24 switch voice bowed 400000 k bowed|Voice: bowed|step through its presets (the up/down leds show which)
 X 25 switch tuning - - k 5TET|Tuning 4: 5-TET|fine tuning offset, 1/32 semitone per step
+X 26 switch voice wind 004000 k wind|Voice: wind|step through its presets (the up/down leds show which)
 X 27 switch tuning - - k 7TET|Tuning 5: 7-TET|fine tuning offset, 1/32 semitone per step
+X 28 switch voice ep 280040 k ep|Voice: ep|step through its presets (the up/down leds show which)
 X 29 switch tuning - - k BP1|Tuning 6: Bohlen-Pierce 1|fine tuning offset, 1/32 semitone per step
 X 30 switch preset - - k P7|Load settings preset 7|
 X 31 switch tuning - - k BP2|Tuning 7: Bohlen-Pierce 2|fine tuning offset, 1/32 semitone per step
@@ -37,15 +45,15 @@ X 65 action system - - - Cfg|Send the MPE and pitch bend configuration over MIDI
 X 67 action system - - d Reset|System reset: restarts the Striso|
 X end
 > StcY
-Y 1 voice=0 midi=mpe midikey=0 ch=2 voices=10 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 1 voice=1 midi=mpe midikey=0 ch=2 voices=10 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > StcK"
 K ok 34
 > StcY
-Y 1 voice=0 midi=mpe midikey=0 ch=2 voices=10 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 1 voice=1 midi=mpe midikey=0 ch=2 voices=10 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > StcK#
 K ok 35
 > StcY
-Y 2 voice=0 midi=mpe midikey=0 ch=2 voices=6 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.250 thres=0.000 vol=90 sustain=0.252 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 2 voice=1 midi=mpe midikey=0 ch=2 voices=6 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.250 thres=0.000 vol=90 sustain=0.252 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 3F800000 0
@@ -119,7 +127,7 @@ tuning 0 40E00000 41400000 00000000 00AA00 42780000 61
 > StcK%
 K ok 37
 > StcY
-Y 3 voice=0 midi=poly midikey=2 ch=5 voices=6 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=1.500 thres=0.200 vol=100 sustain=1.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
+Y 3 voice=1 midi=poly midikey=2 ch=5 voices=6 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=1.500 thres=0.200 vol=100 sustain=1.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 40000000 0
@@ -193,7 +201,7 @@ tuning 2 40DE50D7 41400000 3E828F5C 0000AA 42780000 61
 > StcK'
 K ok 39
 > StcY
-Y 4 voice=0 midi=midimono midikey=4 ch=2 voices=1 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=1.000 rate=3 alt=0 porta=1 flip=0 led=0000AA updown=0000 mono=0
+Y 4 voice=1 midi=midimono midikey=4 ch=2 voices=1 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=1.000 rate=3 alt=0 porta=1 flip=0 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 40000000 0
@@ -267,7 +275,7 @@ tuning 2 40DE50D7 41400000 3E828F5C 0000AA 42780000 61
 > StcK)
 K ok 41
 > StcY
-Y 5 voice=0 midi=mpe midikey=0 ch=2 voices=15 bend=96 tuning=2 fine=-4800.00 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
+Y 5 voice=1 midi=mpe midikey=0 ch=2 voices=15 bend=96 tuning=2 fine=-4800.00 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 40000000 0
@@ -341,7 +349,7 @@ tuning 2 40DE50D7 41400000 C2400000 0000AA 42780000 61
 > StcK+
 K ok 43
 > StcY
-Y 6 voice=0 midi=mpe midikey=0 ch=1 voices=15 bend=96 tuning=2 fine=12.50 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
+Y 6 voice=1 midi=mpe midikey=0 ch=1 voices=15 bend=96 tuning=2 fine=12.50 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -415,7 +423,7 @@ tuning 2 40DE50D7 41400000 3E000000 0000AA 42780000 61
 > StcK-
 K ok 45
 > StcY
-Y 7 voice=0 midi=mpe midikey=0 ch=2 voices=1 bend=96 tuning=0 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 7 voice=1 midi=mpe midikey=0 ch=2 voices=1 bend=96 tuning=0 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -489,7 +497,7 @@ tuning 0 40E00000 41400000 00000000 00AA00 42780000 61
 > StcK\x1E
 K ok 30
 > StcY
-Y 8 voice=0 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
+Y 8 voice=1 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -563,7 +571,7 @@ tuning 8 40DEF7BD 41400000 3CF5C28F 00AA55 42780000 61
 > StcK 
 K ok 32
 > StcY
-Y 8 voice=0 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
+Y 8 voice=1 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -635,7 +643,63 @@ tuning 8 40DEF7BD 41400000 3CF5C28F 00AA55 42780000 61
 59 A#4 42A390C8 3C319900
 60 B_4 42A5F454 3D3421A6
 > Stcp
-params 0 strisy 0
+params 0 va:classic 56
+0 gain level 3F000000 40A00000 40133333 0
+1 pres_lin level 00000000 3F800000 3E99999A 0
+2 pres_sq level 00000000 3FC00000 3F333333 0
+3 pres_hz level 3F800000 43480000 428C0000 0
+4 hold_decay level 3BA3D70A 3F800000 3D3851EC 0
+5 release release 3CA3D70A 40800000 3DCCCCCD 0
+6 rel_pedal release 00000000 40C00000 4039999A 0
+7 rel_speed release 00000000 41000000 40400000 0
+8 acc_level accent 00000000 40200000 3F400000 0
+9 acc_decay accent 3BA3D70A 3ECCCCCD 3D23D70A 0
+10 acc_key accent 00000000 3D75C28F 3CE38E39 0
+11 acc_cutoff accent 00000000 42400000 41E00000 0
+12 acc_drive accent 00000000 40000000 3F333333 0
+13 acc_sync accent 00000000 41C00000 41200000 0
+14 acc_pitch accent BF800000 3F800000 00000000 0
+15 cut_base filter C1A00000 42A00000 41D00000 0
+16 cut_key filter 00000000 3F99999A 3F400000 0
+17 cut_env filter 00000000 42A00000 42380000 0
+18 cut_back filter C1C00000 41C00000 41100000 0
+19 cut_fwd filter C1C00000 41C00000 40A00000 0
+20 res filter 00000000 3F7AE148 3E4CCCCD 0
+21 res_back filter BF000000 3F7AE148 3F3851EC 0
+22 res_fwd filter BF000000 3F7AE148 3DA3D70A 0
+23 bass_comp filter 00000000 3F800000 3EE66666 0
+24 drive filter 3DCCCCCD 40400000 3F19999A 0
+25 drive_env filter 00000000 40400000 3F666666 0
+26 saw osc 00000000 3F800000 3F000000 0
+27 saw_back osc 00000000 3F800000 3F400000 0
+28 saw_fwd osc 00000000 3F800000 3F266666 0
+29 saw2 osc 00000000 3F800000 3EB851EC 0
+30 saw2_back osc 00000000 3F800000 3F000000 0
+31 saw2_fwd osc 00000000 3F800000 3F19999A 0
+32 saw2_detune osc BF000000 3F000000 3D8F5C29 0
+33 pulse osc 00000000 3F800000 00000000 0
+34 pulse_back osc 00000000 3F800000 3EE66666 0
+35 pwm osc 00000000 3ECCCCCD 3E051EB8 0
+36 pwm_hz osc 3D4CCCCD 41000000 3EBD70A4 0
+37 sub osc 00000000 3F800000 3F000000 0
+38 sub_base osc 00000000 3F800000 3E4CCCCD 0
+39 sub_back osc 00000000 3F800000 3E800000 0
+40 sub_fwd osc 00000000 3F800000 3F19999A 0
+41 b_sync osc 00000000 3F800000 3F800000 2
+42 b_level osc 00000000 3F800000 00000000 0
+43 b_fwd osc 00000000 3F800000 3F000000 0
+44 b_detune osc BF000000 3F000000 00000000 0
+45 sync osc 00000000 41C00000 40A00000 0
+46 sync_fwd osc 00000000 41C00000 41400000 0
+47 sync_env osc 00000000 41C00000 41100000 0
+48 tilt_home osc BF800000 3F800000 00000000 0
+49 drift mod 00000000 3E99999A 3CF5C28F 0
+50 saw2_drift mod 00000000 3E99999A 3CCCCCCD 0
+51 cut_drift mod 00000000 40000000 3E99999A 0
+52 gyro_chorus mod 00000000 3F800000 3E6147AE 0
+53 vibrato mod 00000000 3FC00000 3EB33333 0
+54 vib_hz mod 3F800000 41100000 40A9999A 0
+55 life mod 00000000 3F800000 00000000 0
 > Stcf
 params 1 fx 28
 0 drive drive 00000000 3F800000 00000000 0
@@ -732,11 +796,11 @@ params 3 keys 61
 > StcK$
 K ok 36
 > StcY
-Y 9 voice=0 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=1 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=123456 updown=0000 mono=0
+Y 9 voice=1 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=1 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=123456 updown=0000 mono=0
 > StcK#
 K ok 35
 > StcY
-Y 10 voice=0 midi=mpe midikey=0 ch=2 voices=6 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.250 thres=0.000 vol=90 sustain=0.252 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 10 voice=1 midi=mpe midikey=0 ch=2 voices=6 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.250 thres=0.000 vol=90 sustain=0.252 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 3F800000 0
@@ -810,7 +874,7 @@ tuning 0 40E00000 41400000 00000000 00AA00 42780000 61
 > StcK%
 K ok 37
 > StcY
-Y 11 voice=0 midi=poly midikey=2 ch=5 voices=6 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=1.500 thres=0.200 vol=100 sustain=1.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
+Y 11 voice=1 midi=poly midikey=2 ch=5 voices=6 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=1.500 thres=0.200 vol=100 sustain=1.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 40000000 0
@@ -884,7 +948,7 @@ tuning 2 40DE50D7 41400000 3E828F5C 0000AA 42780000 61
 > StcK'
 K ok 39
 > StcY
-Y 12 voice=0 midi=midimono midikey=4 ch=2 voices=1 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=1.000 rate=3 alt=0 porta=1 flip=0 led=0000AA updown=0000 mono=0
+Y 12 voice=1 midi=midimono midikey=4 ch=2 voices=1 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=1.000 rate=3 alt=0 porta=1 flip=0 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 40000000 0
@@ -958,7 +1022,7 @@ tuning 2 40DE50D7 41400000 3E828F5C 0000AA 42780000 61
 > StcK)
 K ok 41
 > StcY
-Y 13 voice=0 midi=mpe midikey=0 ch=2 voices=15 bend=96 tuning=2 fine=-4800.00 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
+Y 13 voice=1 midi=mpe midikey=0 ch=2 voices=15 bend=96 tuning=2 fine=-4800.00 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 40000000 0
@@ -1032,7 +1096,7 @@ tuning 2 40DE50D7 41400000 C2400000 0000AA 42780000 61
 > StcK+
 K ok 43
 > StcY
-Y 14 voice=0 midi=mpe midikey=0 ch=1 voices=15 bend=96 tuning=2 fine=12.50 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
+Y 14 voice=1 midi=mpe midikey=0 ch=1 voices=15 bend=96 tuning=2 fine=12.50 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -1106,7 +1170,7 @@ tuning 2 40DE50D7 41400000 3E000000 0000AA 42780000 61
 > StcK-
 K ok 45
 > StcY
-Y 15 voice=0 midi=mpe midikey=0 ch=2 voices=1 bend=96 tuning=0 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 15 voice=1 midi=mpe midikey=0 ch=2 voices=1 bend=96 tuning=0 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -1180,7 +1244,7 @@ tuning 0 40E00000 41400000 00000000 00AA00 42780000 61
 > StcK\x1E
 K ok 30
 > StcY
-Y 16 voice=0 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
+Y 16 voice=1 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -1254,7 +1318,7 @@ tuning 8 40DEF7BD 41400000 3CF5C28F 00AA55 42780000 61
 > StcK 
 K ok 32
 > StcY
-Y 16 voice=0 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
+Y 16 voice=1 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -1326,7 +1390,63 @@ tuning 8 40DEF7BD 41400000 3CF5C28F 00AA55 42780000 61
 59 A#4 42A390C8 3C319900
 60 B_4 42A5F454 3D3421A6
 > Stcp
-params 0 strisy 0
+params 0 va:classic 56
+0 gain level 3F000000 40A00000 40133333 0
+1 pres_lin level 00000000 3F800000 3E99999A 0
+2 pres_sq level 00000000 3FC00000 3F333333 0
+3 pres_hz level 3F800000 43480000 428C0000 0
+4 hold_decay level 3BA3D70A 3F800000 3D3851EC 0
+5 release release 3CA3D70A 40800000 3DCCCCCD 0
+6 rel_pedal release 00000000 40C00000 4039999A 0
+7 rel_speed release 00000000 41000000 40400000 0
+8 acc_level accent 00000000 40200000 3F400000 0
+9 acc_decay accent 3BA3D70A 3ECCCCCD 3D23D70A 0
+10 acc_key accent 00000000 3D75C28F 3CE38E39 0
+11 acc_cutoff accent 00000000 42400000 41E00000 0
+12 acc_drive accent 00000000 40000000 3F333333 0
+13 acc_sync accent 00000000 41C00000 41200000 0
+14 acc_pitch accent BF800000 3F800000 00000000 0
+15 cut_base filter C1A00000 42A00000 41D00000 0
+16 cut_key filter 00000000 3F99999A 3F400000 0
+17 cut_env filter 00000000 42A00000 42380000 0
+18 cut_back filter C1C00000 41C00000 41100000 0
+19 cut_fwd filter C1C00000 41C00000 40A00000 0
+20 res filter 00000000 3F7AE148 3E4CCCCD 0
+21 res_back filter BF000000 3F7AE148 3F3851EC 0
+22 res_fwd filter BF000000 3F7AE148 3DA3D70A 0
+23 bass_comp filter 00000000 3F800000 3EE66666 0
+24 drive filter 3DCCCCCD 40400000 3F19999A 0
+25 drive_env filter 00000000 40400000 3F666666 0
+26 saw osc 00000000 3F800000 3F000000 0
+27 saw_back osc 00000000 3F800000 3F400000 0
+28 saw_fwd osc 00000000 3F800000 3F266666 0
+29 saw2 osc 00000000 3F800000 3EB851EC 0
+30 saw2_back osc 00000000 3F800000 3F000000 0
+31 saw2_fwd osc 00000000 3F800000 3F19999A 0
+32 saw2_detune osc BF000000 3F000000 3D8F5C29 0
+33 pulse osc 00000000 3F800000 00000000 0
+34 pulse_back osc 00000000 3F800000 3EE66666 0
+35 pwm osc 00000000 3ECCCCCD 3E051EB8 0
+36 pwm_hz osc 3D4CCCCD 41000000 3EBD70A4 0
+37 sub osc 00000000 3F800000 3F000000 0
+38 sub_base osc 00000000 3F800000 3E4CCCCD 0
+39 sub_back osc 00000000 3F800000 3E800000 0
+40 sub_fwd osc 00000000 3F800000 3F19999A 0
+41 b_sync osc 00000000 3F800000 3F800000 2
+42 b_level osc 00000000 3F800000 00000000 0
+43 b_fwd osc 00000000 3F800000 3F000000 0
+44 b_detune osc BF000000 3F000000 00000000 0
+45 sync osc 00000000 41C00000 40A00000 0
+46 sync_fwd osc 00000000 41C00000 41400000 0
+47 sync_env osc 00000000 41C00000 41100000 0
+48 tilt_home osc BF800000 3F800000 00000000 0
+49 drift mod 00000000 3E99999A 3CF5C28F 0
+50 saw2_drift mod 00000000 3E99999A 3CCCCCCD 0
+51 cut_drift mod 00000000 40000000 3E99999A 0
+52 gyro_chorus mod 00000000 3F800000 3E6147AE 0
+53 vibrato mod 00000000 3FC00000 3EB33333 0
+54 vib_hz mod 3F800000 41100000 40A9999A 0
+55 life mod 00000000 3F800000 00000000 0
 > Stcf
 params 1 fx 28
 0 drive drive 00000000 3F800000 00000000 0
@@ -1423,11 +1543,11 @@ params 3 keys 61
 > StcK&
 K ok 38
 > StcY
-Y 17 voice=0 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=2 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=0000AA updown=0000 mono=0
+Y 17 voice=1 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=2 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=0000AA updown=0000 mono=0
 > StcK#
 K ok 35
 > StcY
-Y 18 voice=0 midi=mpe midikey=0 ch=2 voices=6 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.250 thres=0.000 vol=90 sustain=0.252 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 18 voice=1 midi=mpe midikey=0 ch=2 voices=6 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.250 thres=0.000 vol=90 sustain=0.252 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 3F800000 0
@@ -1501,7 +1621,7 @@ tuning 0 40E00000 41400000 00000000 00AA00 42780000 61
 > StcK%
 K ok 37
 > StcY
-Y 19 voice=0 midi=poly midikey=2 ch=5 voices=6 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=1.500 thres=0.200 vol=100 sustain=1.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
+Y 19 voice=1 midi=poly midikey=2 ch=5 voices=6 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=1.500 thres=0.200 vol=100 sustain=1.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 40000000 0
@@ -1575,7 +1695,7 @@ tuning 2 40DE50D7 41400000 3E828F5C 0000AA 42780000 61
 > StcK'
 K ok 39
 > StcY
-Y 20 voice=0 midi=midimono midikey=4 ch=2 voices=1 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=1.000 rate=3 alt=0 porta=1 flip=0 led=0000AA updown=0000 mono=0
+Y 20 voice=1 midi=midimono midikey=4 ch=2 voices=1 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=1.000 rate=3 alt=0 porta=1 flip=0 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 40000000 0
@@ -1649,7 +1769,7 @@ tuning 2 40DE50D7 41400000 3E828F5C 0000AA 42780000 61
 > StcK)
 K ok 41
 > StcY
-Y 21 voice=0 midi=mpe midikey=0 ch=2 voices=15 bend=96 tuning=2 fine=-4800.00 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
+Y 21 voice=1 midi=mpe midikey=0 ch=2 voices=15 bend=96 tuning=2 fine=-4800.00 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 40000000 0
@@ -1723,7 +1843,7 @@ tuning 2 40DE50D7 41400000 C2400000 0000AA 42780000 61
 > StcK+
 K ok 43
 > StcY
-Y 22 voice=0 midi=mpe midikey=0 ch=1 voices=15 bend=96 tuning=2 fine=12.50 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
+Y 22 voice=1 midi=mpe midikey=0 ch=1 voices=15 bend=96 tuning=2 fine=12.50 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -1797,7 +1917,7 @@ tuning 2 40DE50D7 41400000 3E000000 0000AA 42780000 61
 > StcK-
 K ok 45
 > StcY
-Y 23 voice=0 midi=mpe midikey=0 ch=2 voices=1 bend=96 tuning=0 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 23 voice=1 midi=mpe midikey=0 ch=2 voices=1 bend=96 tuning=0 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -1871,7 +1991,7 @@ tuning 0 40E00000 41400000 00000000 00AA00 42780000 61
 > StcK\x1E
 K ok 30
 > StcY
-Y 24 voice=0 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
+Y 24 voice=1 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -1945,7 +2065,7 @@ tuning 8 40DEF7BD 41400000 3CF5C28F 00AA55 42780000 61
 > StcK 
 K ok 32
 > StcY
-Y 24 voice=0 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
+Y 24 voice=1 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -2017,7 +2137,63 @@ tuning 8 40DEF7BD 41400000 3CF5C28F 00AA55 42780000 61
 59 A#4 42A390C8 3C319900
 60 B_4 42A5F454 3D3421A6
 > Stcp
-params 0 strisy 0
+params 0 va:classic 56
+0 gain level 3F000000 40A00000 40133333 0
+1 pres_lin level 00000000 3F800000 3E99999A 0
+2 pres_sq level 00000000 3FC00000 3F333333 0
+3 pres_hz level 3F800000 43480000 428C0000 0
+4 hold_decay level 3BA3D70A 3F800000 3D3851EC 0
+5 release release 3CA3D70A 40800000 3DCCCCCD 0
+6 rel_pedal release 00000000 40C00000 4039999A 0
+7 rel_speed release 00000000 41000000 40400000 0
+8 acc_level accent 00000000 40200000 3F400000 0
+9 acc_decay accent 3BA3D70A 3ECCCCCD 3D23D70A 0
+10 acc_key accent 00000000 3D75C28F 3CE38E39 0
+11 acc_cutoff accent 00000000 42400000 41E00000 0
+12 acc_drive accent 00000000 40000000 3F333333 0
+13 acc_sync accent 00000000 41C00000 41200000 0
+14 acc_pitch accent BF800000 3F800000 00000000 0
+15 cut_base filter C1A00000 42A00000 41D00000 0
+16 cut_key filter 00000000 3F99999A 3F400000 0
+17 cut_env filter 00000000 42A00000 42380000 0
+18 cut_back filter C1C00000 41C00000 41100000 0
+19 cut_fwd filter C1C00000 41C00000 40A00000 0
+20 res filter 00000000 3F7AE148 3E4CCCCD 0
+21 res_back filter BF000000 3F7AE148 3F3851EC 0
+22 res_fwd filter BF000000 3F7AE148 3DA3D70A 0
+23 bass_comp filter 00000000 3F800000 3EE66666 0
+24 drive filter 3DCCCCCD 40400000 3F19999A 0
+25 drive_env filter 00000000 40400000 3F666666 0
+26 saw osc 00000000 3F800000 3F000000 0
+27 saw_back osc 00000000 3F800000 3F400000 0
+28 saw_fwd osc 00000000 3F800000 3F266666 0
+29 saw2 osc 00000000 3F800000 3EB851EC 0
+30 saw2_back osc 00000000 3F800000 3F000000 0
+31 saw2_fwd osc 00000000 3F800000 3F19999A 0
+32 saw2_detune osc BF000000 3F000000 3D8F5C29 0
+33 pulse osc 00000000 3F800000 00000000 0
+34 pulse_back osc 00000000 3F800000 3EE66666 0
+35 pwm osc 00000000 3ECCCCCD 3E051EB8 0
+36 pwm_hz osc 3D4CCCCD 41000000 3EBD70A4 0
+37 sub osc 00000000 3F800000 3F000000 0
+38 sub_base osc 00000000 3F800000 3E4CCCCD 0
+39 sub_back osc 00000000 3F800000 3E800000 0
+40 sub_fwd osc 00000000 3F800000 3F19999A 0
+41 b_sync osc 00000000 3F800000 3F800000 2
+42 b_level osc 00000000 3F800000 00000000 0
+43 b_fwd osc 00000000 3F800000 3F000000 0
+44 b_detune osc BF000000 3F000000 00000000 0
+45 sync osc 00000000 41C00000 40A00000 0
+46 sync_fwd osc 00000000 41C00000 41400000 0
+47 sync_env osc 00000000 41C00000 41100000 0
+48 tilt_home osc BF800000 3F800000 00000000 0
+49 drift mod 00000000 3E99999A 3CF5C28F 0
+50 saw2_drift mod 00000000 3E99999A 3CCCCCCD 0
+51 cut_drift mod 00000000 40000000 3E99999A 0
+52 gyro_chorus mod 00000000 3F800000 3E6147AE 0
+53 vibrato mod 00000000 3FC00000 3EB33333 0
+54 vib_hz mod 3F800000 41100000 40A9999A 0
+55 life mod 00000000 3F800000 00000000 0
 > Stcf
 params 1 fx 28
 0 drive drive 00000000 3F800000 00000000 0
@@ -2114,11 +2290,11 @@ params 3 keys 61
 > StcK\x17
 K ok 23
 > StcY
-Y 25 voice=0 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=3 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=555500 updown=0000 mono=0
+Y 25 voice=1 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=3 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=555500 updown=0000 mono=0
 > StcK#
 K ok 35
 > StcY
-Y 26 voice=0 midi=mpe midikey=0 ch=2 voices=6 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.250 thres=0.000 vol=90 sustain=0.252 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 26 voice=1 midi=mpe midikey=0 ch=2 voices=6 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.250 thres=0.000 vol=90 sustain=0.252 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 3F800000 0
@@ -2192,7 +2368,7 @@ tuning 0 40E00000 41400000 00000000 00AA00 42780000 61
 > StcK%
 K ok 37
 > StcY
-Y 27 voice=0 midi=poly midikey=2 ch=5 voices=6 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=1.500 thres=0.200 vol=100 sustain=1.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
+Y 27 voice=1 midi=poly midikey=2 ch=5 voices=6 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=1.500 thres=0.200 vol=100 sustain=1.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 40000000 0
@@ -2266,7 +2442,7 @@ tuning 2 40DE50D7 41400000 3E828F5C 0000AA 42780000 61
 > StcK'
 K ok 39
 > StcY
-Y 28 voice=0 midi=midimono midikey=4 ch=2 voices=1 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=1.000 rate=3 alt=0 porta=1 flip=0 led=0000AA updown=0000 mono=0
+Y 28 voice=1 midi=midimono midikey=4 ch=2 voices=1 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=1.000 rate=3 alt=0 porta=1 flip=0 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 40000000 0
@@ -2340,7 +2516,7 @@ tuning 2 40DE50D7 41400000 3E828F5C 0000AA 42780000 61
 > StcK)
 K ok 41
 > StcY
-Y 29 voice=0 midi=mpe midikey=0 ch=2 voices=15 bend=96 tuning=2 fine=-4800.00 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
+Y 29 voice=1 midi=mpe midikey=0 ch=2 voices=15 bend=96 tuning=2 fine=-4800.00 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 40000000 0
@@ -2414,7 +2590,7 @@ tuning 2 40DE50D7 41400000 C2400000 0000AA 42780000 61
 > StcK+
 K ok 43
 > StcY
-Y 30 voice=0 midi=mpe midikey=0 ch=1 voices=15 bend=96 tuning=2 fine=12.50 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
+Y 30 voice=1 midi=mpe midikey=0 ch=1 voices=15 bend=96 tuning=2 fine=12.50 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -2488,7 +2664,7 @@ tuning 2 40DE50D7 41400000 3E000000 0000AA 42780000 61
 > StcK-
 K ok 45
 > StcY
-Y 31 voice=0 midi=mpe midikey=0 ch=2 voices=1 bend=96 tuning=0 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 31 voice=1 midi=mpe midikey=0 ch=2 voices=1 bend=96 tuning=0 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -2562,7 +2738,7 @@ tuning 0 40E00000 41400000 00000000 00AA00 42780000 61
 > StcK\x1E
 K ok 30
 > StcY
-Y 32 voice=0 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
+Y 32 voice=1 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -2636,7 +2812,7 @@ tuning 8 40DEF7BD 41400000 3CF5C28F 00AA55 42780000 61
 > StcK 
 K ok 32
 > StcY
-Y 32 voice=0 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
+Y 32 voice=1 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -2708,7 +2884,63 @@ tuning 8 40DEF7BD 41400000 3CF5C28F 00AA55 42780000 61
 59 A#4 42A390C8 3C319900
 60 B_4 42A5F454 3D3421A6
 > Stcp
-params 0 strisy 0
+params 0 va:classic 56
+0 gain level 3F000000 40A00000 40133333 0
+1 pres_lin level 00000000 3F800000 3E99999A 0
+2 pres_sq level 00000000 3FC00000 3F333333 0
+3 pres_hz level 3F800000 43480000 428C0000 0
+4 hold_decay level 3BA3D70A 3F800000 3D3851EC 0
+5 release release 3CA3D70A 40800000 3DCCCCCD 0
+6 rel_pedal release 00000000 40C00000 4039999A 0
+7 rel_speed release 00000000 41000000 40400000 0
+8 acc_level accent 00000000 40200000 3F400000 0
+9 acc_decay accent 3BA3D70A 3ECCCCCD 3D23D70A 0
+10 acc_key accent 00000000 3D75C28F 3CE38E39 0
+11 acc_cutoff accent 00000000 42400000 41E00000 0
+12 acc_drive accent 00000000 40000000 3F333333 0
+13 acc_sync accent 00000000 41C00000 41200000 0
+14 acc_pitch accent BF800000 3F800000 00000000 0
+15 cut_base filter C1A00000 42A00000 41D00000 0
+16 cut_key filter 00000000 3F99999A 3F400000 0
+17 cut_env filter 00000000 42A00000 42380000 0
+18 cut_back filter C1C00000 41C00000 41100000 0
+19 cut_fwd filter C1C00000 41C00000 40A00000 0
+20 res filter 00000000 3F7AE148 3E4CCCCD 0
+21 res_back filter BF000000 3F7AE148 3F3851EC 0
+22 res_fwd filter BF000000 3F7AE148 3DA3D70A 0
+23 bass_comp filter 00000000 3F800000 3EE66666 0
+24 drive filter 3DCCCCCD 40400000 3F19999A 0
+25 drive_env filter 00000000 40400000 3F666666 0
+26 saw osc 00000000 3F800000 3F000000 0
+27 saw_back osc 00000000 3F800000 3F400000 0
+28 saw_fwd osc 00000000 3F800000 3F266666 0
+29 saw2 osc 00000000 3F800000 3EB851EC 0
+30 saw2_back osc 00000000 3F800000 3F000000 0
+31 saw2_fwd osc 00000000 3F800000 3F19999A 0
+32 saw2_detune osc BF000000 3F000000 3D8F5C29 0
+33 pulse osc 00000000 3F800000 00000000 0
+34 pulse_back osc 00000000 3F800000 3EE66666 0
+35 pwm osc 00000000 3ECCCCCD 3E051EB8 0
+36 pwm_hz osc 3D4CCCCD 41000000 3EBD70A4 0
+37 sub osc 00000000 3F800000 3F000000 0
+38 sub_base osc 00000000 3F800000 3E4CCCCD 0
+39 sub_back osc 00000000 3F800000 3E800000 0
+40 sub_fwd osc 00000000 3F800000 3F19999A 0
+41 b_sync osc 00000000 3F800000 3F800000 2
+42 b_level osc 00000000 3F800000 00000000 0
+43 b_fwd osc 00000000 3F800000 3F000000 0
+44 b_detune osc BF000000 3F000000 00000000 0
+45 sync osc 00000000 41C00000 40A00000 0
+46 sync_fwd osc 00000000 41C00000 41400000 0
+47 sync_env osc 00000000 41C00000 41100000 0
+48 tilt_home osc BF800000 3F800000 00000000 0
+49 drift mod 00000000 3E99999A 3CF5C28F 0
+50 saw2_drift mod 00000000 3E99999A 3CCCCCCD 0
+51 cut_drift mod 00000000 40000000 3E99999A 0
+52 gyro_chorus mod 00000000 3F800000 3E6147AE 0
+53 vibrato mod 00000000 3FC00000 3EB33333 0
+54 vib_hz mod 3F800000 41100000 40A9999A 0
+55 life mod 00000000 3F800000 00000000 0
 > Stcf
 params 1 fx 28
 0 drive drive 00000000 3F800000 00000000 0
@@ -2805,11 +3037,11 @@ params 3 keys 61
 > StcK\x19
 K ok 25
 > StcY
-Y 33 voice=0 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=4 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=AA0000 updown=0000 mono=0
+Y 33 voice=1 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=4 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=AA0000 updown=0000 mono=0
 > StcK#
 K ok 35
 > StcY
-Y 34 voice=0 midi=mpe midikey=0 ch=2 voices=6 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.250 thres=0.000 vol=90 sustain=0.252 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 34 voice=1 midi=mpe midikey=0 ch=2 voices=6 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.250 thres=0.000 vol=90 sustain=0.252 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 3F800000 0
@@ -2883,7 +3115,7 @@ tuning 0 40E00000 41400000 00000000 00AA00 42780000 61
 > StcK%
 K ok 37
 > StcY
-Y 35 voice=0 midi=poly midikey=2 ch=5 voices=6 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=1.500 thres=0.200 vol=100 sustain=1.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
+Y 35 voice=1 midi=poly midikey=2 ch=5 voices=6 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=1.500 thres=0.200 vol=100 sustain=1.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 40000000 0
@@ -2957,7 +3189,7 @@ tuning 2 40DE50D7 41400000 3E828F5C 0000AA 42780000 61
 > StcK'
 K ok 39
 > StcY
-Y 36 voice=0 midi=midimono midikey=4 ch=2 voices=1 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=1.000 rate=3 alt=0 porta=1 flip=0 led=0000AA updown=0000 mono=0
+Y 36 voice=1 midi=midimono midikey=4 ch=2 voices=1 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=1.000 rate=3 alt=0 porta=1 flip=0 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 40000000 0
@@ -3031,7 +3263,7 @@ tuning 2 40DE50D7 41400000 3E828F5C 0000AA 42780000 61
 > StcK)
 K ok 41
 > StcY
-Y 37 voice=0 midi=mpe midikey=0 ch=2 voices=15 bend=96 tuning=2 fine=-4800.00 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
+Y 37 voice=1 midi=mpe midikey=0 ch=2 voices=15 bend=96 tuning=2 fine=-4800.00 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 40000000 0
@@ -3105,7 +3337,7 @@ tuning 2 40DE50D7 41400000 C2400000 0000AA 42780000 61
 > StcK+
 K ok 43
 > StcY
-Y 38 voice=0 midi=mpe midikey=0 ch=1 voices=15 bend=96 tuning=2 fine=12.50 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
+Y 38 voice=1 midi=mpe midikey=0 ch=1 voices=15 bend=96 tuning=2 fine=12.50 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -3179,7 +3411,7 @@ tuning 2 40DE50D7 41400000 3E000000 0000AA 42780000 61
 > StcK-
 K ok 45
 > StcY
-Y 39 voice=0 midi=mpe midikey=0 ch=2 voices=1 bend=96 tuning=0 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 39 voice=1 midi=mpe midikey=0 ch=2 voices=1 bend=96 tuning=0 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -3253,7 +3485,7 @@ tuning 0 40E00000 41400000 00000000 00AA00 42780000 61
 > StcK\x1E
 K ok 30
 > StcY
-Y 40 voice=0 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
+Y 40 voice=1 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -3327,7 +3559,7 @@ tuning 8 40DEF7BD 41400000 3CF5C28F 00AA55 42780000 61
 > StcK 
 K ok 32
 > StcY
-Y 40 voice=0 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
+Y 40 voice=1 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -3399,7 +3631,63 @@ tuning 8 40DEF7BD 41400000 3CF5C28F 00AA55 42780000 61
 59 A#4 42A390C8 3C319900
 60 B_4 42A5F454 3D3421A6
 > Stcp
-params 0 strisy 0
+params 0 va:classic 56
+0 gain level 3F000000 40A00000 40133333 0
+1 pres_lin level 00000000 3F800000 3E99999A 0
+2 pres_sq level 00000000 3FC00000 3F333333 0
+3 pres_hz level 3F800000 43480000 428C0000 0
+4 hold_decay level 3BA3D70A 3F800000 3D3851EC 0
+5 release release 3CA3D70A 40800000 3DCCCCCD 0
+6 rel_pedal release 00000000 40C00000 4039999A 0
+7 rel_speed release 00000000 41000000 40400000 0
+8 acc_level accent 00000000 40200000 3F400000 0
+9 acc_decay accent 3BA3D70A 3ECCCCCD 3D23D70A 0
+10 acc_key accent 00000000 3D75C28F 3CE38E39 0
+11 acc_cutoff accent 00000000 42400000 41E00000 0
+12 acc_drive accent 00000000 40000000 3F333333 0
+13 acc_sync accent 00000000 41C00000 41200000 0
+14 acc_pitch accent BF800000 3F800000 00000000 0
+15 cut_base filter C1A00000 42A00000 41D00000 0
+16 cut_key filter 00000000 3F99999A 3F400000 0
+17 cut_env filter 00000000 42A00000 42380000 0
+18 cut_back filter C1C00000 41C00000 41100000 0
+19 cut_fwd filter C1C00000 41C00000 40A00000 0
+20 res filter 00000000 3F7AE148 3E4CCCCD 0
+21 res_back filter BF000000 3F7AE148 3F3851EC 0
+22 res_fwd filter BF000000 3F7AE148 3DA3D70A 0
+23 bass_comp filter 00000000 3F800000 3EE66666 0
+24 drive filter 3DCCCCCD 40400000 3F19999A 0
+25 drive_env filter 00000000 40400000 3F666666 0
+26 saw osc 00000000 3F800000 3F000000 0
+27 saw_back osc 00000000 3F800000 3F400000 0
+28 saw_fwd osc 00000000 3F800000 3F266666 0
+29 saw2 osc 00000000 3F800000 3EB851EC 0
+30 saw2_back osc 00000000 3F800000 3F000000 0
+31 saw2_fwd osc 00000000 3F800000 3F19999A 0
+32 saw2_detune osc BF000000 3F000000 3D8F5C29 0
+33 pulse osc 00000000 3F800000 00000000 0
+34 pulse_back osc 00000000 3F800000 3EE66666 0
+35 pwm osc 00000000 3ECCCCCD 3E051EB8 0
+36 pwm_hz osc 3D4CCCCD 41000000 3EBD70A4 0
+37 sub osc 00000000 3F800000 3F000000 0
+38 sub_base osc 00000000 3F800000 3E4CCCCD 0
+39 sub_back osc 00000000 3F800000 3E800000 0
+40 sub_fwd osc 00000000 3F800000 3F19999A 0
+41 b_sync osc 00000000 3F800000 3F800000 2
+42 b_level osc 00000000 3F800000 00000000 0
+43 b_fwd osc 00000000 3F800000 3F000000 0
+44 b_detune osc BF000000 3F000000 00000000 0
+45 sync osc 00000000 41C00000 40A00000 0
+46 sync_fwd osc 00000000 41C00000 41400000 0
+47 sync_env osc 00000000 41C00000 41100000 0
+48 tilt_home osc BF800000 3F800000 00000000 0
+49 drift mod 00000000 3E99999A 3CF5C28F 0
+50 saw2_drift mod 00000000 3E99999A 3CCCCCCD 0
+51 cut_drift mod 00000000 40000000 3E99999A 0
+52 gyro_chorus mod 00000000 3F800000 3E6147AE 0
+53 vibrato mod 00000000 3FC00000 3EB33333 0
+54 vib_hz mod 3F800000 41100000 40A9999A 0
+55 life mod 00000000 3F800000 00000000 0
 > Stcf
 params 1 fx 28
 0 drive drive 00000000 3F800000 00000000 0
@@ -3496,11 +3784,11 @@ params 3 keys 61
 > StcK\x1B
 K ok 27
 > StcY
-Y 41 voice=0 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=5 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=550055 updown=0000 mono=0
+Y 41 voice=1 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=5 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=550055 updown=0000 mono=0
 > StcK#
 K ok 35
 > StcY
-Y 42 voice=0 midi=mpe midikey=0 ch=2 voices=6 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.250 thres=0.000 vol=90 sustain=0.252 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 42 voice=1 midi=mpe midikey=0 ch=2 voices=6 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.250 thres=0.000 vol=90 sustain=0.252 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 3F800000 0
@@ -3574,7 +3862,7 @@ tuning 0 40E00000 41400000 00000000 00AA00 42780000 61
 > StcK%
 K ok 37
 > StcY
-Y 43 voice=0 midi=poly midikey=2 ch=5 voices=6 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=1.500 thres=0.200 vol=100 sustain=1.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
+Y 43 voice=1 midi=poly midikey=2 ch=5 voices=6 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=1.500 thres=0.200 vol=100 sustain=1.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 40000000 0
@@ -3648,7 +3936,7 @@ tuning 2 40DE50D7 41400000 3E828F5C 0000AA 42780000 61
 > StcK'
 K ok 39
 > StcY
-Y 44 voice=0 midi=midimono midikey=4 ch=2 voices=1 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=1.000 rate=3 alt=0 porta=1 flip=0 led=0000AA updown=0000 mono=0
+Y 44 voice=1 midi=midimono midikey=4 ch=2 voices=1 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=1.000 rate=3 alt=0 porta=1 flip=0 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 40000000 0
@@ -3722,7 +4010,7 @@ tuning 2 40DE50D7 41400000 3E828F5C 0000AA 42780000 61
 > StcK)
 K ok 41
 > StcY
-Y 45 voice=0 midi=mpe midikey=0 ch=2 voices=15 bend=96 tuning=2 fine=-4800.00 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
+Y 45 voice=1 midi=mpe midikey=0 ch=2 voices=15 bend=96 tuning=2 fine=-4800.00 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 40000000 0
@@ -3796,7 +4084,7 @@ tuning 2 40DE50D7 41400000 C2400000 0000AA 42780000 61
 > StcK+
 K ok 43
 > StcY
-Y 46 voice=0 midi=mpe midikey=0 ch=1 voices=15 bend=96 tuning=2 fine=12.50 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
+Y 46 voice=1 midi=mpe midikey=0 ch=1 voices=15 bend=96 tuning=2 fine=12.50 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -3870,7 +4158,7 @@ tuning 2 40DE50D7 41400000 3E000000 0000AA 42780000 61
 > StcK-
 K ok 45
 > StcY
-Y 47 voice=0 midi=mpe midikey=0 ch=2 voices=1 bend=96 tuning=0 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 47 voice=1 midi=mpe midikey=0 ch=2 voices=1 bend=96 tuning=0 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -3944,7 +4232,7 @@ tuning 0 40E00000 41400000 00000000 00AA00 42780000 61
 > StcK\x1E
 K ok 30
 > StcY
-Y 48 voice=0 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
+Y 48 voice=1 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -4018,7 +4306,7 @@ tuning 8 40DEF7BD 41400000 3CF5C28F 00AA55 42780000 61
 > StcK 
 K ok 32
 > StcY
-Y 48 voice=0 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
+Y 48 voice=1 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -4090,7 +4378,63 @@ tuning 8 40DEF7BD 41400000 3CF5C28F 00AA55 42780000 61
 59 A#4 42A390C8 3C319900
 60 B_4 42A5F454 3D3421A6
 > Stcp
-params 0 strisy 0
+params 0 va:classic 56
+0 gain level 3F000000 40A00000 40133333 0
+1 pres_lin level 00000000 3F800000 3E99999A 0
+2 pres_sq level 00000000 3FC00000 3F333333 0
+3 pres_hz level 3F800000 43480000 428C0000 0
+4 hold_decay level 3BA3D70A 3F800000 3D3851EC 0
+5 release release 3CA3D70A 40800000 3DCCCCCD 0
+6 rel_pedal release 00000000 40C00000 4039999A 0
+7 rel_speed release 00000000 41000000 40400000 0
+8 acc_level accent 00000000 40200000 3F400000 0
+9 acc_decay accent 3BA3D70A 3ECCCCCD 3D23D70A 0
+10 acc_key accent 00000000 3D75C28F 3CE38E39 0
+11 acc_cutoff accent 00000000 42400000 41E00000 0
+12 acc_drive accent 00000000 40000000 3F333333 0
+13 acc_sync accent 00000000 41C00000 41200000 0
+14 acc_pitch accent BF800000 3F800000 00000000 0
+15 cut_base filter C1A00000 42A00000 41D00000 0
+16 cut_key filter 00000000 3F99999A 3F400000 0
+17 cut_env filter 00000000 42A00000 42380000 0
+18 cut_back filter C1C00000 41C00000 41100000 0
+19 cut_fwd filter C1C00000 41C00000 40A00000 0
+20 res filter 00000000 3F7AE148 3E4CCCCD 0
+21 res_back filter BF000000 3F7AE148 3F3851EC 0
+22 res_fwd filter BF000000 3F7AE148 3DA3D70A 0
+23 bass_comp filter 00000000 3F800000 3EE66666 0
+24 drive filter 3DCCCCCD 40400000 3F19999A 0
+25 drive_env filter 00000000 40400000 3F666666 0
+26 saw osc 00000000 3F800000 3F000000 0
+27 saw_back osc 00000000 3F800000 3F400000 0
+28 saw_fwd osc 00000000 3F800000 3F266666 0
+29 saw2 osc 00000000 3F800000 3EB851EC 0
+30 saw2_back osc 00000000 3F800000 3F000000 0
+31 saw2_fwd osc 00000000 3F800000 3F19999A 0
+32 saw2_detune osc BF000000 3F000000 3D8F5C29 0
+33 pulse osc 00000000 3F800000 00000000 0
+34 pulse_back osc 00000000 3F800000 3EE66666 0
+35 pwm osc 00000000 3ECCCCCD 3E051EB8 0
+36 pwm_hz osc 3D4CCCCD 41000000 3EBD70A4 0
+37 sub osc 00000000 3F800000 3F000000 0
+38 sub_base osc 00000000 3F800000 3E4CCCCD 0
+39 sub_back osc 00000000 3F800000 3E800000 0
+40 sub_fwd osc 00000000 3F800000 3F19999A 0
+41 b_sync osc 00000000 3F800000 3F800000 2
+42 b_level osc 00000000 3F800000 00000000 0
+43 b_fwd osc 00000000 3F800000 3F000000 0
+44 b_detune osc BF000000 3F000000 00000000 0
+45 sync osc 00000000 41C00000 40A00000 0
+46 sync_fwd osc 00000000 41C00000 41400000 0
+47 sync_env osc 00000000 41C00000 41100000 0
+48 tilt_home osc BF800000 3F800000 00000000 0
+49 drift mod 00000000 3E99999A 3CF5C28F 0
+50 saw2_drift mod 00000000 3E99999A 3CCCCCCD 0
+51 cut_drift mod 00000000 40000000 3E99999A 0
+52 gyro_chorus mod 00000000 3F800000 3E6147AE 0
+53 vibrato mod 00000000 3FC00000 3EB33333 0
+54 vib_hz mod 3F800000 41100000 40A9999A 0
+55 life mod 00000000 3F800000 00000000 0
 > Stcf
 params 1 fx 28
 0 drive drive 00000000 3F800000 00000000 0
@@ -4187,11 +4531,11 @@ params 3 keys 61
 > StcK\x1D
 K ok 29
 > StcY
-Y 49 voice=0 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=6 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=55AA00 updown=0000 mono=0
+Y 49 voice=1 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=6 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=55AA00 updown=0000 mono=0
 > StcK#
 K ok 35
 > StcY
-Y 50 voice=0 midi=mpe midikey=0 ch=2 voices=6 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.250 thres=0.000 vol=90 sustain=0.252 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 50 voice=1 midi=mpe midikey=0 ch=2 voices=6 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.250 thres=0.000 vol=90 sustain=0.252 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 3F800000 0
@@ -4265,7 +4609,7 @@ tuning 0 40E00000 41400000 00000000 00AA00 42780000 61
 > StcK%
 K ok 37
 > StcY
-Y 51 voice=0 midi=poly midikey=2 ch=5 voices=6 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=1.500 thres=0.200 vol=100 sustain=1.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
+Y 51 voice=1 midi=poly midikey=2 ch=5 voices=6 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=1.500 thres=0.200 vol=100 sustain=1.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 40000000 0
@@ -4339,7 +4683,7 @@ tuning 2 40DE50D7 41400000 3E828F5C 0000AA 42780000 61
 > StcK'
 K ok 39
 > StcY
-Y 52 voice=0 midi=midimono midikey=4 ch=2 voices=1 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=1.000 rate=3 alt=0 porta=1 flip=0 led=0000AA updown=0000 mono=0
+Y 52 voice=1 midi=midimono midikey=4 ch=2 voices=1 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=1.000 rate=3 alt=0 porta=1 flip=0 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 40000000 0
@@ -4413,7 +4757,7 @@ tuning 2 40DE50D7 41400000 3E828F5C 0000AA 42780000 61
 > StcK)
 K ok 41
 > StcY
-Y 53 voice=0 midi=mpe midikey=0 ch=2 voices=15 bend=96 tuning=2 fine=-4800.00 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
+Y 53 voice=1 midi=mpe midikey=0 ch=2 voices=15 bend=96 tuning=2 fine=-4800.00 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 40000000 0
@@ -4487,7 +4831,7 @@ tuning 2 40DE50D7 41400000 C2400000 0000AA 42780000 61
 > StcK+
 K ok 43
 > StcY
-Y 54 voice=0 midi=mpe midikey=0 ch=1 voices=15 bend=96 tuning=2 fine=12.50 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
+Y 54 voice=1 midi=mpe midikey=0 ch=1 voices=15 bend=96 tuning=2 fine=12.50 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -4561,7 +4905,7 @@ tuning 2 40DE50D7 41400000 3E000000 0000AA 42780000 61
 > StcK-
 K ok 45
 > StcY
-Y 55 voice=0 midi=mpe midikey=0 ch=2 voices=1 bend=96 tuning=0 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 55 voice=1 midi=mpe midikey=0 ch=2 voices=1 bend=96 tuning=0 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -4635,7 +4979,7 @@ tuning 0 40E00000 41400000 00000000 00AA00 42780000 61
 > StcK\x1E
 K ok 30
 > StcY
-Y 56 voice=0 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
+Y 56 voice=1 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -4709,7 +5053,7 @@ tuning 8 40DEF7BD 41400000 3CF5C28F 00AA55 42780000 61
 > StcK 
 K ok 32
 > StcY
-Y 56 voice=0 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
+Y 56 voice=1 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -4781,7 +5125,63 @@ tuning 8 40DEF7BD 41400000 3CF5C28F 00AA55 42780000 61
 59 A#4 42A390C8 3C319900
 60 B_4 42A5F454 3D3421A6
 > Stcp
-params 0 strisy 0
+params 0 va:classic 56
+0 gain level 3F000000 40A00000 40133333 0
+1 pres_lin level 00000000 3F800000 3E99999A 0
+2 pres_sq level 00000000 3FC00000 3F333333 0
+3 pres_hz level 3F800000 43480000 428C0000 0
+4 hold_decay level 3BA3D70A 3F800000 3D3851EC 0
+5 release release 3CA3D70A 40800000 3DCCCCCD 0
+6 rel_pedal release 00000000 40C00000 4039999A 0
+7 rel_speed release 00000000 41000000 40400000 0
+8 acc_level accent 00000000 40200000 3F400000 0
+9 acc_decay accent 3BA3D70A 3ECCCCCD 3D23D70A 0
+10 acc_key accent 00000000 3D75C28F 3CE38E39 0
+11 acc_cutoff accent 00000000 42400000 41E00000 0
+12 acc_drive accent 00000000 40000000 3F333333 0
+13 acc_sync accent 00000000 41C00000 41200000 0
+14 acc_pitch accent BF800000 3F800000 00000000 0
+15 cut_base filter C1A00000 42A00000 41D00000 0
+16 cut_key filter 00000000 3F99999A 3F400000 0
+17 cut_env filter 00000000 42A00000 42380000 0
+18 cut_back filter C1C00000 41C00000 41100000 0
+19 cut_fwd filter C1C00000 41C00000 40A00000 0
+20 res filter 00000000 3F7AE148 3E4CCCCD 0
+21 res_back filter BF000000 3F7AE148 3F3851EC 0
+22 res_fwd filter BF000000 3F7AE148 3DA3D70A 0
+23 bass_comp filter 00000000 3F800000 3EE66666 0
+24 drive filter 3DCCCCCD 40400000 3F19999A 0
+25 drive_env filter 00000000 40400000 3F666666 0
+26 saw osc 00000000 3F800000 3F000000 0
+27 saw_back osc 00000000 3F800000 3F400000 0
+28 saw_fwd osc 00000000 3F800000 3F266666 0
+29 saw2 osc 00000000 3F800000 3EB851EC 0
+30 saw2_back osc 00000000 3F800000 3F000000 0
+31 saw2_fwd osc 00000000 3F800000 3F19999A 0
+32 saw2_detune osc BF000000 3F000000 3D8F5C29 0
+33 pulse osc 00000000 3F800000 00000000 0
+34 pulse_back osc 00000000 3F800000 3EE66666 0
+35 pwm osc 00000000 3ECCCCCD 3E051EB8 0
+36 pwm_hz osc 3D4CCCCD 41000000 3EBD70A4 0
+37 sub osc 00000000 3F800000 3F000000 0
+38 sub_base osc 00000000 3F800000 3E4CCCCD 0
+39 sub_back osc 00000000 3F800000 3E800000 0
+40 sub_fwd osc 00000000 3F800000 3F19999A 0
+41 b_sync osc 00000000 3F800000 3F800000 2
+42 b_level osc 00000000 3F800000 00000000 0
+43 b_fwd osc 00000000 3F800000 3F000000 0
+44 b_detune osc BF000000 3F000000 00000000 0
+45 sync osc 00000000 41C00000 40A00000 0
+46 sync_fwd osc 00000000 41C00000 41400000 0
+47 sync_env osc 00000000 41C00000 41100000 0
+48 tilt_home osc BF800000 3F800000 00000000 0
+49 drift mod 00000000 3E99999A 3CF5C28F 0
+50 saw2_drift mod 00000000 3E99999A 3CCCCCCD 0
+51 cut_drift mod 00000000 40000000 3E99999A 0
+52 gyro_chorus mod 00000000 3F800000 3E6147AE 0
+53 vibrato mod 00000000 3FC00000 3EB33333 0
+54 vib_hz mod 3F800000 41100000 40A9999A 0
+55 life mod 00000000 3F800000 00000000 0
 > Stcf
 params 1 fx 28
 0 drive drive 00000000 3F800000 00000000 0
@@ -4878,11 +5278,11 @@ params 3 keys 61
 > StcK\x1F
 K ok 31
 > StcY
-Y 57 voice=0 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=7 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=55AA00 updown=0000 mono=0
+Y 57 voice=1 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=7 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=55AA00 updown=0000 mono=0
 > StcK#
 K ok 35
 > StcY
-Y 58 voice=0 midi=mpe midikey=0 ch=2 voices=6 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.250 thres=0.000 vol=90 sustain=0.252 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 58 voice=1 midi=mpe midikey=0 ch=2 voices=6 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.250 thres=0.000 vol=90 sustain=0.252 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 3F800000 0
@@ -4956,7 +5356,7 @@ tuning 0 40E00000 41400000 00000000 00AA00 42780000 61
 > StcK%
 K ok 37
 > StcY
-Y 59 voice=0 midi=poly midikey=2 ch=5 voices=6 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=1.500 thres=0.200 vol=100 sustain=1.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
+Y 59 voice=1 midi=poly midikey=2 ch=5 voices=6 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=1.500 thres=0.200 vol=100 sustain=1.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 40000000 0
@@ -5030,7 +5430,7 @@ tuning 2 40DE50D7 41400000 3E828F5C 0000AA 42780000 61
 > StcK'
 K ok 39
 > StcY
-Y 60 voice=0 midi=midimono midikey=4 ch=2 voices=1 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=1.000 rate=3 alt=0 porta=1 flip=0 led=0000AA updown=0000 mono=0
+Y 60 voice=1 midi=midimono midikey=4 ch=2 voices=1 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=1.000 rate=3 alt=0 porta=1 flip=0 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 40000000 0
@@ -5104,7 +5504,7 @@ tuning 2 40DE50D7 41400000 3E828F5C 0000AA 42780000 61
 > StcK)
 K ok 41
 > StcY
-Y 61 voice=0 midi=mpe midikey=0 ch=2 voices=15 bend=96 tuning=2 fine=-4800.00 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
+Y 61 voice=1 midi=mpe midikey=0 ch=2 voices=15 bend=96 tuning=2 fine=-4800.00 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 40000000 0
@@ -5178,7 +5578,7 @@ tuning 2 40DE50D7 41400000 C2400000 0000AA 42780000 61
 > StcK+
 K ok 43
 > StcY
-Y 62 voice=0 midi=mpe midikey=0 ch=1 voices=15 bend=96 tuning=2 fine=12.50 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
+Y 62 voice=1 midi=mpe midikey=0 ch=1 voices=15 bend=96 tuning=2 fine=12.50 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -5252,7 +5652,7 @@ tuning 2 40DE50D7 41400000 3E000000 0000AA 42780000 61
 > StcK-
 K ok 45
 > StcY
-Y 63 voice=0 midi=mpe midikey=0 ch=2 voices=1 bend=96 tuning=0 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 63 voice=1 midi=mpe midikey=0 ch=2 voices=1 bend=96 tuning=0 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -5326,7 +5726,7 @@ tuning 0 40E00000 41400000 00000000 00AA00 42780000 61
 > StcK\x1E
 K ok 30
 > StcY
-Y 64 voice=0 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
+Y 64 voice=1 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -5400,7 +5800,7 @@ tuning 8 40DEF7BD 41400000 3CF5C28F 00AA55 42780000 61
 > StcK 
 K ok 32
 > StcY
-Y 64 voice=0 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
+Y 64 voice=1 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -5472,7 +5872,63 @@ tuning 8 40DEF7BD 41400000 3CF5C28F 00AA55 42780000 61
 59 A#4 42A390C8 3C319900
 60 B_4 42A5F454 3D3421A6
 > Stcp
-params 0 strisy 0
+params 0 va:classic 56
+0 gain level 3F000000 40A00000 40133333 0
+1 pres_lin level 00000000 3F800000 3E99999A 0
+2 pres_sq level 00000000 3FC00000 3F333333 0
+3 pres_hz level 3F800000 43480000 428C0000 0
+4 hold_decay level 3BA3D70A 3F800000 3D3851EC 0
+5 release release 3CA3D70A 40800000 3DCCCCCD 0
+6 rel_pedal release 00000000 40C00000 4039999A 0
+7 rel_speed release 00000000 41000000 40400000 0
+8 acc_level accent 00000000 40200000 3F400000 0
+9 acc_decay accent 3BA3D70A 3ECCCCCD 3D23D70A 0
+10 acc_key accent 00000000 3D75C28F 3CE38E39 0
+11 acc_cutoff accent 00000000 42400000 41E00000 0
+12 acc_drive accent 00000000 40000000 3F333333 0
+13 acc_sync accent 00000000 41C00000 41200000 0
+14 acc_pitch accent BF800000 3F800000 00000000 0
+15 cut_base filter C1A00000 42A00000 41D00000 0
+16 cut_key filter 00000000 3F99999A 3F400000 0
+17 cut_env filter 00000000 42A00000 42380000 0
+18 cut_back filter C1C00000 41C00000 41100000 0
+19 cut_fwd filter C1C00000 41C00000 40A00000 0
+20 res filter 00000000 3F7AE148 3E4CCCCD 0
+21 res_back filter BF000000 3F7AE148 3F3851EC 0
+22 res_fwd filter BF000000 3F7AE148 3DA3D70A 0
+23 bass_comp filter 00000000 3F800000 3EE66666 0
+24 drive filter 3DCCCCCD 40400000 3F19999A 0
+25 drive_env filter 00000000 40400000 3F666666 0
+26 saw osc 00000000 3F800000 3F000000 0
+27 saw_back osc 00000000 3F800000 3F400000 0
+28 saw_fwd osc 00000000 3F800000 3F266666 0
+29 saw2 osc 00000000 3F800000 3EB851EC 0
+30 saw2_back osc 00000000 3F800000 3F000000 0
+31 saw2_fwd osc 00000000 3F800000 3F19999A 0
+32 saw2_detune osc BF000000 3F000000 3D8F5C29 0
+33 pulse osc 00000000 3F800000 00000000 0
+34 pulse_back osc 00000000 3F800000 3EE66666 0
+35 pwm osc 00000000 3ECCCCCD 3E051EB8 0
+36 pwm_hz osc 3D4CCCCD 41000000 3EBD70A4 0
+37 sub osc 00000000 3F800000 3F000000 0
+38 sub_base osc 00000000 3F800000 3E4CCCCD 0
+39 sub_back osc 00000000 3F800000 3E800000 0
+40 sub_fwd osc 00000000 3F800000 3F19999A 0
+41 b_sync osc 00000000 3F800000 3F800000 2
+42 b_level osc 00000000 3F800000 00000000 0
+43 b_fwd osc 00000000 3F800000 3F000000 0
+44 b_detune osc BF000000 3F000000 00000000 0
+45 sync osc 00000000 41C00000 40A00000 0
+46 sync_fwd osc 00000000 41C00000 41400000 0
+47 sync_env osc 00000000 41C00000 41100000 0
+48 tilt_home osc BF800000 3F800000 00000000 0
+49 drift mod 00000000 3E99999A 3CF5C28F 0
+50 saw2_drift mod 00000000 3E99999A 3CCCCCCD 0
+51 cut_drift mod 00000000 40000000 3E99999A 0
+52 gyro_chorus mod 00000000 3F800000 3E6147AE 0
+53 vibrato mod 00000000 3FC00000 3EB33333 0
+54 vib_hz mod 3F800000 41100000 40A9999A 0
+55 life mod 00000000 3F800000 00000000 0
 > Stcf
 params 1 fx 28
 0 drive drive 00000000 3F800000 00000000 0
@@ -5569,11 +6025,11 @@ params 3 keys 61
 > StcK!
 K ok 33
 > StcY
-Y 64 voice=0 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
+Y 64 voice=1 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
 > StcK#
 K ok 35
 > StcY
-Y 65 voice=0 midi=mpe midikey=0 ch=2 voices=6 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.250 thres=0.000 vol=90 sustain=0.252 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 65 voice=1 midi=mpe midikey=0 ch=2 voices=6 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.250 thres=0.000 vol=90 sustain=0.252 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 3F800000 0
@@ -5647,7 +6103,7 @@ tuning 0 40E00000 41400000 00000000 00AA00 42780000 61
 > StcK%
 K ok 37
 > StcY
-Y 66 voice=0 midi=poly midikey=2 ch=5 voices=6 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=1.500 thres=0.200 vol=100 sustain=1.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
+Y 66 voice=1 midi=poly midikey=2 ch=5 voices=6 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=1.500 thres=0.200 vol=100 sustain=1.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 40000000 0
@@ -5721,7 +6177,7 @@ tuning 2 40DE50D7 41400000 3E828F5C 0000AA 42780000 61
 > StcK'
 K ok 39
 > StcY
-Y 67 voice=0 midi=midimono midikey=4 ch=2 voices=1 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=1.000 rate=3 alt=0 porta=1 flip=0 led=0000AA updown=0000 mono=0
+Y 67 voice=1 midi=midimono midikey=4 ch=2 voices=1 bend=24 tuning=2 fine=25.50 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=1.000 rate=3 alt=0 porta=1 flip=0 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 40000000 0
@@ -5795,7 +6251,7 @@ tuning 2 40DE50D7 41400000 3E828F5C 0000AA 42780000 61
 > StcK)
 K ok 41
 > StcY
-Y 68 voice=0 midi=mpe midikey=0 ch=2 voices=15 bend=96 tuning=2 fine=-4800.00 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
+Y 68 voice=1 midi=mpe midikey=0 ch=2 voices=15 bend=96 tuning=2 fine=-4800.00 transpose=0.000 pres=2.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 40000000 0
@@ -5869,7 +6325,7 @@ tuning 2 40DE50D7 41400000 C2400000 0000AA 42780000 61
 > StcK+
 K ok 43
 > StcY
-Y 69 voice=0 midi=mpe midikey=0 ch=1 voices=15 bend=96 tuning=2 fine=12.50 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
+Y 69 voice=1 midi=mpe midikey=0 ch=1 voices=15 bend=96 tuning=2 fine=12.50 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=1 led=0000AA updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -5943,7 +6399,7 @@ tuning 2 40DE50D7 41400000 3E000000 0000AA 42780000 61
 > StcK-
 K ok 45
 > StcY
-Y 70 voice=0 midi=mpe midikey=0 ch=2 voices=1 bend=96 tuning=0 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 70 voice=1 midi=mpe midikey=0 ch=2 voices=1 bend=96 tuning=0 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=100 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -6017,7 +6473,7 @@ tuning 0 40E00000 41400000 00000000 00AA00 42780000 61
 > StcK\x1E
 K ok 30
 > StcY
-Y 71 voice=0 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
+Y 71 voice=1 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -6091,7 +6547,7 @@ tuning 8 40DEF7BD 41400000 3CF5C28F 00AA55 42780000 61
 > StcK 
 K ok 32
 > StcY
-Y 71 voice=0 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
+Y 71 voice=1 midi=poly midikey=2 ch=16 voices=1 bend=96 tuning=8 fine=0.00 transpose=0.000 pres=10.000 velo=0.500 tilt=-1.000 bendsens=-3.000 thres=0.500 vol=0 sustain=0.000 rate=3 alt=0 porta=0 flip=0 led=00AA55 updown=0000 mono=0
 > Stcg
 params 2 touch 5
 0 pressure touch 3DCCCCCD 40800000 41200000 0
@@ -6163,7 +6619,63 @@ tuning 8 40DEF7BD 41400000 3CF5C28F 00AA55 42780000 61
 59 A#4 42A390C8 3C319900
 60 B_4 42A5F454 3D3421A6
 > Stcp
-params 0 strisy 0
+params 0 va:classic 56
+0 gain level 3F000000 40A00000 40133333 0
+1 pres_lin level 00000000 3F800000 3E99999A 0
+2 pres_sq level 00000000 3FC00000 3F333333 0
+3 pres_hz level 3F800000 43480000 428C0000 0
+4 hold_decay level 3BA3D70A 3F800000 3D3851EC 0
+5 release release 3CA3D70A 40800000 3DCCCCCD 0
+6 rel_pedal release 00000000 40C00000 4039999A 0
+7 rel_speed release 00000000 41000000 40400000 0
+8 acc_level accent 00000000 40200000 3F400000 0
+9 acc_decay accent 3BA3D70A 3ECCCCCD 3D23D70A 0
+10 acc_key accent 00000000 3D75C28F 3CE38E39 0
+11 acc_cutoff accent 00000000 42400000 41E00000 0
+12 acc_drive accent 00000000 40000000 3F333333 0
+13 acc_sync accent 00000000 41C00000 41200000 0
+14 acc_pitch accent BF800000 3F800000 00000000 0
+15 cut_base filter C1A00000 42A00000 41D00000 0
+16 cut_key filter 00000000 3F99999A 3F400000 0
+17 cut_env filter 00000000 42A00000 42380000 0
+18 cut_back filter C1C00000 41C00000 41100000 0
+19 cut_fwd filter C1C00000 41C00000 40A00000 0
+20 res filter 00000000 3F7AE148 3E4CCCCD 0
+21 res_back filter BF000000 3F7AE148 3F3851EC 0
+22 res_fwd filter BF000000 3F7AE148 3DA3D70A 0
+23 bass_comp filter 00000000 3F800000 3EE66666 0
+24 drive filter 3DCCCCCD 40400000 3F19999A 0
+25 drive_env filter 00000000 40400000 3F666666 0
+26 saw osc 00000000 3F800000 3F000000 0
+27 saw_back osc 00000000 3F800000 3F400000 0
+28 saw_fwd osc 00000000 3F800000 3F266666 0
+29 saw2 osc 00000000 3F800000 3EB851EC 0
+30 saw2_back osc 00000000 3F800000 3F000000 0
+31 saw2_fwd osc 00000000 3F800000 3F19999A 0
+32 saw2_detune osc BF000000 3F000000 3D8F5C29 0
+33 pulse osc 00000000 3F800000 00000000 0
+34 pulse_back osc 00000000 3F800000 3EE66666 0
+35 pwm osc 00000000 3ECCCCCD 3E051EB8 0
+36 pwm_hz osc 3D4CCCCD 41000000 3EBD70A4 0
+37 sub osc 00000000 3F800000 3F000000 0
+38 sub_base osc 00000000 3F800000 3E4CCCCD 0
+39 sub_back osc 00000000 3F800000 3E800000 0
+40 sub_fwd osc 00000000 3F800000 3F19999A 0
+41 b_sync osc 00000000 3F800000 3F800000 2
+42 b_level osc 00000000 3F800000 00000000 0
+43 b_fwd osc 00000000 3F800000 3F000000 0
+44 b_detune osc BF000000 3F000000 00000000 0
+45 sync osc 00000000 41C00000 40A00000 0
+46 sync_fwd osc 00000000 41C00000 41400000 0
+47 sync_env osc 00000000 41C00000 41100000 0
+48 tilt_home osc BF800000 3F800000 00000000 0
+49 drift mod 00000000 3E99999A 3CF5C28F 0
+50 saw2_drift mod 00000000 3E99999A 3CCCCCCD 0
+51 cut_drift mod 00000000 40000000 3E99999A 0
+52 gyro_chorus mod 00000000 3F800000 3E6147AE 0
+53 vibrato mod 00000000 3FC00000 3EB33333 0
+54 vib_hz mod 3F800000 41100000 40A9999A 0
+55 life mod 00000000 3F800000 00000000 0
 > Stcf
 params 1 fx 28
 0 drive drive 00000000 3F800000 00000000 0

@@ -1,5 +1,5 @@
 > StcX
-X keys 35
+X keys 43
 X 0 switch midi - - k MPE|MPE MIDI mode|number of MPE voices, 1 to 15
 X 2 switch midi - - k Poly|Normal MIDI mode (all notes on one channel)|MIDI channel, 1 to 16
 X 4 switch midi - - k Mono|MIDI mono: the Mono (glissando) MIDI mode|MIDI channel, 1 to 16
@@ -7,13 +7,21 @@ X 6 dial sens - - - Bend|Pitch bend sensitivity (sideways tilt)|0 to 4, steps of
 X 8 dial sens - - - Tilt|Tilt (forward/back) sensitivity|0 to 3, steps of 1/8
 X 9 switch layout - - k Mono|Mono: one internal voice; each note slurs or re-attacks as played|
 X 11 action layout - - - Flip|Flip the layout 180 degrees (with the glissando button also held: debug mode on/off)|
+X 13 switch voice brass 402800 k brass|Voice: brass|step through its presets (the up/down leds show which)
+X 15 switch voice trumpet 003030 k tpt|Voice: trumpet|step through its presets (the up/down leds show which)
+X 16 switch voice accordion 401024 k accord|Voice: accordion|step through its presets (the up/down leds show which)
 X 17 dial sens - - - Thres|Note-on threshold|how light a touch starts a note (led dial 0 to 15)
 X 18 switch voice strisy 282828 k strisy|Voice: strisy|step through its presets (the up/down leds show which)
 X 19 dial sens - - - Press|Pressure sensitivity|0 to 3, steps of 1/8
+X 20 switch voice va 401400 k va|Voice: va|step through its presets (the up/down leds show which)
 X 21 dial sens - - - Velo|Velocity sensitivity|0 to 2, steps of 1/8
+X 22 switch voice modal 001840 k modal|Voice: modal|step through its presets (the up/down leds show which)
 X 23 switch tuning - - k Pyth|Tuning 3: Pythagorean|fine tuning offset, 1/32 semitone per step
+X 24 switch voice bowed 400000 k bowed|Voice: bowed|step through its presets (the up/down leds show which)
 X 25 switch tuning - - k 5TET|Tuning 4: 5-TET|fine tuning offset, 1/32 semitone per step
+X 26 switch voice wind 004000 k wind|Voice: wind|step through its presets (the up/down leds show which)
 X 27 switch tuning - - k 7TET|Tuning 5: 7-TET|fine tuning offset, 1/32 semitone per step
+X 28 switch voice ep 280040 k ep|Voice: ep|step through its presets (the up/down leds show which)
 X 29 switch tuning - - k BP1|Tuning 6: Bohlen-Pierce 1|fine tuning offset, 1/32 semitone per step
 X 30 switch preset - - k P7|Load settings preset 7|
 X 31 switch tuning - - k BP2|Tuning 7: Bohlen-Pierce 2|fine tuning offset, 1/32 semitone per step

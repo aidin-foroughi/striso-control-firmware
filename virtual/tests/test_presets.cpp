@@ -301,7 +301,7 @@ TEST_CASE("presets: a power cut at any flash write leaves the store before or af
 		b.run_ms(1500); // (the restart, if it came)
 		sv_test(b.b, SV_TEST_FLASH_CUT, 0);
 		const uint16_t got = user_id(b, "va", "pad");
-		CHECK(user_id(b, "strisy", "saved") == 2);
+		CHECK(user_id(b, "va", "saved") == 2);
 		if (r.find("F ok 3") != std::string::npos) {
 			CHECK(got == 3); // (it said ok: it is there)
 		}
@@ -311,7 +311,7 @@ TEST_CASE("presets: a power cut at any flash write leaves the store before or af
 		const std::vector<std::string> w = lines(b.send(upload(2, save("next")), 60));
 		REQUIRE(w.size() == 1);
 		CHECK(w[0].rfind("F ok ", 0) == 0);
-		CHECK(user_id(b, "strisy", "next") > 2);
+		CHECK(user_id(b, "va", "next") > 2);
 		// every write went to the store's two sectors of bank 2, none to the module slots (2-6)
 		CHECK(sv_test(b.b, SV_TEST_FLASH_ERASES, 0) + sv_test(b.b, SV_TEST_FLASH_WRITES, 0) > 0);
 		for (int s = 2; s < 7; s++) {
@@ -336,9 +336,9 @@ TEST_CASE("presets: bank 2 kept across boards (sv_get_bank2 into sv_options.bank
 	o.bank2 = bank2.data();
 	o.bank2_len = static_cast<uint32_t>(bank2.size());
 	vt::Board b(&o);
-	CHECK(user_id(b, "strisy", "kept") == 1);
+	CHECK(user_id(b, "va", "kept") == 1);
 	vt::Board fresh;
-	CHECK(user_id(fresh, "strisy", "kept") == 0);
+	CHECK(user_id(fresh, "va", "kept") == 0);
 }
 
 TEST_CASE("presets: a settings preset's sound (sound = an id): a user preset, a factory one") {

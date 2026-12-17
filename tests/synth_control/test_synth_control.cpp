@@ -688,6 +688,28 @@ static void t_sc09_alt_light() {
 	EXPECT(volume_linear > v0, "a real press with a nudge up: volume %g", volume_linear);
 }
 
+// The voice keys on an image with fewer engines than the settings card (this test's voice list:
+// strisy and va): a factory key whose engine isn't in it does nothing and lights nothing (a
+// single-engine image's card: its own engine's key only), a key the user put an absent engine on
+// shows that (kNoEngine), the factory keys whose engines are in it play in their colours
+static void t_voice_keys_image() {
+	set_cfg("sGv26a", "modal"); // the user's page: modal on the wind key (not in this image)
+	synth_control_init();
+	ctl(IDC_ALT, 1);
+	struct Press {
+		int key;
+		long rgb; // -1: no light
+	};
+	const Press presses[] = {{24, -1}, {13, -1}, {15, -1}, {26, led_view::kNoEngine}, {20, 0x401400}, {18, 0x282828}};
+	for (const Press& p : presses) {
+		last_r = last_g = last_b = -1;
+		key(p.key, 0.5f);
+		const long got = last_r < 0 ? -1 : (static_cast<long>(last_r) << 16 | last_g << 8 | last_b);
+		EXPECT(got == p.rgb, "voice key %d: light %06lx (expected %06lx)", p.key, got, p.rgb);
+		key(p.key, 0.0f);
+	}
+}
+
 // SC-10 (user decision): in Normal mode the internal synth plays every key with its own expression
 static void t_sc10_normal_internal() {
 	stck(2);
@@ -1955,6 +1977,7 @@ static const Scenario scenarios[] = {
     {"sc07_stale_cc74", t_sc07_stale_cc74},
     {"sc08_bend_like_mpe", t_sc08_bend_like_mpe},
     {"sc09_alt_light", t_sc09_alt_light},
+    {"voice_keys_image", t_voice_keys_image},
     {"sc10_normal_internal", t_sc10_normal_internal},
     {"sc10_normal_midi_unchanged", t_sc10_normal_midi_unchanged},
     {"sc11_midinote_knob", t_sc11_midinote_knob},

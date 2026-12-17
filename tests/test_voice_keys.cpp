@@ -67,12 +67,12 @@ TEST_CASE("voice keys: the slots and their config keys") {
 	CHECK(std::string(k.data(), 8) == "sGv16b  ");
 }
 
-TEST_CASE("voice keys: the defaults: the built-in engine on key 18, every other key blank") {
+TEST_CASE("voice keys: the defaults are the settings card's layout") {
 	config_test_page = {};
 	Map m;
 	m.load(settings::board());
-	const std::pair<int, const char*> card[] = {{13, ""}, {15, ""}, {16, ""}, {18, "strisy"}, {20, ""},
-	    {22, ""}, {24, ""}, {26, ""}, {28, ""}, {10, ""}, {12, ""}, {14, ""}};
+	const std::pair<int, const char*> card[] = {{13, "brass"}, {15, "trumpet"}, {16, "accordion"}, {18, "strisy"}, {20, "va"},
+	    {22, "modal"}, {24, "bowed"}, {26, "wind"}, {28, "ep"}, {10, ""}, {12, ""}, {14, ""}};
 	for (const auto& [key, engine] : card) {
 		CAPTURE(key);
 		CHECK(std::string(m.slot(slot(key)).engine) == engine);
@@ -81,12 +81,8 @@ TEST_CASE("voice keys: the defaults: the built-in engine on key 18, every other 
 }
 
 TEST_CASE("voice keys: resolved by id against the voice list") {
-	// a user's page: accordion on 16, trumpet on 15, wind on 26, va on 20
-	const std::vector<ConfigParam> page = config_page({{"sGv16a", "accordio"}, {"sGv16b", "n"}, {"sGv15a", "trumpet"}, {"sGv26a", "wind"}, {"sGv20a", "va"}});
-	config_test_page = page;
 	Map m;
-	m.load(settings::board());
-	config_test_page = {};
+	m.load(defaults_only());
 	// accordion: its two entries, its first preset
 	voice_keys::Found f = voice_keys::find(kAll, m.slot(slot(16)));
 	CHECK(f.state == State::ok);
@@ -151,13 +147,13 @@ TEST_CASE("voice keys: the edits that keep the map, written and read back") {
 	voice_keys::edits(m, none, defaults_only(), std::ref(e0));
 	CHECK(e0.lines.empty());
 
-	// a loaded engine on key 12 at a preset, key 18 cleared, an engine on key 26
+	// a loaded engine on key 12 at a preset, key 15 cleared, key 26 another engine
 	REQUIRE(m.set(slot(12), "brassfamily", "flugelhorn"));
-	m.clear(slot(18));
+	m.clear(slot(15));
 	REQUIRE(m.set(slot(26), "sax", nullptr));
 	Edits e;
 	voice_keys::edits(m, none, defaults_only(), std::ref(e));
-	CHECK(e.text() == "set sGv12a brassfam; set sGv12b ily; set sGv12p flugelho; set sGv12q rn; blank sGv18a; set sGv26a sax; ");
+	CHECK(e.text() == "set sGv12a brassfam; set sGv12b ily; set sGv12p flugelho; set sGv12q rn; blank sGv15a; set sGv26a sax; ");
 
 	// those records on the page: the map reads back the same, and needs no more edits
 	std::vector<std::pair<std::string, std::string>> recs;
@@ -184,10 +180,10 @@ TEST_CASE("voice keys: the edits that keep the map, written and read back") {
 	factory.load(defaults_only());
 	Edits restore;
 	voice_keys::edits(factory, settings::ConfigTable(page, {}), defaults_only(), std::ref(restore));
-	CHECK(restore.text() == "default sGv12a; default sGv12b; default sGv12p; default sGv12q; default sGv18a; default sGv26a; ");
+	CHECK(restore.text() == "default sGv12a; default sGv12b; default sGv12p; default sGv12q; default sGv15a; default sGv26a; ");
 	// restore() puts a slot back to its default
-	back.restore(slot(18), defaults_only());
-	CHECK(std::string(back.slot(slot(18)).engine) == "strisy");
+	back.restore(slot(26), defaults_only());
+	CHECK(std::string(back.slot(slot(26)).engine) == "wind");
 	config_test_page = {};
 }
 

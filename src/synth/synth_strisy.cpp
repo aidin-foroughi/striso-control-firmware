@@ -73,6 +73,7 @@ static volatile uint32_t prof_blocks;
 // the engines of the VOICE=all firmware, in the order of the voice list ('v', the settings keys)
 #define SYNTH_ENGINES_ALL E::strisy, E::va, E::modal, E::bowed, E::wind, E::ep, E::brass, E::trumpet, E::accordion
 #define SYNTH_BUILT_IN SYNTH_ENGINES_ALL
+#define SYNTH_DEFAULT_ENGINE "va" // at power on: its first entry (another image: its first engine's)
 #elif defined(SYNTH_ENGINE_HEADER)
 #include SYNTH_ENGINE_HEADER
 #include SYNTH_DEFAULTS_HEADER
@@ -530,7 +531,16 @@ static void synthThread(void* arg) { // THE SYNTH THREAD
 }
 
 void start_synth_thread(void) {
-	build_entries(); // (at power on: the first entry, the first built-in engine's)
+	build_entries();
+#ifdef SYNTH_DEFAULT_ENGINE
+	// at power on: the default engine's first entry (else the first entry, the first built-in engine's)
+	for (int n = 0; n < num_entries; n++) {
+		if (same_name(entries[static_cast<size_t>(n)].engine_name, SYNTH_DEFAULT_ENGINE)) {
+			voice_request = n;
+			break;
+		}
+	}
+#endif
 	pThreadDSP = chThdCreateStatic(waSynthThread, sizeof(waSynthThread), NORMALPRIO + 2, synthThread, NULL);
 }
 
