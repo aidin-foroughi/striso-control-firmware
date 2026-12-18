@@ -110,7 +110,7 @@ endfunction()
 # rendered through the board: virtual.render.*), and the reed, only loaded in the voice-key tests:
 # each from awva's package library (awva_add_package_library: the MIDI sizes packages are built
 # with, the board's)
-set(STRISO_VIRTUAL_MODULES va modal bowed wind ep brass accordion)
+set(STRISO_VIRTUAL_MODULES va modal bowed wind ep brass accordion clarinet)
 foreach(v IN LISTS STRISO_VIRTUAL_MODULES ITEMS reed)
   if(EXISTS "${AWVA_DIR}/presets/${v}")
     _test_package(${v} package_lib_${v} PRESETS "${AWVA_DIR}/presets/${v}") # (its preset files, into the slot)

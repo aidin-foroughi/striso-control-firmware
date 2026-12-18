@@ -99,7 +99,7 @@ TEST_CASE("state: StcX, the settings-key layout: its k flags are exactly what St
 	CHECK(by_id.count(67) == 1);
 }
 
-TEST_CASE("state: StcX, every voice key's engine is in the voice list (Stcv), every engine has its key") {
+TEST_CASE("state: StcX, every voice key's engine is in the voice list (Stcv), every engine but the clarinet has its key") {
 	Board bd;
 	std::set<std::string> engines;
 	for (const std::string& l : lines(bd.cmd("v", 40))) {
@@ -116,7 +116,11 @@ TEST_CASE("state: StcX, every voice key's engine is in the voice list (Stcv), ev
 		CHECK(has_flag(k, 'k'));
 		keyed.insert(k.engine);
 	}
-	CHECK(keyed == engines);
+	// the clarinet has no factory voice key: it is chosen from the voice list, or put on a key
+	std::set<std::string> unkeyed;
+	for (const std::string& e : engines)
+		if (!keyed.count(e)) unkeyed.insert(e);
+	CHECK(unkeyed == std::set<std::string>{"clarinet"});
 	// the colour config_voice shows: bowed red
 	for (const SettingsKey& k : layout(bd))
 		if (k.engine == "bowed") CHECK(k.led == "400000");
@@ -378,7 +382,7 @@ TEST_CASE("state: every switch StcK may press changes what StcY shows (or is pan
 		if (k.id == 0 || k.id == 2 || k.id == 4) CHECK(after["midikey"] == std::to_string(k.id));
 		pressed++;
 	}
-	// MIDI modes, a voice key per engine of this firmware (StcX lists only those) and brass's second
-	// (15, at its trumpet), tunings, presets
-	CHECK(pressed == 3 + 1 + AWVA_ENGINE_ENGINES + 1 + 9 + 8); // midi, mono, voices, tunings, presets
+	// MIDI modes, a voice key per engine of this firmware but the clarinet, which has none (StcX lists
+	// only those), and brass's second (15, at its trumpet), tunings, presets
+	CHECK(pressed == 3 + 1 + (AWVA_ENGINE_ENGINES - 1) + 1 + 9 + 8); // midi, mono, voices, tunings, presets
 }

@@ -60,6 +60,7 @@ static volatile uint32_t prof_blocks;
 #include "awva/engines/ep.h"
 #include "awva/engines/brass.h"
 #include "awva/engines/accordion.h"
+#include "awva/engines/clarinet.h"
 #include "defaults_strisy.h"
 #include "defaults_va.h"
 #include "defaults_modal.h"
@@ -68,8 +69,9 @@ static volatile uint32_t prof_blocks;
 #include "defaults_ep.h"
 #include "defaults_brass.h"
 #include "defaults_accordion.h"
+#include "defaults_clarinet.h"
 // the engines of the VOICE=all firmware, in the order of the voice list ('v', the settings keys)
-#define SYNTH_ENGINES_ALL E::strisy, E::va, E::modal, E::bowed, E::wind, E::ep, E::brass, E::accordion
+#define SYNTH_ENGINES_ALL E::strisy, E::va, E::modal, E::bowed, E::wind, E::ep, E::brass, E::accordion, E::clarinet
 #define SYNTH_BUILT_IN SYNTH_ENGINES_ALL
 #define SYNTH_DEFAULT_ENGINE "va" // at power on: its first entry (another image: its first engine's)
 #elif defined(SYNTH_ENGINE_HEADER)

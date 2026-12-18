@@ -27,6 +27,8 @@ target.brass.p5.default 6b580072f0735c99
 target.brass.p6.default ae196c54ece4941e
 target.brass.p7.default 6a4a39ed51dc0179
 target.brass.p8.default d9340d659eb4d08a
+target.clarinet.p0.default 3d9541a2984e5d7f
+target.clarinet.p1.default 0e84f54f8d29f407
 target.ep.p0.default c488dd4e72a4c150
 target.ep.p1.default 6b0b6f51d3483139
 target.ep.p10.default 5f4236d48fc4a136

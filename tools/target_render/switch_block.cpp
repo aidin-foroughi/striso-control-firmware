@@ -16,6 +16,7 @@
 #include "awva/engines/accordion.h"
 #include "awva/engines/bowed.h"
 #include "awva/engines/brass.h"
+#include "awva/engines/clarinet.h"
 #include "awva/engines/ep.h"
 #include "awva/engines/modal.h"
 #include "striso_dsp/engines/strisy.h"
@@ -24,6 +25,7 @@
 #include "defaults_accordion.h"
 #include "defaults_bowed.h"
 #include "defaults_brass.h"
+#include "defaults_clarinet.h"
 #include "defaults_ep.h"
 #include "defaults_modal.h"
 #include "defaults_strisy.h"
@@ -43,7 +45,7 @@ constexpr int NV = 10, SR = 48000;
 // synth_strisy.cpp's SYNTH_ENGINES_ALL
 const nsc_component* const engines[] = {nsc::Shim<E::strisy>::get(), nsc::Shim<E::va>::get(), nsc::Shim<E::modal>::get(),
     nsc::Shim<E::bowed>::get(), nsc::Shim<E::wind>::get(), nsc::Shim<E::ep>::get(), nsc::Shim<E::brass>::get(),
-    nsc::Shim<E::accordion>::get()};
+    nsc::Shim<E::accordion>::get(), nsc::Shim<E::clarinet>::get()};
 constexpr int COUNT = sizeof engines / sizeof engines[0];
 
 template <uint32_t N> struct alignas(64) Arena {

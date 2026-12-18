@@ -110,6 +110,14 @@ render.brass.p8.default 93f8d42c42d742fa
 render.brass.p8.keys_chords 67a89c97538c61e3
 render.brass.p8.keys_legato 9ab4c9a45d747059
 render.brass.p8.keys_staccato 8267c1790985b677
+render.clarinet.p0.default df2a83acdf2766a9
+render.clarinet.p0.keys_chords db4d84a1b9bcb7c6
+render.clarinet.p0.keys_legato f99e30fbfd21aa7f
+render.clarinet.p0.keys_staccato f0834659d8cbeee6
+render.clarinet.p1.default b3791cef95fcd41b
+render.clarinet.p1.keys_chords bc6cc5b6560d63fa
+render.clarinet.p1.keys_legato 8986a259dc3d0fc5
+render.clarinet.p1.keys_staccato b0d5e8ba968bc2fe
 render.ep.p0.default f1804558d91cd30e
 render.ep.p0.keys_chords 509fca945c71bc67
 render.ep.p0.keys_legato 63952a9044af0e16
