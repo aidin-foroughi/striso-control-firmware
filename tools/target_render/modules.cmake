@@ -1,9 +1,14 @@
 # Engine modules for the board (research/board_engine_modules.md §1.4, M1), and their gate: every
-# awva engine built as a board module (tools/module/module.ld: non-PIC, linked at 0, R_ARM_ABS32
-# only, no writable data) with the synth DSP's exact flags, packaged (awva's component/tools/nsc_pack.py),
+# awva engine built as a board module (tools/module/module.ld: non-PIC, linked at 0, no writable
+# data; an engine in C++ with the synth DSP's exact flags and -mword-relocations, R_ARM_ABS32
+# only; an engine in Rust by cargo with its board target, awva/rust/.cargo/config.toml, whose
+# addresses are also Thumb-2 MOVW/MOVT pairs, which the loader relocates as well:
+# nsc/package.h), packaged (awva's component/tools/nsc_pack.py),
 # then installed into a slot by the firmware's installer, opened in place by its loader at boot and
-# rendered on QEMU by render_module.cpp. ctest -L target_module: each render must be the
-# compiled-in engine's (tests/golden/target_renders.txt), bit for bit.
+# rendered on QEMU by render_module.cpp. ctest -L target_module: each render must be its golden
+# (tests/golden/target_renders.txt, target.<engine>...), bit for bit: an engine in C++ the same as
+# it compiled in; one in Rust as its PC render (Rust never contracts a multiply-add, so the board's
+# arithmetic is the PC's: its golden is awva's golden.<engine>.default as well).
 # Included by tools/target_render/CMakeLists.txt (preset firmware). strisy is not a module: it
 # stays compiled into the firmware.
 #   nsc_module_<v>         build/firmware/modules/<v>.elf, <v>.nscm (the board image), <v>.awvapkg
@@ -83,6 +88,42 @@ NSC_DEFINE_ENTRY(awva::engines::${v})
   list(APPEND _module_engines ${v})
 endforeach()
 
+# the engines in Rust (awva/rust: AWVA_RUST_ENGINES): each crate as a staticlib for the board, with
+# the toolchain awva pins (rust-toolchain.toml, cargo run in awva/rust), linked by module.ld with
+# the toolchain's GNU ld as the C++ modules are, packed the same way
+if(AWVA_RUST_ENGINES)
+  find_program(STRISO_CARGO cargo HINTS "$ENV{CARGO_HOME}/bin" "$ENV{HOME}/.cargo/bin")
+  if(NOT STRISO_CARGO)
+    message(FATAL_ERROR "no cargo: awva's engines in Rust (${AWVA_RUST_ENGINES}) are built with it (the build image has it)")
+  endif()
+  set(_cargo "${CMAKE_BINARY_DIR}/cargo")
+  foreach(v IN LISTS AWVA_RUST_ENGINES)
+    set(_features module)
+    if(NOT STRISO_PARAM_TEXT)
+      set(_features module,no-param-text)
+    endif()
+    set(_lib "${_cargo}/thumbv7em-none-eabi/release/libawva_${v}.a")
+    # (cargo every build: it knows what changed; its own home in the build: a container's user may
+    # not write the image's)
+    add_custom_target(nsc_module_${v}
+      COMMAND "${CMAKE_COMMAND}" -E env "AWVA_VERSION=${_mver}" "CARGO_HOME=${CMAKE_BINARY_DIR}/cargo-home"
+              "${STRISO_CARGO}" rustc --quiet --release --locked --offline -p awva-${v} --target thumbv7em-none-eabi
+              --features ${_features} --crate-type staticlib --target-dir "${_cargo}" -j 4
+      COMMAND "${CMAKE_C_COMPILER}" ${_mcflags} -nostartfiles -nostdlib -static -Wl,-q -Wl,--gc-sections
+              -Wl,--undefined=nsc_entry "-T${_mdir}/module.ld" -Wl,--no-warn-rwx-segments -o "${_mout}/${v}.elf"
+              -Wl,--start-group "${_lib}" -Wl,--end-group
+      COMMAND "${Python3_EXECUTABLE}" "${_pack}" module "${_mout}/${v}.elf" "${_mout}/${v}.nscm"
+              --objdump "${CMAKE_OBJDUMP}" --stackcheck "${STRISO_STACKCHECK}" --nsc-h "${AWVA_DIR}/component/include/nsc/nsc.h"
+              --limits "${PROJECT_SOURCE_DIR}/src/synth/module_host.hpp"
+      COMMAND "${Python3_EXECUTABLE}" "${_pack}" package "${_mout}/${v}.awvapkg" --image "armv7em-fpv5-d16-softfp=${_mout}/${v}.nscm"
+      WORKING_DIRECTORY "${AWVA_DIR}/rust"
+      BYPRODUCTS "${_lib}" "${_mout}/${v}.elf" "${_mout}/${v}.nscm" "${_mout}/${v}.awvapkg"
+      COMMENT "the ${v} module (Rust)" VERBATIM)
+    list(APPEND _modules nsc_module_${v})
+    list(APPEND _module_engines ${v})
+  endforeach()
+endif()
+
 # the installer, loader and renderer: no engine compiled in, the firmware's own installer and
 # loader (src/synth/module_store.cpp, module_loader.cpp) over slots in RAM
 add_executable(target_render_module "${_dir}/render_module.cpp" "${_dir}/startup.c"
@@ -122,12 +163,20 @@ function(striso_module_tests)
       if(DEFINED "_tgolden_${golden}")
         set(expect "${_tgolden_${golden}}")
       endif()
+      # an engine in C++ is compared with its golden as compiled in (target_render writes it; this
+      # test only compares); one in Rust has no other render on the board: its module's render
+      # writes its golden (label target_render too: update_goldens.sh)
+      set(label target_module)
+      set(gname "${name}")
+      if(v IN_LIST AWVA_RUST_ENGINES)
+        set(label "target_module;target_render")
+        set(gname "${golden}")
+      endif()
       add_test(NAME ${name} COMMAND "${CMAKE_COMMAND}" "-DQEMU=${QEMU_SYSTEM_ARM}"
         "-DELF=$<TARGET_FILE:target_render_module>" "-DPACKAGE=${_mout}/${v}.awvapkg"
-        "-DOUT=${CMAKE_BINARY_DIR}/target_renders/${name}.f32" "-DPRESET=${p}" "-DNAME=${name}"
+        "-DOUT=${CMAKE_BINARY_DIR}/target_renders/${name}.f32" "-DPRESET=${p}" "-DNAME=${gname}"
         "-DEXPECT=${expect}" -P "${_dir}/run.cmake")
-      # (not target_render: update_goldens.sh writes that label's hashes; these only compare)
-      set_tests_properties(${name} PROPERTIES LABELS target_module)
+      set_tests_properties(${name} PROPERTIES LABELS "${label}")
     endforeach()
   endforeach()
 endfunction()

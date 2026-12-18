@@ -5,6 +5,9 @@
 #   Ubuntu 22.04's faust 2.37.3 (the version upstream used for synth.cpp), g++ 11 for the host
 #     tests and renderers (the golden renders in tests/golden are this compiler's), clang-format
 #     and clang-tidy 15, QEMU 6.2 (tools/target_render: the DSP as the board computes it)
+#   Rust (awva's engines in Rust, built as board modules: tools/target_render/modules.cmake):
+#     rustup, pinned and checksum verified, with the toolchain awva pins (awva/rust/
+#     rust-toolchain.toml: RUST_TOOLCHAIN moves with it) and its Cortex-M7 target
 FROM ubuntu:22.04@sha256:5ec03bb3441e8b0bf3b4f9cd4629a1ae763010dc3035bb8da3ae6cf026486401
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -33,6 +36,17 @@ RUN curl -fsSL -o /tmp/cmake.tar.gz \
     && echo "${CMAKE_SHA256}  /tmp/cmake.tar.gz" | sha256sum -c - \
     && tar -C /opt -xzf /tmp/cmake.tar.gz && rm /tmp/cmake.tar.gz \
     && ln -s /opt/cmake-${CMAKE_VERSION}-linux-x86_64/bin/* /usr/local/bin/
+ARG RUSTUP_VERSION=1.29.4
+ARG RUSTUP_SHA256=dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13
+ARG RUST_TOOLCHAIN=1.100.1
+ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
+RUN curl -fsSL -o /tmp/rustup-init \
+        "https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/x86_64-unknown-linux-gnu/rustup-init" \
+    && echo "${RUSTUP_SHA256}  /tmp/rustup-init" | sha256sum -c - \
+    && chmod +x /tmp/rustup-init \
+    && /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain "${RUST_TOOLCHAIN}" \
+        --component rustfmt,clippy --target thumbv7em-none-eabi \
+    && rm /tmp/rustup-init && chmod -R a+rX /opt/rustup /opt/cargo
 # the tools (tools/docker_env.sh) run their commands directly when they are already in here
 ENV STRISO_IN_IMAGE=1
 WORKDIR /src

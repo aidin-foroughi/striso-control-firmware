@@ -50,7 +50,7 @@ target.modal.p3.default 87bdbcd6aa2cb434
 target.modal.p4.default d232f804ef2cc32e
 target.modal.p5.default 2b6a620f6be58090
 target.reed.default d3c4da2c350c9d5d
-target.sine.default 7f845b759e879a02
+target.sine.default 4be67babb559c48d
 target.strisy.default fbcb158b3c0a2a17
 target.va.p0.default 1e7619dbafabf829
 target.va.p1.default 0317fd2c231c319a
