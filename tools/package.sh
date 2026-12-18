@@ -116,8 +116,17 @@ if plat.startswith("windows"):
     deps = " ".join(imports)
     archs = {"x86_64": query([sys.executable])}
 else:
-    # /usr/bin/python3 runs as either architecture (Homebrew's may be arm64 only)
-    archs = {a: query(["arch", "-" + a, "/usr/bin/python3"]) for a in ("arm64", "x86_64")}
+    # a python that runs as either architecture: /usr/bin/python3 (Xcode's), else python.org's
+    # universal2 build (macOS 27's Command Line Tools python is arm64 only; Homebrew's may be too)
+    def universal(py):
+        return all(subprocess.run(["arch", "-" + a, py, "-c", ""], capture_output=True).returncode == 0
+                   for a in ("arm64", "x86_64"))
+    pys = ["/usr/bin/python3", "/Library/Frameworks/Python.framework/Versions/Current/bin/python3"]
+    py = next((p for p in pys if os.path.exists(p) and universal(p)), None)
+    if py is None:
+        sys.exit("package.sh: no python here runs as both arm64 and x86_64 (" + ", ".join(pys) +
+                 "): install Xcode or python.org's universal2 Python")
+    archs = {a: query(["arch", "-" + a, py]) for a in ("arm64", "x86_64")}
 if len(set(archs.values())) != 1:
     sys.exit(f"package.sh: the architectures disagree: {archs}")
 api, fwv = next(iter(archs.values()))
