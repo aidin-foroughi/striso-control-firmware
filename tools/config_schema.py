@@ -3,14 +3,11 @@
 Reads the firmware's schema header, the one source of the config keys, and gives
 - the default records, byte for byte as the firmware's default_config (config_table.hpp builds
   them the same way; tests/test_config_schema.py checks both against tests/golden/firmware_bytes.txt),
-- the key names and the checks of a record (tools/striso.py),
-- the config editor's key list, its `doc` and `deprecated` tables (config_editor/config_editor.py).
+- the key names and the checks of a record (tools/striso.py).
 
   config_schema.py              print the default records
-  config_schema.py --editor-js  print the editor's tables
 """
 import ast
-import json
 import re
 import sys
 from pathlib import Path
@@ -207,35 +204,10 @@ class Schema:
               "h": lambda: re.fullmatch(r"(#|0x)?[0-9a-fA-F]+", v)}[t]()
         return None if ok else f"{key.strip()}: {value!r} is not a{'n' if t in 'ih' else ''} {dict(s='text', i='integer', f='decimal', h='hexadecimal')[t]} value"
 
-    # --- the config editor
-    def editor_js(self):
-        """The editor's `deprecated` and `doc` tables (keys with x for the preset/tuning number)."""
-        dep = [self._pad(f.type + "G" + f.name) for f in self.general if f.deprecated]
-        out = ["const deprecated = {" + ", ".join(f"{json.dumps(k)}:true" for k in dep) + "};", "const doc = {"]
-        for prefix, fs in (("G", self.general), ("Tx", self.tuning), ("Px", self.preset)):
-            for f in fs:
-                if not f.text:
-                    continue
-                parts = [f"text:{json.dumps(f.text)}"]
-                if f.help:
-                    parts.append(f"help:{json.dumps(f.help)}")
-                if f.options:
-                    parts.append("options:[" + ", ".join(json.dumps(o) for o in f.options.split("|")) + "]")
-                if f.lo <= f.hi:
-                    parts.append(f"check:function(x) {{return clamp(x, {f.lo:g}, {f.hi:g});}}")
-                key = f.type + prefix + f.name
-                out.append(f"  {(key + ':').ljust(9)} {{{', '.join(parts)}}},")
-        out.append("}")
-        return "\n".join(out) + "\n"
-
 
 def main(argv):
-    s = Schema()
-    if argv[:1] == ["--editor-js"]:
-        sys.stdout.write(s.editor_js())
-    else:
-        for k, v in s.default_records():
-            print(f"{k!r} {v!r}")
+    for k, v in Schema().default_records():
+        print(f"{k!r} {v!r}")
 
 
 if __name__ == "__main__":

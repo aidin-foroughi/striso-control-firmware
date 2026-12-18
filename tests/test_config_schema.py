@@ -3,7 +3,6 @@
 - the default records byte for byte as tests/golden/firmware_bytes.txt (the firmware's
   default_config is checked against the same golden: ctest --preset firmware, firmware_bytes,
   and the host doctest "default_config from the schema"), so the two readings can't drift;
-- the config editor's key list: every documented field, keyed as the editor looks it up;
 - the record checks striso.py uses.
 Exit code 1 on a failure."""
 import re
@@ -70,19 +69,6 @@ for bad in [lambda: s.preset_key(1, "nope"), lambda: s.calibration_key("fac", "H
         check(False, "an unknown setting name is an error")
     except KeyError:
         pass
-
-# the config editor's tables
-js = s.editor_js()
-check(js.startswith('const deprecated = {"sGjack2 ":true, "iGmotion":true};\nconst doc = {\n'), "deprecated table")
-doc_keys = re.findall(r"^  (\w+):", js, re.M)
-check(len(doc_keys) == len(set(doc_keys)), "doc keys once each")
-for want in ["iGpreset", "sGaltkey", "iPxMint", "sPxMmode", "fPxdecaP", "hTxcolor", "fTxfifth", "sGjack2", "iGmotion"]:
-    check(want in doc_keys, f"doc has {want}")
-check('iPxMint:  {text:"MIDI message interval", help:"in ms [1-127]", check:function(x) {return clamp(x, 1, 127);}},' in js,
-      "a doc entry as the editor reads it")
-check('options:["", "mpe", "normal", "mono", "midi2"]' in js, "a preset's choices offer blank")
-htm = (ROOT / "src/app/config_editor/config.htm").read_text()
-check(htm.count("{CONFIGSCHEMA}") == 1 and "const doc = {" not in htm, "config.htm takes the key list from the schema")
 
 print("config schema checks:", f"{len(failures)} FAILED" if failures else "passed")
 sys.exit(1 if failures else 0)

@@ -1,9 +1,7 @@
-// The configuration schema: every setting the firmware reads, its type, its default and what the
-// config editor shows for it. The one source of:
+// The configuration schema: every setting the firmware reads, its type, its default and its
+// description. The one source of:
 //   - default_config, the firmware's default records (config_table.hpp builds them at compile time;
 //     tests/golden/firmware_bytes.txt has their bytes),
-//   - the config editor's key list (config_editor/config_editor.py generates its `doc` table from
-//     this file at build time),
 //   - tools/striso.py's record and key checks (tools/config_schema.py reads this file).
 // tools/config_schema.py parses it, so keep its form: one entry per line, designated initializers,
 // string literals without escapes, the tables in this order.
@@ -40,12 +38,12 @@ struct Field {
 	char type;                 // 's' text, 'i' integer, 'f' decimal, 'h' hexadecimal
 	const char* name;          // after the group and number: up to 6 characters (general), 5 (preset, tuning), 3 (per key)
 	const char* value = "";    // the default (up to 8 characters; "": blank, the setting is not set)
-	const char* text = "";     // config editor: what it is ("": no description)
-	const char* help = "";     // config editor: its values
-	const char* options = "";  // config editor: the choices, '|' separated; a leading '|' offers blank too
-	double lo = 0, hi = -1;    // config editor: the value is clamped to [lo, hi] (none if lo > hi)
+	const char* text = "";     // for people: what it is ("": no description)
+	const char* help = "";     // for people: its values
+	const char* options = "";  // for people: the choices, '|' separated; a leading '|' offers blank too
+	double lo = 0, hi = -1;    // the valid range, [lo, hi] (none if lo > hi)
 	bool per_key = false;      // one record per key, the key's name after the name
-	bool deprecated = false;   // still read if the user's page has it; no default, the editor shows it only then
+	bool deprecated = false;   // still read if the user's page has it; no default
 };
 
 // general settings: <type>G<name>

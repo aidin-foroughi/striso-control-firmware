@@ -152,7 +152,7 @@ The component's own `output` parameter is not part of a preset.
 
 ## Settings presets bring a sound
 
-Each of the 8 settings presets has a field `iP<n>sound`, a preset id as `StcJ` lists it. When it is blank, the sound stays. Loading the settings preset (its settings key, or the start preset) opens that sound as `StcO` does, without a reply. The config editor shows it as "Sound preset to load". The value is a number: the app writes it from `StcJ`. User ids are stable, and factory ids are stable as long as the engine order doesn't change.
+Each of the 8 settings presets has a field `iP<n>sound`, a preset id as `StcJ` lists it. When it is blank, the sound stays. Loading the settings preset (its settings key, or the start preset) opens that sound as `StcO` does, without a reply. The value is a number: the app writes it from `StcJ`. User ids are stable, and factory ids are stable as long as the engine order doesn't change.
 
 ## What the app does
 

@@ -11,9 +11,9 @@ The record: char fwversion[512] = "Firmware version: striso_control_<version>\\r
 uint32_t confightm[16]: (address, size) pairs the bootloader serves as CONFIG.HTM: confightm_p1,
 the device id (16 bytes at 0x081e000c), the version (at 0x08040000, without the line end),
 confightm_p2, default_config, the flash config (0x08020000, published with default_config's
-size), confightm_p3, then two zero words. Addresses of objects the linker places (the config
-editor's parts, default_config) move with any code change in front of them; they are compared
-by name, offset and size, every other byte as it is.
+size), confightm_p3, then two zero words. No segment is empty. Addresses of objects the linker
+places (the page's parts, default_config) move with any code change in front of them; they are
+compared by name, offset and size, every other byte as it is.
 """
 import argparse
 import struct
@@ -85,6 +85,8 @@ def symbolic(path):
             sizes[what] = [s for n, a, s in syms if n == what and a == addr]
         if what != want:
             errors.append(f"confightm[{2 * k}] points to {what}, not {want}")
+        if size == 0:  # (the bootloader was never tried with an empty segment)
+            errors.append(f"confightm[{2 * k + 1}], {want}'s size, is 0")
         if want == "fwinfo.fwversion":
             if size != len(PREFIX) + len(version):
                 errors.append(f"the version's size is {size}, not {len(PREFIX) + len(version)}")

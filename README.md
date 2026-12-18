@@ -12,7 +12,7 @@ This is an **unofficial fork**, not supported by Striso.
 
 **It's vibe coded.** Practically all of the code in this fork was written by an AI coding assistant ([Claude Code](https://claude.com/claude-code)), directed by a musician playing the instrument and saying what sounded wrong. It was tested the hard way: on a real Striso board, with recorded real playing replayed through the engines, memory sanitizers and fuzzing on the PC, and a build that refuses to produce firmware if the DSP would fall off the FPU or overflow its stack. **It works really well.** It's still a fork made for fun, so keep a backup of your current firmware (copy `CURRENT.UF2`, see [Updating firmware](#updating-firmware)).
 
-**The Striso is still a standalone instrument.** Plug in headphones or a speaker and play; you just have many more sounds to play with. Everything the official firmware does still works: MPE and normal MIDI, tunings, presets, the config editor and the UF2 bootloader. [Striso Live](https://github.com/aidin-foroughi/striso-live), the desktop app below, is an **optional companion**: nothing needs it.
+**The Striso is still a standalone instrument.** Plug in headphones or a speaker and play; you just have many more sounds to play with. Everything the official firmware does still works: MPE and normal MIDI, tunings, presets and the UF2 bootloader. [Striso Live](https://github.com/aidin-foroughi/striso-live), the desktop app below, is an **optional companion**: nothing needs it.
 
 ## Big features
 
@@ -84,7 +84,7 @@ Hold **settings** and press **key 9**, the fifth key of the second row, next to 
 - releasing a key returns to the key still held;
 - with nothing held, a key starts a new note as usual.
 
-How the note moves depends on the voice: it glides on strings and synths, changes fingering on winds and brass, and strikes anew on struck sounds. Chords become one voice. MIDI out is unchanged. To have a settings preset switch it on, set **`Mono`** to `on` for that preset in the config editor (`sP<n>mono`); it is off in every preset until you do.
+How the note moves depends on the voice: it glides on strings and synths, changes fingering on winds and brass, and strikes anew on struck sounds. Chords become one voice. MIDI out is unchanged. To have a settings preset switch it on, set **`Mono`** to `on` for that preset in Striso Live's settings (`sP<n>mono`); it is off in every preset until you do.
 
 [`doc/quick_start_guide.pdf`](doc/quick_start_guide.pdf) has the full settings card. [Striso Live](https://github.com/aidin-foroughi/striso-live) also shows it as an overlay on the board.
 
@@ -199,7 +199,7 @@ Each zip holds the library, `striso_virtual.h`, `COPYING` and `manifest.json`: t
 
 | Path | What |
 |---|---|
-| `src/app` | main, the USB console and protocol (console), the message path (the typed event queue, the control thread, the wire frame), configuration, the config editor page |
+| `src/app` | main, the USB console and protocol (console), the message path (the typed event queue, the control thread, the wire frame), configuration, the board's information page (CONFIG.HTM in update mode) |
 | `src/drivers` | codec, key scanning (ADC), motion sensor and its filter, LEDs (the presenter over the PWM), aux jack (the JackDetector), serial MIDI |
 | `src/usb` | USB descriptors, bulk console, USB MIDI, USB audio |
 | `src/synth` | the synth thread and controls (`synth_strisy.cpp`, `synth_control.cpp`), the tuning math; `faust/` the Faust synth |
