@@ -21,7 +21,10 @@
 // Usage (QEMU semihosting arguments): render_module <out.f32> <preset> <voices> <package.awvapkg>
 // Prints what render_target prints ("hash <FNV-1a 64> peak <p> nonfinite <n>"), after a line
 // "module <id> <version> slot <k> at 0x<address> image <bytes> stack <bytes>" and "neighbours kept 2
-// erases 1".
+// erases 1", then "dsp_ticks <n> per_block <x>": SysTick on the CPU clock (mps2: 25 MHz, a tick per
+// 40 ns) over process_voices(), which with QEMU's -icount shift=0 (1 ns an instruction) counts the
+// instructions the module's call executes, /40 (profile.sh --modules; without -icount it means
+// nothing).
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -36,6 +39,10 @@
 #define PERF_HEADER "performance.h"
 #endif
 #include PERF_HEADER
+
+#define SYST_CSR (*reinterpret_cast<volatile uint32_t*>(0xE000E010u))
+#define SYST_RVR (*reinterpret_cast<volatile uint32_t*>(0xE000E014u))
+#define SYST_CVR (*reinterpret_cast<volatile uint32_t*>(0xE000E018u))
 
 namespace {
 
@@ -195,6 +202,10 @@ int main(int argc, char** argv) {
 	static_assert(sizeof(nsc_voice) == sizeof(awva::NoteControls) && sizeof(nsc_globals) == sizeof(awva::InstrumentControls),
 	    "nsc_voice is NoteControls, nsc_globals InstrumentControls");
 	for (int i = 0; i < nv; i++) vc[i] = awva::note_at_rest;
+	uint64_t dsp_ticks = 0;
+	SYST_RVR = 0xffffffu;
+	SYST_CVR = 0;
+	SYST_CSR = 5; // enabled, CPU clock, no interrupt
 	for (int b = 0; b < nblocks; b++) {
 		block_controls(b, v, nv, g);
 		for (int i = 0; i < nv; i++) {
@@ -207,7 +218,9 @@ int main(int argc, char** argv) {
 		const nsc_globals gc = {g[7], g[0], {g[4], g[5], g[6]}};
 		float buf[BLOCK], buf2[BLOCK];
 		float* const outs[2] = {buf, buf2};
+		const uint32_t t0 = SYST_CVR;
 		c->process_voices(hot, reinterpret_cast<const nsc_voice*>(vc), &gc, outs);
+		dsp_ticks += (t0 - SYST_CVR) & 0xffffffu;
 		for (int n = 0; n < BLOCK; n++) {
 			const float x = buf[n];
 			out[k * BLOCK + n] = x;
@@ -228,5 +241,6 @@ int main(int argc, char** argv) {
 	std::fclose(f);
 	std::printf("hash %08lx%08lx peak %.3f nonfinite %ld\n", static_cast<unsigned long>(hash >> 32),
 	    static_cast<unsigned long>(hash & 0xffffffffu), static_cast<double>(peak), nonfinite);
+	std::printf("dsp_ticks %lu per_block %.1f\n", static_cast<unsigned long>(dsp_ticks), static_cast<double>(dsp_ticks) / nblocks);
 	return 0;
 }
