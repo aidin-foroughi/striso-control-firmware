@@ -20,7 +20,10 @@ curl -fsSL -o "$file" "https://github.com/ccache/ccache/releases/download/v$VERS
 got="$( (sha256sum < "$file" 2>/dev/null || shasum -a 256 < "$file") | cut -d' ' -f1)"
 [ "$got" = "$sha" ] || { echo "ci_ccache.sh: $file: sha256 $got, want $sha" >&2; exit 1; }
 case "$asset" in
-*.zip) unzip -q -j -o "$file" "*/$exe" -d "$dir" ;;
+# Windows: its own tar (bsdtar, in every Windows since 10 1803) reads a zip; Git Bash has no unzip
+# (the runner image stopped putting one on the PATH)
+*.zip) "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$(cygpath -w "$file")" -C "$(cygpath -w "$dir")" \
+	--strip-components=1 "ccache-$VERSION-${asset%.zip}/$exe" ;;
 *) tar -xzf "$file" -C "$dir" --strip-components=1 "ccache-$VERSION-${asset%.tar.gz}/$exe" ;;
 esac
 rm -f "$file"
