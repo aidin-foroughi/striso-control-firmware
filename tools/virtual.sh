@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build and test the virtual board (striso_virtual, virtual/) natively, for this machine's OS: the
 # library is loaded by programs here (Striso Live, the tests), so it is not built in Docker.
-#   Windows  clang (LLVM) with the Visual Studio libraries, found with vswhere (Git Bash)
+#   Windows  clang with the Visual Studio libraries, found with vswhere (Git Bash): Visual Studio's
+#            own clang when it has one (C++ Clang tools), else the clang on the PATH (LLVM)
 #   macOS    Xcode's clang (the command line tools)
 #   Linux    clang (or CC/CXX)
 # Needs cmake (3.25+), ninja and python3.
@@ -63,6 +64,16 @@ elif [ ! -f "$FW/third_party/ChibiOS/os/hal/src/hal_buffers.c" ]; then
       break
     fi
   done
+fi
+
+# Windows: the clang Visual Studio ships, when it is installed (C++ Clang tools), not the one on
+# the PATH: its C++ library (the MSVC STL) refuses a clang older than the one it comes with
+# (STL1000), e.g. the runners' LLVM 20 with MSVC 14.52, which wants Clang 22
+llvm="${vs:+$vs/VC/Tools/Llvm/x64/bin}"
+if [ -n "$llvm" ] && [ -f "$llvm/clang.exe" ]; then
+  cxx="$llvm/clang++.exe"
+  [ -f "$cxx" ] || cxx="$llvm/clang.exe"
+  cfg+=("-DCMAKE_C_COMPILER=$(cygpath -m "$llvm/clang.exe")" "-DCMAKE_CXX_COMPILER=$(cygpath -m "$cxx")")
 fi
 
 bdir="${BUILD_DIR:-build/host-virtual}"
