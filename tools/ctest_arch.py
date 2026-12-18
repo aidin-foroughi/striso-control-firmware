@@ -37,44 +37,47 @@ def main(argv):
     build, launcher = os.path.abspath(argv[0]), argv[1:]
     listing = json.loads(subprocess.run(["ctest", "--test-dir", build, "--show-only=json-v1"],
                                         check=True, capture_output=True, text=True).stdout)
-    every = {t["name"]: t for t in listing["tests"]}
-    props_of = {n: {p["name"]: p["value"] for p in t.get("properties", [])} for n, t in every.items()}
-    for n, props in props_of.items():
+    # by position: tests of different directories may share a name
+    every = listing["tests"]
+    name = [t["name"] for t in every]
+    props_of = [{p["name"]: p["value"] for p in t.get("properties", [])} for t in every]
+    for i, props in enumerate(props_of):
         unsupported = {"RUN_SERIAL", "RESOURCE_LOCK", "RESOURCE_GROUPS"} & set(props)
         if unsupported:
-            sys.exit(f"ctest_arch.py: {n} has {', '.join(sorted(unsupported))}, which this does not follow")
-    names = [n for n in every if not props_of[n].get("DISABLED") and (not regex or regex.search(n))]
+            sys.exit(f"ctest_arch.py: {name[i]} has {', '.join(sorted(unsupported))}, which this does not follow")
+
+    def fixtures(i, kind):
+        return set(props_of[i].get("FIXTURES_" + kind, []))
+
+    enabled = [i for i in range(len(every)) if not props_of[i].get("DISABLED")]
+    chosen = [i for i in enabled if not regex or regex.search(name[i])]
     # the setups and cleanups of the fixtures the chosen tests require come with them, as in ctest
-    required = {f for n in names for f in props_of[n].get("FIXTURES_REQUIRED", [])}
-    names += [n for n in every if n not in names and not props_of[n].get("DISABLED") and required
-              & set(props_of[n].get("FIXTURES_SETUP", []) + props_of[n].get("FIXTURES_CLEANUP", []))]
-    if not names:
+    required = set().union(*(fixtures(i, "REQUIRED") for i in chosen))
+    chosen += [i for i in enabled if i not in chosen and required & (fixtures(i, "SETUP") | fixtures(i, "CLEANUP"))]
+    if not chosen:
         sys.exit("ctest_arch.py: no tests")
     tests, after = {}, {}
-    for n in names:
-        props, cmd = props_of[n], every[n].get("command")
+    for i in chosen:
+        props, cmd = props_of[i], every[i].get("command")
         if not cmd:
-            sys.exit(f"ctest_arch.py: {n} has no command (not built?)")
+            sys.exit(f"ctest_arch.py: {name[i]} has no command (not built?)")
         if os.path.abspath(cmd[0]).startswith(build + os.sep):
             cmd = launcher + cmd
         env = dict(os.environ)
         for kv in props.get("ENVIRONMENT", []):
             k, _, v = kv.partition("=")
             env[k] = v
-        tests[n] = (n, cmd, props.get("WORKING_DIRECTORY", build), env, props)
-
-    def fixtures(n, kind):
-        return set(props_of[n].get("FIXTURES_" + kind, []))
-
-    for n in names:
+        tests[i] = (i, cmd, props.get("WORKING_DIRECTORY", build), env, props)
+    for i in chosen:
         # what a test waits for: the tests it depends on, its fixtures' setups; a cleanup also waits
         # for every other test of its fixture
-        after[n] = {d for d in props_of[n].get("DEPENDS", []) if d in tests}
-        if fixtures(n, "REQUIRED"):
-            after[n] |= {m for m in names if m != n and fixtures(n, "REQUIRED") & fixtures(m, "SETUP")}
-        if fixtures(n, "CLEANUP"):
-            after[n] |= {m for m in names if m != n and fixtures(n, "CLEANUP")
-                         & (fixtures(m, "REQUIRED") | fixtures(m, "SETUP"))}
+        deps = set(props_of[i].get("DEPENDS", []))
+        after[i] = {j for j in chosen if j != i and name[j] in deps}
+        if fixtures(i, "REQUIRED"):
+            after[i] |= {j for j in chosen if j != i and fixtures(i, "REQUIRED") & fixtures(j, "SETUP")}
+        if fixtures(i, "CLEANUP"):
+            after[i] |= {j for j in chosen if j != i and fixtures(i, "CLEANUP")
+                         & (fixtures(j, "REQUIRED") | fixtures(j, "SETUP"))}
 
     def matches(props, key, out):
         # CMake's regular expressions: '.' matches a newline too, '^' and '$' the ends of the output
@@ -84,48 +87,47 @@ def main(argv):
         # ctest's verdict (cmCTestRunTest::EndTest): skipped on SKIP_RETURN_CODE or a
         # SKIP_REGULAR_EXPRESSION match; with PASS_REGULAR_EXPRESSION a match passes whatever the exit
         # code, without one exit code 0 does; a FAIL_REGULAR_EXPRESSION match fails; WILL_FAIL inverts
-        name, cmd, cwd, env, props = test
+        i, cmd, cwd, env, props = test
         try:
             r = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, errors="replace",
                                timeout=1500)
         except subprocess.TimeoutExpired as e:
-            return name, False, f"timed out\n{e.stdout or ''}{e.stderr or ''}"
+            return i, False, f"timed out\n{e.stdout or ''}{e.stderr or ''}"
         out = r.stdout + r.stderr
         if r.returncode == props.get("SKIP_RETURN_CODE") or matches(props, "SKIP_REGULAR_EXPRESSION", out):
-            return name, True, out
+            return i, True, out
         if props.get("PASS_REGULAR_EXPRESSION"):
             ok = matches(props, "PASS_REGULAR_EXPRESSION", out)
         else:
             ok = r.returncode == 0
         ok = ok and not matches(props, "FAIL_REGULAR_EXPRESSION", out)
-        return name, ok != bool(props.get("WILL_FAIL")), out
+        return i, ok != bool(props.get("WILL_FAIL")), out
 
-    start, failed, done, pending, running = time.monotonic(), [], set(), list(names), {}
+    start, failed, done, pending, running = time.monotonic(), set(), set(), list(chosen), {}
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         while pending or running:
-            while ready := [n for n in pending if after[n] <= done]:
-                n = ready[0]
-                pending.remove(n)
-                broken = sorted(m for m in after[n] if m in failed and fixtures(n, "REQUIRED")
-                                & fixtures(m, "SETUP"))
+            while ready := [i for i in pending if after[i] <= done]:
+                i = ready[0]
+                pending.remove(i)
+                broken = sorted(name[j] for j in after[i] & failed if fixtures(i, "REQUIRED") & fixtures(j, "SETUP"))
                 if broken:  # ctest does not run it (and counts it failed)
-                    done.add(n)
-                    failed.append(n)
-                    print(f"FAILED {n}\nnot run: its fixture's setup {', '.join(broken)} failed", flush=True)
+                    done.add(i)
+                    failed.add(i)
+                    print(f"FAILED {name[i]}\nnot run: its fixture's setup {', '.join(broken)} failed", flush=True)
                 else:
-                    running[pool.submit(run, tests[n])] = n
+                    running[pool.submit(run, tests[i])] = i
             if not running:
                 if pending:
-                    sys.exit(f"ctest_arch.py: a cycle in the tests' order: {', '.join(pending)}")
+                    sys.exit(f"ctest_arch.py: a cycle in the tests' order: {', '.join(name[i] for i in pending)}")
                 break
             finished, _ = concurrent.futures.wait(running, return_when=concurrent.futures.FIRST_COMPLETED)
             for fut in finished:
                 del running[fut]
-                name, ok, out = fut.result()
-                done.add(name)
+                i, ok, out = fut.result()
+                done.add(i)
                 if not ok:
-                    failed.append(name)
-                    print(f"FAILED {name}\n{out}", flush=True)
+                    failed.add(i)
+                    print(f"FAILED {name[i]}\n{out}", flush=True)
                 elif len(done) % 50 == 0:
                     print(f"{len(done)}/{len(tests)}", flush=True)
     print(f"{len(tests) - len(failed)}/{len(tests)} tests passed under {' '.join(launcher)} "
