@@ -70,21 +70,28 @@ void Reset_Handler(void) {
 	    ".ltorg               \n"); /* the constants right here (with LTO there is no later pool) */
 }
 
-/* any fault ends the emulation with an error (semihosting SYS_EXIT, ADP_Stopped_RunTimeErrorUnknown) */
+/* any fault ends the emulation with an error (semihosting SYS_EXIT, ADP_Stopped_RunTimeErrorUnknown);
+ * a program may have its own handlers for the faults and SysTick (the board's fault handlers:
+ * module_fault.cpp's test) */
 static void Fault_Handler(void) {
 	semihost(0x18, (void*)0x20024);
 	for (;;) {
 	}
 }
+void HardFault_Handler(void) __attribute__((weak, alias("Fault_Handler")));
+void MemManage_Handler(void) __attribute__((weak, alias("Fault_Handler")));
+void BusFault_Handler(void) __attribute__((weak, alias("Fault_Handler")));
+void UsageFault_Handler(void) __attribute__((weak, alias("Fault_Handler")));
+void SysTick_Handler(void) __attribute__((weak, alias("Fault_Handler")));
 
 __attribute__((section(".vectors"), used)) const void* const vectors[16] = {
     &__stack,
     (const void*)Reset_Handler,
     (const void*)Fault_Handler,
-    (const void*)Fault_Handler,
-    (const void*)Fault_Handler,
-    (const void*)Fault_Handler,
-    (const void*)Fault_Handler,
+    (const void*)HardFault_Handler,
+    (const void*)MemManage_Handler,
+    (const void*)BusFault_Handler,
+    (const void*)UsageFault_Handler,
     0,
     0,
     0,
@@ -93,5 +100,5 @@ __attribute__((section(".vectors"), used)) const void* const vectors[16] = {
     (const void*)Fault_Handler,
     0,
     (const void*)Fault_Handler,
-    (const void*)Fault_Handler,
+    (const void*)SysTick_Handler,
 };

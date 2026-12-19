@@ -177,8 +177,10 @@ extern sv_pwr_t sv_pwr;
 #define PWR (&sv_pwr)
 #define PWR_CR1_DBP (1U << 8)
 typedef struct {
-	volatile uint32_t BKP0R, BKP1R, BKP2R, BKP3R, BKP4R, BKP5R, BKP6R, BKP7R;
-} sv_rtc_t;
+	volatile uint32_t BKP0R, BKP1R, BKP2R, BKP3R, BKP4R, BKP5R, BKP6R, BKP7R, BKP8R, BKP9R, BKP10R, BKP11R, BKP12R, BKP13R,
+	    BKP14R, BKP15R, BKP16R, BKP17R, BKP18R, BKP19R, BKP20R, BKP21R, BKP22R, BKP23R, BKP24R, BKP25R, BKP26R, BKP27R,
+	    BKP28R, BKP29R, BKP30R, BKP31R;
+} sv_rtc_t; /* (the board's 32, sv_shared's rtc_bkp) */
 extern sv_rtc_t* sv_rtc;
 #define RTC sv_rtc
 extern uint32_t* sv_uid;

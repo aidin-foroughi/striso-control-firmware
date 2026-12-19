@@ -128,7 +128,8 @@ set(_indirect
   "--indirect=_ZN7modules10erase_slotERNS_7StorageEiRNS_10EraseGuardE=_ZN12_GLOBAL__N_112FlashStorage.*,_ZN15SynthEraseGuard.*"
   "--indirect=_ZN7modules12_GLOBAL__N_112erase_stagedERNS_7StorageEiPh=_ZN12_GLOBAL__N_112FlashStorage.*"
   "--indirect=_ZN7modules12_GLOBAL__N_16crc_ofERNS_7StorageEimRm=_ZN12_GLOBAL__N_112FlashStorage.*"
-  "--indirect=_ZN7modules12mark_faultedERNS_7StorageEimm=_ZN12_GLOBAL__N_112FlashStorage.*"
+  "--indirect=_ZN7modules12mark_faultedERNS_7StorageEimmm=_ZN12_GLOBAL__N_112FlashStorage.*"
+  "--indirect=_ZN7modules16mark_noted_faultERNS_7StorageE=_ZN12_GLOBAL__N_112FlashStorage.*"
   "--indirect=_ZN12_GLOBAL__N_113BoardCommands12module_eraseER9OutStreamI13BulkUSBDriverERKN7console7RequestE=_ZN12_GLOBAL__N_112FlashStorage.*"
   "--indirect=_ZN12_GLOBAL__N_113BoardCommands14module_installER9OutStreamI13BulkUSBDriverERKN7console7RequestE=_ZN12_GLOBAL__N_112FlashStorage.*"
   "--indirect=_ZN12_GLOBAL__N_113BoardCommands12module_slotsER9OutStreamI13BulkUSBDriverERKN7console7RequestE=_ZN12_GLOBAL__N_112FlashStorage.*")

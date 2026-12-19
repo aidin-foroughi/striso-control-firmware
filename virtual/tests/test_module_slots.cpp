@@ -511,7 +511,7 @@ TEST_CASE("module slots: a module that faulted is listed disabled with the fault
 		REQUIRE(has(install(a.b, Package(pkg_path("accordion")).resize(4096).b), "m ok 0 accordion "));
 		CHECK(sv_test(a.b, SV_TEST_MODULE_FAULT, 0) == 0);
 		CHECK(has(console(a.b, "o"), "slot 0 accordion "));
-		CHECK(has(console(a.b, "o"), " disabled: faulted (pc 0x00001234, cfsr 0x00005678)\r\n"));
+		CHECK(has(console(a.b, "o"), " disabled: faulted (memmanage, pc 0x00001234, cfsr 0x00005678)\r\n"));
 	}
 	Board a(s);
 	CHECK(entries_of(a.b, "accordion").empty()); // (not loaded)

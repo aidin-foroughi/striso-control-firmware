@@ -65,10 +65,15 @@ __attribute__((noinline)) static void system_init(void) {
   chSysInit();
 }
 
+/* the record of a module's fault before the last reset, taken (src/synth/module_fault.hpp; board.c's
+ * __early_init copied it out of the backup registers) */
+void module_fault_boot(void);
+
 /*
  * Application entry point.
  */
 int main(void) {
+  module_fault_boot();
   system_init();
   app_run();
 }

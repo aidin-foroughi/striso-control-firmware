@@ -58,6 +58,7 @@ add_library(striso_virtual SHARED
   board/module_store_host.cpp
   "${_fw}/synth/module_store.cpp"
   "${_fw}/synth/module_loader.cpp"
+  "${_fw}/synth/module_fault.cpp"
   "${_fw}/usb/bulk_usb.c"
   "${_fw}/usb/midi_usb.c"
   "${_fw}/synth/synth_control.cpp"

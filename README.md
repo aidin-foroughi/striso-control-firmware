@@ -69,6 +69,7 @@ The Striso is now also a **class-compliant USB sound card**, called **"Striso Sy
   - The motion sensor's I²C bus recovers after a reboot.
   - The key stream saturates instead of wrapping on hard presses.
   - The system reset (settings + bottom-right key) waits until the settings button is released, so it no longer drops into the bootloader by accident.
+  - An engine module that crashes or hangs restarts the board once, never in a loop: the board then skips it (strisy plays at power on if it was the VA), and `Stco`/`Stce` list it as faulted, with the fault and its address, until it is installed again ([src/synth/module_fault.hpp](src/synth/module_fault.hpp)).
 
 ## Choosing voices and presets on the board
 

@@ -229,8 +229,8 @@ SV_API int32_t sv_drive_path(sv_board* b, char* out, int32_t max);
 #define SV_TEST_FLASH_OPS 5
 #define SV_TEST_FLASH_ERASES 6
 #define SV_TEST_FLASH_WRITES 7
-/* SV_TEST_MODULE_FAULT: marks engine-module slot arg faulted, as the fault handler records the
- * module that was running when the board faulted (pc 0x1234, cfsr 0x5678): it lists as disabled */
+/* SV_TEST_MODULE_FAULT: marks engine-module slot arg faulted in its flash, as the boot after a
+ * module's fault does (pc 0x1234, cfsr 0x5678: a memmanage fault): it lists as disabled */
 #define SV_TEST_MODULE_FAULT 8
 /* SV_TEST_OPEN_VOICE: voice entry arg from a clean start at the next block, the one that plays too
  * (synth_open_voice: its live edits forgotten), so a render starts as the host renderers do */

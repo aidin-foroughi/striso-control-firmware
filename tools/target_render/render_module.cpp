@@ -32,6 +32,7 @@
 #include <cstring>
 
 #include "awva/controls.h" // (the host's controls: NoteControls, InstrumentControls; no engine)
+#include "module_fault.hpp"
 #include "module_host.hpp"
 #include "module_loader.hpp"
 #include "nsc/nsc.h"
@@ -117,6 +118,16 @@ nsc_entry_fn open_image(int slot, const nscpkg::ModuleHeader& h, Outcome& /*o*/)
 }
 void close_image(int /*slot*/) {}
 const char* factory_text(int /*slot*/, int /*preset*/) { return nullptr; }
+// a module's fault (module_fault.hpp: the loader marks the slots it runs; nothing faults here, and
+// QEMU's fault ends the run: startup.c)
+void backup_write(const uint32_t (&/*w*/)[kBackupWords]) {}
+void backup_read(uint32_t (&w)[kBackupWords]) {
+	for (uint32_t& x : w) x = 0;
+}
+const void* current_thread() { return nullptr; }
+bool flash_busy() { return false; }
+void fault_reset() { std::exit(1); }
+void hang() { std::exit(1); }
 } // namespace modules
 
 int main(int argc, char** argv) {

@@ -23,6 +23,8 @@ FILES='dsp/include/striso_dsp/strisy.h dsp/include/striso_dsp/ump_out.h dsp/incl
   tools/harness/fx_test.cpp tools/harness/key_stream.h tools/harness/key_player.h tools/harness/keys_ctl.cpp
   tools/target_render/render_target.cpp tools/target_render/startup.c tools/target_render/render_module.cpp
   src/synth/module_store.hpp src/synth/module_store.cpp src/synth/module_host.hpp src/synth/module_loader.hpp src/synth/module_loader.cpp src/synth/module_image.cpp
+  src/synth/module_fault.hpp src/synth/module_fault.cpp src/synth/module_fault_cm7.cpp tools/target_render/module_fault.cpp
+  tests/fault_module/fault_module.c virtual/tests/test_module_faults.cpp
   tools/target_render/switch_block.cpp
   virtual/board/module_store_host.cpp virtual/tests/test_module_slots.cpp virtual/tests/test_packages.h
   tests/bank2/*.cpp tests/bank2/*.hpp tests/bank2/stubs/*.h

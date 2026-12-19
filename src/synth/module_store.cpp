@@ -5,6 +5,24 @@
 
 namespace modules {
 
+nscpkg::Reason& hex(nscpkg::Reason& r, uint32_t v) {
+	char b[11] = "0x";
+	for (int i = 0; i < 8; i++) b[2 + i] = "0123456789abcdef"[(v >> (28 - 4 * i)) & 15];
+	b[10] = 0;
+	return r.s(b);
+}
+
+const char* fault_name(uint32_t kind) {
+	switch (static_cast<FaultKind>(kind)) {
+	case FaultKind::hardfault: return "hardfault";
+	case FaultKind::memmanage: return "memmanage";
+	case FaultKind::busfault: return "busfault";
+	case FaultKind::usagefault: return "usagefault";
+	case FaultKind::hang: return "hang";
+	}
+	return "fault";
+}
+
 namespace {
 
 using nscpkg::ModuleHeader;
@@ -25,11 +43,12 @@ bool blank(const uint8_t* p, uint32_t n) {
 	return true;
 }
 
-Reason& hex(Reason& r, uint32_t v) {
-	char b[11] = "0x";
-	for (int i = 0; i < 8; i++) b[2 + i] = "0123456789abcdef"[(v >> (28 - 4 * i)) & 15];
-	b[10] = 0;
-	return r.s(b);
+// the fault the last reset was for (note_fault)
+NotedFault noted;
+
+// "faulted (<kind>, pc 0x.., cfsr 0x..)"
+void fault_reason(Reason& r, uint32_t kind, uint32_t pc, uint32_t cfsr) {
+	hex(hex(r.s("faulted (").s(fault_name(kind)).s(", pc "), pc).s(", cfsr "), cfsr).s(")");
 }
 
 // crc32 of a slot's first n bytes, read in pieces; false: unreadable
@@ -80,7 +99,17 @@ const SlotInfo& inspect(Storage& s, int slot, const nscpkg::Target& t) {
 		info.faulted = true;
 		info.pc = fault.pc;
 		info.cfsr = fault.cfsr;
-		hex(hex(info.reason.s("faulted (pc "), fault.pc).s(", cfsr "), fault.cfsr).s(")");
+		info.kind = fault.kind;
+		fault_reason(info.reason, fault.kind, fault.pc, fault.cfsr);
+		return info;
+	}
+	if (noted.slot == slot) { // (its mark couldn't be written: for this boot)
+		info.faulted = true;
+		info.pc = noted.pc;
+		info.cfsr = noted.cfsr;
+		info.kind = noted.kind;
+		fault_reason(info.reason, noted.kind, noted.pc, noted.cfsr);
+		info.reason.s(" this boot");
 		return info;
 	}
 	if (!nscpkg::check_module(m, 0, t, info.reason)) return info;
@@ -143,10 +172,11 @@ bool erase_slot(Storage& s, int slot, EraseGuard& guard) {
 	if (staging == nullptr) return false;
 	const bool ok = erase_staged(s, slot, staging);
 	guard.end_erase();
+	if (ok && noted.slot == slot) noted = NotedFault{}; // (its module is gone: its fault with it)
 	return ok;
 }
 
-bool mark_faulted(Storage& s, int slot, uint32_t pc, uint32_t cfsr) {
+bool mark_faulted(Storage& s, int slot, uint32_t pc, uint32_t cfsr, uint32_t kind) {
 	if (!valid_slot(slot)) return false;
 	FaultMark f;
 	if (!s.read(slot, s.slot_bytes() - kFaultAt, &f, sizeof f)) return false;
@@ -156,7 +186,28 @@ bool mark_faulted(Storage& s, int slot, uint32_t pc, uint32_t cfsr) {
 	f.magic = kFaultMagic;
 	f.pc = pc;
 	f.cfsr = cfsr;
+	f.kind = kind;
 	return s.program(slot, s.slot_bytes() - kFaultAt, reinterpret_cast<const uint8_t*>(&f));
+}
+
+void note_fault(int slot, uint32_t kind, uint32_t pc, uint32_t cfsr) {
+	noted = NotedFault{};
+	if (!valid_slot(slot)) return;
+	noted.slot = slot;
+	noted.kind = kind;
+	noted.pc = pc;
+	noted.cfsr = cfsr;
+}
+
+const NotedFault& noted_fault() { return noted; }
+
+bool mark_noted_fault(Storage& s) {
+	if (noted.slot < 0) return false;
+	// (only a slot with a module's header: an empty or unfinished one has nothing to mark)
+	uint32_t magic = 0;
+	if (!noted.marked && s.read(noted.slot, s.slot_bytes() - kHeaderAt, &magic, sizeof magic) && magic == nscpkg::MODULE_MAGIC)
+		noted.marked = mark_faulted(s, noted.slot, noted.pc, noted.cfsr, noted.kind);
+	return noted.marked;
 }
 
 // --- the installer --------------------------------------------------------------------------------

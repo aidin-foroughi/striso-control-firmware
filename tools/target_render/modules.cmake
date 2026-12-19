@@ -73,10 +73,38 @@ if(AWVA_RUST_ENGINES)
   endforeach()
 endif()
 
+# the test modules that fault (tests/fault_module/fault_module.c, C: a module's rules as the Rust
+# ones, module.ld): fault_init, fault_first, fault_later, fault_hang (FAULT_AT 0..3), for the fault
+# test below
+set(_fault_src "${PROJECT_SOURCE_DIR}/tests/fault_module/fault_module.c")
+set(_fault_modules "")
+set(_fault_packages "")
+set(_fault_at 0)
+foreach(f init first later hang)
+  set(_fe "${_mout}/fault_${f}.elf")
+  add_custom_command(OUTPUT "${_mout}/fault_${f}.awvapkg"
+    COMMAND "${CMAKE_C_COMPILER}" ${_mcflags} ${_fpu} -Os -std=gnu17 -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns
+            -mword-relocations -ffunction-sections -fdata-sections "-I${AWVA_DIR}/component/include"
+            -DFAULT_AT=${_fault_at} "-DFAULT_ID=\"fault_${f}\"" -nostartfiles -nostdlib -static -Wl,-q -Wl,--gc-sections
+            -Wl,--undefined=nsc_entry "-T${_mdir}/module.ld" -Wl,--no-warn-rwx-segments -o "${_fe}" "${_fault_src}"
+    COMMAND "${Python3_EXECUTABLE}" "${_pack}" module "${_fe}" "${_mout}/fault_${f}.nscm"
+            --objdump "${CMAKE_OBJDUMP}" --stackcheck "${STRISO_STACKCHECK}" --nsc-h "${AWVA_DIR}/component/include/nsc/nsc.h"
+            --limits "${PROJECT_SOURCE_DIR}/src/synth/module_host.hpp"
+    COMMAND "${Python3_EXECUTABLE}" "${_pack}" package "${_mout}/fault_${f}.awvapkg" --image "armv7em-fpv5-d16-softfp=${_mout}/fault_${f}.nscm"
+    DEPENDS "${_fault_src}" "${_mdir}/module.ld" "${_pack}"
+    BYPRODUCTS "${_fe}" "${_mout}/fault_${f}.nscm"
+    COMMENT "the fault_${f} test module" VERBATIM)
+  list(APPEND _fault_packages "${_mout}/fault_${f}.awvapkg")
+  math(EXPR _fault_at "${_fault_at} + 1")
+endforeach()
+add_custom_target(nsc_fault_modules DEPENDS ${_fault_packages})
+list(APPEND _modules nsc_fault_modules)
+
 # the installer, loader and renderer: no engine compiled in, the firmware's own installer and
 # loader (src/synth/module_store.cpp, module_loader.cpp) over slots in RAM
 add_executable(target_render_module "${_dir}/render_module.cpp" "${_dir}/startup.c"
-  "${PROJECT_SOURCE_DIR}/src/synth/module_store.cpp" "${PROJECT_SOURCE_DIR}/src/synth/module_loader.cpp")
+  "${PROJECT_SOURCE_DIR}/src/synth/module_store.cpp" "${PROJECT_SOURCE_DIR}/src/synth/module_loader.cpp"
+  "${PROJECT_SOURCE_DIR}/src/synth/module_fault.cpp")
 target_include_directories(target_render_module PRIVATE ${STRISO_DSP_INCLUDE_DIRS} "${AWVA_HARNESS_DIR}"
   "${PROJECT_SOURCE_DIR}/tools/harness" "${PROJECT_SOURCE_DIR}/src/synth")
 target_compile_options(target_render_module PRIVATE ${_tr_flags})
@@ -85,11 +113,35 @@ target_link_options(target_render_module PRIVATE ${_mcflags} ${_opt_synth} --spe
   $<$<VERSION_GREATER_EQUAL:${CMAKE_C_COMPILER_VERSION},12>:-Wl,--no-warn-rwx-segments>)
 set_target_properties(target_render_module PROPERTIES LINKER_LANGUAGE CXX SUFFIX ".elf"
   LINK_DEPENDS "${_dir}/target.ld" EXCLUDE_FROM_ALL ON)
-add_custom_target(target_modules DEPENDS target_render_module ${_modules})
+# a module's fault on the board's CPU (src/synth/module_fault.hpp): the fault test, with the board's
+# fault handlers (module_fault_cm7.cpp)
+add_executable(target_module_fault "${_dir}/module_fault.cpp" "${_dir}/startup.c"
+  "${PROJECT_SOURCE_DIR}/src/synth/module_store.cpp" "${PROJECT_SOURCE_DIR}/src/synth/module_loader.cpp"
+  "${PROJECT_SOURCE_DIR}/src/synth/module_fault.cpp" "${PROJECT_SOURCE_DIR}/src/synth/module_fault_cm7.cpp")
+target_include_directories(target_module_fault PRIVATE ${STRISO_DSP_INCLUDE_DIRS} "${PROJECT_SOURCE_DIR}/src/synth")
+target_compile_options(target_module_fault PRIVATE ${_tr_flags})
+target_link_options(target_module_fault PRIVATE ${_mcflags} ${_opt_synth} --specs=rdimon.specs -nostartfiles
+  "-T${_dir}/target.ld" -Wl,--gc-sections
+  $<$<VERSION_GREATER_EQUAL:${CMAKE_C_COMPILER_VERSION},12>:-Wl,--no-warn-rwx-segments>)
+set_target_properties(target_module_fault PROPERTIES LINKER_LANGUAGE CXX SUFFIX ".elf"
+  LINK_DEPENDS "${_dir}/target.ld" EXCLUDE_FROM_ALL ON)
+
+add_custom_target(target_modules DEPENDS target_render_module target_module_fault ${_modules})
 list(APPEND _targets target_modules)
 
-# the gate's tests: one per golden of the engine (after the target renders' golden table is read)
+# the gate's tests: one per golden of the engine (after the target renders' golden table is read);
+# and the fault test (with the sine module as the one that plays)
 function(striso_module_tests)
+  if("sine" IN_LIST _module_engines)
+    set(_fargs "arg=module_fault,arg=${_mout}/sine.awvapkg")
+    foreach(p IN LISTS _fault_packages)
+      string(APPEND _fargs ",arg=${p}")
+    endforeach()
+    add_test(NAME module.fault COMMAND "${QEMU_SYSTEM_ARM}" -M mps2-an500 -nographic -monitor none -serial none
+      -semihosting-config "enable=on,target=native,${_fargs}" -kernel "$<TARGET_FILE:target_module_fault>")
+    set_tests_properties(module.fault PROPERTIES LABELS "target_module" TIMEOUT 900
+      PASS_REGULAR_EXPRESSION "module fault: PASS" FAIL_REGULAR_EXPRESSION "module fault: FAIL")
+  endif()
   foreach(v IN LISTS _module_engines)
     set(np "${AWVA_ENGINE_${v}_PRESETS}")
     set(presets -1)

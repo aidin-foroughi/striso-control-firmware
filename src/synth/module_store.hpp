@@ -16,7 +16,8 @@
 // A slot (Storage::slot_bytes() long, flash discipline: erased bytes are 0xff, a 32-byte word is
 // programmed once):
 //   [0, image_size)              the image, as it runs (relocated to the slot's base on the board)
-//   [S - 320, S - 288)           the fault mark (a word programmed when the module faulted)
+//   [S - 320, S - 288)           the fault mark (a word programmed after the module faulted:
+//                                module_fault.hpp)
 //   [S - 288, S - 256)           the record: 'NSCS', the base it was relocated to, its size, its crc
 //   [S - 256, S)                 the package's module header, programmed last
 // The header goes in last, after the image is read back and its crc checked: a slot with a valid
@@ -72,10 +73,21 @@ static_assert(sizeof(SlotRecord) == kWord, "a slot record is one flash word");
 struct FaultMark {
 	uint32_t magic; // kFaultMagic
 	uint32_t pc, cfsr;
-	uint32_t reserved[5];
+	uint32_t kind; // FaultKind
+	uint32_t reserved[4];
 };
 static_assert(sizeof(FaultMark) == kWord, "a fault mark is one flash word");
 constexpr uint32_t kFaultMagic = 0x544c4146u; // "FALT"
+
+// what a module's fault was (module_fault.hpp): the Cortex-M7 exception its CFSR names, or a call
+// that never returned
+enum class FaultKind : uint32_t { hardfault = 1,
+	memmanage = 2,
+	busfault = 3,
+	usagefault = 4,
+	hang = 5 };
+// its name, as Stco and Stce show it ("fault" for a value that is none of them)
+const char* fault_name(uint32_t kind);
 
 enum class SlotState : uint8_t {
 	empty,    // erased
@@ -88,8 +100,9 @@ struct SlotInfo {
 	SlotState state = SlotState::empty;
 	nscpkg::ModuleHeader header{}; // (state ok / disabled)
 	nscpkg::Reason reason;         // (disabled)
-	bool faulted = false;          // marked: it faulted when it ran
+	bool faulted = false;          // it faulted when it ran: marked in its flash, or this boot's
 	uint32_t pc = 0, cfsr = 0;     // (faulted)
+	uint32_t kind = 0;             // (faulted) FaultKind
 };
 
 // a slot's state, every check of research/board_engine_modules.md §4.4 (the header, the ABI and
@@ -116,9 +129,27 @@ protected:
 // refused by the guard, or the erase failed
 bool erase_slot(Storage& s, int slot, EraseGuard& guard);
 
-// mark slot k faulted (the fault handler's record of the module that was running): it lists as
-// disabled until it is reinstalled
-bool mark_faulted(Storage& s, int slot, uint32_t pc, uint32_t cfsr);
+// mark slot k faulted (the fault handler's record of the module that was running: one flash word
+// of its trailer, programmed once onto erased flash): it lists as disabled until it is reinstalled
+bool mark_faulted(Storage& s, int slot, uint32_t pc, uint32_t cfsr, uint32_t kind);
+
+// The fault the last reset was for (module_fault.hpp take_record, at boot): its slot is disabled
+// this boot ("faulted (<kind>, pc .., cfsr ..)") whether or not its mark can be written, and the
+// loader marks it in the slot's flash (mark_noted_fault, once). Erasing the slot (an install over
+// it, Stcz) forgets it.
+struct NotedFault {
+	int slot = -1; // -1: none
+	uint32_t kind = 0, pc = 0, cfsr = 0;
+	bool marked = false; // its mark is in the slot's flash (mark_noted_fault, or marked already)
+};
+void note_fault(int slot, uint32_t kind, uint32_t pc, uint32_t cfsr);
+const NotedFault& noted_fault();
+// the noted fault marked in its slot's flash; false: nothing noted, or not written (the bank-2
+// writes off, a flash error: the slot is then disabled for this boot only)
+bool mark_noted_fault(Storage& s);
+
+// v as 0x and eight hex digits
+nscpkg::Reason& hex(nscpkg::Reason& r, uint32_t v);
 
 // The installer: one package streamed in, in pieces of any size.
 class Installer {

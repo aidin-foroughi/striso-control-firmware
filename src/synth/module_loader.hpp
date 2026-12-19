@@ -8,8 +8,11 @@
 // (module_store.cpp inspect(): the checks of research/board_engine_modules.md §4.4) and opens the
 // image of each one that passes (open_image: the board runs it in place from its flash slot, the
 // virtual board hands this PC's library to the OS loader); the component it gives must be the one
-// its module header describes. Each slot with a module has an outcome: its component, or the one
-// reason it doesn't run (Stce: synth_engines_report).
+// its module header describes. Each slot with a module that passes the checks has an outcome: its
+// component, or the one reason it doesn't run (Stce: synth_engines_report); so does a slot whose
+// module faulted (module_fault.hpp: "faulted", its kind, pc and cfsr), which is never run again
+// until it is reinstalled. A slot's entry and its descriptor's first reads run with the slot known
+// (running_enter): a fault there is the module's.
 #pragma once
 
 #include <stdint.h>

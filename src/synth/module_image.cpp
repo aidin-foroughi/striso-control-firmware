@@ -1,12 +1,21 @@
 // The board's engine-module slots (module_host.hpp, module_loader.hpp: the per-target part): 15, three
 // in each of bank 2's sectors 2..6, through the bank-2 flash driver (src/app/bank2_flash.h), and a
 // slot's image run in place, from its flash address, which the installer relocated it to
-// (module_store.cpp).
+// (module_store.cpp). And the board's part of a module's fault (module_fault.hpp): the record in the
+// RTC backup registers, the reset.
 //
 // THE SLOTS ARE WRITTEN ONLY WITH STRISO_BANK2_WRITES (bank2_flash.h; off by default): without it
 // an install is refused at its erase ("erase failed") and nothing in flash changes. Reading the
 // slots (Stco, the boot's look at them) needs no writes: a slot never written is erased (0xff).
+extern "C" {
+#include "ch.h"
+#include "hal.h"
+}
+
+#include <cstddef>
+
 #include "bank2_flash.h"
+#include "module_fault.hpp"
 #include "module_host.hpp"
 #include "module_loader.hpp"
 #include "synth.h"
@@ -68,6 +77,61 @@ void close_image(int /*slot*/) {}
 
 // (a module's preset files aren't kept in its slot: its factory presets have no text here)
 const char* factory_text(int /*slot*/, int /*preset*/) { return nullptr; }
+
+} // namespace modules
+
+// --- a module's fault (module_fault.hpp) ---------------------------------------------------------
+// The record: RTC->BKP24R..BKP29R, in the backup domain, which a system reset leaves as it is. The
+// UF2 bootloader reads and clears BKP0R only (striso/uf2-ChibiOS main.c), in its early init, and
+// jumps to the application from there. This firmware's own early init resets the backup domain
+// (board.c __early_init: stm32_clock_init, ChibiOS' init_bkp_domain: its RTC clock source isn't
+// selected), so the registers are copied first thing in __early_init (module_fault_early), into
+// DTCM's no-init area (.ram5: crt0 clears .bss and the _clear areas after __early_init, not this),
+// and main reads the copy (module_fault_boot).
+namespace {
+constexpr int kBackupFirst = 24;
+static_assert(offsetof(RTC_TypeDef, BKP31R) - offsetof(RTC_TypeDef, BKP0R) == 31 * sizeof(uint32_t), "RTC's backup registers in a row");
+static_assert(kBackupFirst + modules::kBackupWords <= 32, "the record in BKP24R..BKP29R");
+volatile uint32_t* backup() { return &RTC->BKP0R + kBackupFirst; }
+// (written whole by module_fault_early at every boot before anything reads it)
+uint32_t early_backup[modules::kBackupWords] __attribute__((section(".ram5")));
+} // namespace
+
+// board.c's __early_init, before anything else: no .data, no .bss yet (only the stack)
+extern "C" void module_fault_early(void) {
+	for (int i = 0; i < modules::kBackupWords; i++) early_backup[i] = backup()[i];
+}
+
+namespace modules {
+
+void backup_write(const uint32_t (&w)[kBackupWords]) {
+	PWR->CR1 = PWR->CR1 | PWR_CR1_DBP; // the backup domain writable
+	for (int i = 0; i < kBackupWords; i++) backup()[i] = w[i];
+	__DSB();
+}
+
+// as they were at this boot's start (module_fault_early)
+void backup_read(uint32_t (&w)[kBackupWords]) {
+	for (int i = 0; i < kBackupWords; i++) w[i] = early_backup[i];
+}
+
+const void* current_thread() { return chThdGetSelfX(); }
+
+bool flash_busy() { return (FLASH->SR2 & (FLASH_SR_BSY | FLASH_SR_QW | FLASH_SR_WBNE)) != 0; }
+
+void fault_reset() { NVIC_SystemReset(); }
+
+// The codec's interrupt came while the synth thread ran the module (it outranks every other
+// thread): its exception frame is on the process stack, the synth thread's, in DTCM
+void hang() {
+	uint32_t pc = 0;
+	const auto* frame = reinterpret_cast<const uint32_t*>(__get_PSP()); // NOLINT(performance-no-int-to-ptr)
+	const uintptr_t at = reinterpret_cast<uintptr_t>(frame);
+	if (at >= 0x20000000u && at + 32 <= 0x20020000u) pc = frame[6];
+	const int slot = running_slot();
+	if (slot >= 0) record(slot, FaultKind::hang, pc, 0);
+	fault_reset();
+}
 
 } // namespace modules
 

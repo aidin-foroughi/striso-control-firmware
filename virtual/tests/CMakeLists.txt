@@ -11,7 +11,7 @@
 # makes its own (test_packages.h). The renders boot on a store of their engine alone.
 include("${PROJECT_SOURCE_DIR}/third_party/doctest/cmake/doctest.cmake")
 
-add_executable(striso_virtual_tests main.cpp test_api.cpp test_message_path.cpp test_protocol.cpp test_midi_in.cpp test_midi_shell.cpp test_state.cpp test_ump_in.cpp test_usb_midi2.cpp test_external_engines.cpp test_presets.cpp test_presets_loaded.cpp test_voice_keys.cpp test_module_slots.cpp)
+add_executable(striso_virtual_tests main.cpp test_api.cpp test_message_path.cpp test_protocol.cpp test_midi_in.cpp test_midi_shell.cpp test_state.cpp test_ump_in.cpp test_usb_midi2.cpp test_external_engines.cpp test_presets.cpp test_presets_loaded.cpp test_voice_keys.cpp test_module_slots.cpp test_module_faults.cpp)
 target_include_directories(striso_virtual_tests PRIVATE
   "${PROJECT_SOURCE_DIR}/third_party/doctest"
   "${AWVA_HARNESS_DIR}"
@@ -185,6 +185,21 @@ add_custom_command(OUTPUT "${_pkgdir}/junk.awvapkg"
 list(APPEND _pkgs "${_pkgdir}/junk.awvapkg")
 _renamed(nsc_fixture_renamed package_lib_va loadedva "Loaded VA" ldva 0x103040)
 _test_package(loadedva nsc_fixture_renamed)
+# the test modules that fault (tests/fault_module/fault_module.c, test_module_faults.cpp): at init,
+# in their first block, in their 100th; and va_fault, one with the va's id that faults at init
+function(_fault_package name at id)
+  add_library(nsc_fixture_${name} SHARED "${PROJECT_SOURCE_DIR}/tests/fault_module/fault_module.c")
+  target_include_directories(nsc_fixture_${name} PRIVATE "${AWVA_DIR}/component/include")
+  target_compile_definitions(nsc_fixture_${name} PRIVATE FAULT_AT=${at} "FAULT_ID=\"${id}\"")
+  set_target_properties(nsc_fixture_${name} PROPERTIES PREFIX "" OUTPUT_NAME ${name}
+    LIBRARY_OUTPUT_DIRECTORY "${_pkgdir}/lib" RUNTIME_OUTPUT_DIRECTORY "${_pkgdir}/lib")
+  _test_package(${name} nsc_fixture_${name})
+  set(_pkgs ${_pkgs} PARENT_SCOPE)
+endfunction()
+_fault_package(fault_init 0 fault_init)
+_fault_package(fault_first 1 fault_first)
+_fault_package(fault_later 2 fault_later)
+_fault_package(va_fault 0 va)
 add_custom_target(virtual_test_packages ALL DEPENDS ${_pkgs})
 add_dependencies(striso_virtual_tests virtual_test_packages)
 target_compile_definitions(striso_virtual_tests PRIVATE "NSC_PACKAGE_DIR=\"${_pkgdir}\"") # (the tag: test_packages.h)

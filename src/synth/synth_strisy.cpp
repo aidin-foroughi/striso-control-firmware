@@ -59,6 +59,7 @@ static volatile uint32_t prof_blocks;
 // first entry (strisy's)
 #define SYNTH_DEFAULT_ENGINE "va"
 #include "chprintf.h"
+#include "module_fault.hpp"
 #include "module_host.hpp"
 #include "module_loader.hpp"
 #include "synth_presets.hpp"
@@ -179,7 +180,11 @@ static void build_entries(void) {
 	const int n = modules::load_all();
 	for (int i = 0; i < n; i++) {
 		const modules::Outcome& o = modules::outcome(i);
-		if (o.c && !add_engine(o.c, o.slot, &modules::factory_text)) {
+		if (!o.c) continue;
+		modules::running_enter(o.slot); // (its descriptor's names and parameters, read through its pointers)
+		const bool added = add_engine(o.c, o.slot, &modules::factory_text);
+		modules::running_leave();
+		if (!added) {
 			modules::Outcome& w = const_cast<modules::Outcome&>(o);
 			w.c = nullptr;
 			w.reason = "params";
@@ -405,6 +410,9 @@ static float out_l[CHANNEL_BUFFER_SIZE], out_r[CHANNEL_BUFFER_SIZE];
 static volatile int hold_request = 0;
 static volatile int held = 0;
 
+// engine k's module was erased under it (retire, below): nothing of it runs any more
+static bool retired(int k);
+
 // 4 KB stack in DTCM: the host's frame and an engine's call (a module's: module_host.hpp kStackSpare)
 static THD_WORKING_AREA(waSynthThread, 4096) __attribute__((section(".ram5_clear")));
 static thread_t* pThreadDSP = 0;
@@ -460,6 +468,10 @@ static void synthThread(void* arg) { // THE SYNTH THREAD
 			// this session (a sound preset loaded onto it starts from one too, synth_presets::load,
 			// and replaces them)
 			int req = voice_request;
+			// every call into the engine below is its module's code when it is a module: a fault in
+			// it, or a call that never returns, is the module's (module_fault.hpp)
+			const int module_slot = retired(entries[req].engine) ? -1 : engines[entries[req].engine].slot;
+			if (module_slot >= 0) modules::running_enter(module_slot);
 			const bool load = load_pending != 0 && load_entry == req;
 			const bool fresh = fresh_entry == req;
 			const bool switched = req != voice_current || load || fresh;
@@ -490,6 +502,7 @@ static void synthThread(void* arg) { // THE SYNTH THREAD
 			if ((switched || written) && engine_live >= 0) read_params(engine_live);
 			engine_process(entries[voice_current].engine, output0);
 			if (engine_live >= 0) active_now = component(engine_live).active_voices(engine_hot.bytes);
+			if (module_slot >= 0) modules::running_leave();
 		}
 		{
 			const float* const fx_in[1] = {output0};
@@ -567,6 +580,8 @@ static void retire(int k) {
 	}
 }
 
+static bool retired(int k) { return engines[static_cast<size_t>(k)].c == &retired_component; }
+
 class SynthEraseGuard final : public modules::EraseGuard {
 public:
 	uint8_t* begin_erase(int slot, uint32_t bytes) override {
@@ -587,24 +602,48 @@ public:
 static SynthEraseGuard erase_guard_;
 modules::EraseGuard& modules::erase_guard() { return erase_guard_; }
 
-void start_synth_thread(void) {
-	build_entries();
+// The voice at power on: the default engine's first entry (else the first entry, the first
+// built-in engine's). After a reset for a module's fault (module_fault.hpp: the slot noted at boot,
+// not loaded), the voice falls back from that module: to the first entry (strisy's) when it was the
+// default engine, else to the first entry of the next engine that runs after it in the voice list
+// (the slots' order), round to the first entry after the last.
+static int power_on_entry(void) {
+	int def = 0;
 #ifdef SYNTH_DEFAULT_ENGINE
-	// at power on: the default engine's first entry (else the first entry, the first built-in engine's)
 	for (int n = 0; n < num_entries; n++) {
 		if (same_name(entries[static_cast<size_t>(n)].engine_name, SYNTH_DEFAULT_ENGINE)) {
-			voice_request = n;
+			def = n;
 			break;
 		}
 	}
 #endif
+	const modules::NotedFault& f = modules::noted_fault();
+	if (f.slot < 0) return def;
+#ifdef SYNTH_DEFAULT_ENGINE
+	const modules::SlotInfo& in = modules::inspect(modules::storage(), f.slot, modules::target());
+	if (same_name(in.header.id, SYNTH_DEFAULT_ENGINE)) return 0;
+#endif
+	for (int k = 0; k < num_engines; k++) {
+		const Engine& e = engines[static_cast<size_t>(k)];
+		if (e.slot > f.slot && e.count > 0) return e.first;
+	}
+	return 0;
+}
+
+void start_synth_thread(void) {
+	build_entries();
+	voice_request = power_on_entry();
 	pThreadDSP = chThdCreateStatic(waSynthThread, sizeof(waSynthThread), NORMALPRIO + 2, synthThread, NULL);
 }
+
+// a module call that hasn't returned for 2 s of blocks is a hang (module_fault.hpp hang_check)
+static constexpr uint32_t HANG_BLOCKS = 2 * SAMPLINGFREQ / CHANNEL_BUFFER_SIZE;
 
 extern "C" void computebufI(int32_t* inp, int32_t* outp);
 void computebufI(int32_t* inp, int32_t* outp) {
 	outbuf = outp;
 	inbuf = inp;
+	if (modules::hang_check(HANG_BLOCKS)) modules::hang(); // (records it and resets: never returns)
 	if (pThreadDSP) {
 		chSysLockFromISR();
 		chEvtSignalI(pThreadDSP, (eventmask_t)1);

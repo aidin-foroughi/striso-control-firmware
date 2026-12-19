@@ -4,6 +4,7 @@
 
 #include <string.h>
 
+#include "module_fault.hpp"
 #include "module_host.hpp"
 
 namespace modules {
@@ -24,8 +25,18 @@ bool described(const nsc_desc& d, const nscpkg::ModuleHeader& h) {
 int load_all() {
 	if (loaded >= 0) return loaded;
 	loaded = 0;
+	// the module the last reset was for, marked in its slot's flash (module_fault.hpp)
+	(void)mark_noted_fault(storage());
 	for (int k = kFirstSlot; k < kFirstSlot + kSlots; k++) {
 		const SlotInfo& in = inspect(storage(), k, target());
+		if (in.faulted) { // (Stce: "e err faulted slot<k>|<kind> pc 0x.. cfsr 0x..")
+			Outcome& o = outcomes[loaded++];
+			o = Outcome{};
+			o.slot = k;
+			o.reason = "faulted";
+			hex(hex(o.detail.s(fault_name(in.kind)).s(" pc "), in.pc).s(" cfsr "), in.cfsr);
+			continue;
+		}
 		if (in.state != SlotState::ok) continue;
 		Outcome& o = outcomes[loaded++];
 		o = Outcome{};
@@ -35,6 +46,8 @@ int load_all() {
 			if (!o.reason) o.reason = "module";
 			continue;
 		}
+		// (its code, and its descriptor read through its pointers: a fault here is the module's)
+		running_enter(k);
 		const nsc_component* c = f();
 		if (!c || !c->desc || c->desc->magic != NSC_MAGIC) {
 			o.reason = "component";
@@ -48,9 +61,11 @@ int load_all() {
 			o.reason = "module";
 			o.detail.s("not the component its header describes");
 		} else {
+			running_leave();
 			o.c = c;
 			continue;
 		}
+		running_leave();
 		close_image(k);
 	}
 	return loaded;

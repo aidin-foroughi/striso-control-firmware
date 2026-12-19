@@ -202,6 +202,9 @@ static void stm32_gpio_init(void) {
 /* Driver exported functions.                                                */
 /*===========================================================================*/
 
+/* src/synth/module_image.cpp */
+void module_fault_early(void);
+
 /**
  * @brief   Early initialization code.
  * @details GPIO ports and system clocks are initialized before everything
@@ -209,6 +212,9 @@ static void stm32_gpio_init(void) {
  */
 void __early_init(void) {
 
+  /* The record of a module's fault before the reset (src/synth/module_fault.hpp), copied out of the
+     RTC backup registers before stm32_clock_init resets the backup domain.*/
+  module_fault_early();
   stm32_gpio_init();
   stm32_clock_init();
 }

@@ -32,7 +32,12 @@
 
 #include "sv_host.h"
 
+/* the record of a module's fault before the last reset, taken (src/synth/module_fault.hpp), as
+ * start.c's main does first */
+void module_fault_boot(void);
+
 void svh_firmware_main(void* arg) {
   (void)arg;
+  module_fault_boot();
   app_run();
 }

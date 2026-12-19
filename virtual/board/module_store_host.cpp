@@ -13,6 +13,7 @@
 
 #include "bank2_flash.h"
 #include "fw_api.h"
+#include "module_fault.hpp"
 #include "module_host.hpp"
 #include "sv_host.h"
 #include "synth.h"
@@ -124,7 +125,9 @@ FileStorage store;
 
 } // namespace
 
-extern "C" int svh_module_fault(int slot) { return modules::mark_faulted(store, slot, 0x1234, 0x5678) ? 1 : 0; }
+extern "C" int svh_module_fault(int slot) {
+	return modules::mark_faulted(store, slot, 0x1234, 0x5678, static_cast<uint32_t>(modules::fault_kind(0x5678))) ? 1 : 0;
+}
 
 namespace modules {
 Storage& storage() { return store; }

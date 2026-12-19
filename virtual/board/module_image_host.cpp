@@ -3,6 +3,13 @@
 // the OS loader (which can't load from memory) and opened there; the board runs its image in place
 // instead (src/synth/module_image.cpp). Everything else, which slots, the checks, the regions (the
 // synth's arenas), is the board's code. A library the OS won't load is refused in the OS's words.
+//
+// And the virtual board's part of a module's fault (src/synth/module_fault.hpp): the record in the
+// RTC backup registers 24-29 (sv_shared's: a reset keeps them), the reset. The PC's own faults
+// aren't caught (a library that crashes takes its process with it); a test module stands for the
+// CPU's fault instead: a library that exports `nsc_test_fault` (a function pointer, NULL until
+// set) gets the virtual board's fault entry there, and calls it with the CFSR the board's fault
+// would have (tests: virtual/tests/test_module_faults.cpp, the module tests/fault_module/).
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -15,6 +22,10 @@
 #include <dlfcn.h>
 #endif
 
+#include "ch.h"
+#include "hal.h"
+
+#include "module_fault.hpp"
 #include "module_host.hpp"
 #include "module_loader.hpp"
 #include "nsc/load.h"
@@ -88,6 +99,24 @@ std::filesystem::path slot_file(int slot, uint32_t size) {
 	return p;
 }
 
+// a test module's fault (nsc_test_fault): as the board's fault handler takes the CPU's fault in
+// the module's code, on the thread that runs it (module_fault_cm7.cpp; no pc here: 0), then the
+// reset; a fault nothing blames stops the board, as there
+void test_fault(uint32_t cfsr) {
+	const int slot = modules::blame(0, true, modules::current_thread());
+	if (slot < 0) chSysHalt("fault");
+	modules::record(slot, modules::fault_kind(cfsr), 0, cfsr);
+	modules::fault_reset();
+}
+
+void* symbol(void* handle, const char* name) {
+#if defined(_WIN32)
+	return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(handle), name));
+#else
+	return dlsym(handle, name);
+#endif
+}
+
 } // namespace
 
 namespace modules {
@@ -113,11 +142,8 @@ nsc_entry_fn open_image(int slot, const nscpkg::ModuleHeader& h, Outcome& o) {
 		im = Image{};
 		return nullptr;
 	}
-#if defined(_WIN32)
-	const auto f = reinterpret_cast<nsc_entry_fn>(reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(im.handle), "nsc_entry")));
-#else
-	const auto f = reinterpret_cast<nsc_entry_fn>(dlsym(im.handle, "nsc_entry"));
-#endif
+	const auto f = reinterpret_cast<nsc_entry_fn>(symbol(im.handle, "nsc_entry"));
+	if (auto* hook = static_cast<void (**)(uint32_t)>(symbol(im.handle, "nsc_test_fault"))) *hook = &test_fault;
 	if (!f) {
 		o.reason = "entry";
 		close_image(slot);
@@ -144,12 +170,37 @@ const char* factory_text(int slot, int preset) {
 	if (nsc_instance_new(c, &in) != 0) return nullptr;
 	uint32_t n = 0;
 	const nsc_config cfg = {48000, 0, 1};
+	running_enter(slot); // (its code, on this thread)
 	if (c->init(in.state, in.stream, in.bulk, &cfg) == 0) {
 		c->set_preset(in.state, preset);
 		n = c->save_preset(in.state, c->desc->presets[preset].name, text, sizeof text);
 	}
+	running_leave();
 	nsc_instance_free(&in);
 	return n > 0 ? text : nullptr;
+}
+
+// --- a module's fault (module_fault.hpp) ---------------------------------------------------------
+
+void backup_write(const uint32_t (&w)[kBackupWords]) {
+	PWR->CR1 = PWR->CR1 | PWR_CR1_DBP;
+	for (int i = 0; i < kBackupWords; i++) (&RTC->BKP24R)[i] = w[i];
+}
+
+void backup_read(uint32_t (&w)[kBackupWords]) {
+	for (int i = 0; i < kBackupWords; i++) w[i] = (&RTC->BKP24R)[i];
+}
+
+const void* current_thread() { return chThdGetSelfX(); }
+
+bool flash_busy() { return false; } // (the virtual board's flash runs no code: nothing stalls)
+
+void fault_reset() { NVIC_SystemReset(); }
+
+// (never: the codec's interrupt comes between threads here, never while a module's call runs)
+void hang() {
+	if (running_slot() >= 0) record(running_slot(), FaultKind::hang, 0, 0);
+	fault_reset();
 }
 
 } // namespace modules
