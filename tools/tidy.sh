@@ -11,6 +11,9 @@
 # 15's dataflow analysis for it doesn't terminate on awva's sdk/tools/awva_render.cpp at awva f701fcc
 # (step 9; alone it ran 1 h 50 min), as on test_config_store.cpp; every other check takes seconds
 # there. Bring it back with a clang-tidy that bounds the analysis (LLVM 16 and later).
+# One header filter for every file, ours and awva's: .clang-tidy's (it has awva's paths). awva's own
+# 'sdk/' matched its C header nsc.h as awva/sdk/../component/include (the include directory of the
+# Rust engines' contract tests, sdk/tests/contract_memory.cpp): C typedefs that modernize-use-using flags.
 # Each file has a time limit (tools/clang_tidy_timeout.sh, TIDY_FILE_TIMEOUT, 900 s: awva's
 # sdk/tests/contract.cpp takes about 300 s alone): a check that doesn't terminate fails the gate in
 # minutes, naming the file.
@@ -31,7 +34,9 @@ fi
 for f in \"\${F[@]}\"; do
   grep -qF \"/\${f#./}\\\"\" build/host/compile_commands.json || { echo \"tidy.sh: \$f is not in build/host/compile_commands.json\" >&2; exit 2; }
 done
-T=(-quiet -j ${TIDY_JOBS:-\$(nproc)} -p build/host -clang-tidy-binary tools/clang_tidy_timeout.sh -checks=-bugprone-unchecked-optional-access)
+HF=\$(sed -n \"s/^HeaderFilterRegex: '\\(.*\\)'\$/\\1/p\" .clang-tidy)
+[ -n \"\$HF\" ] || { echo 'tidy.sh: no HeaderFilterRegex in .clang-tidy' >&2; exit 2; }
+T=(-quiet -j ${TIDY_JOBS:-\$(nproc)} -p build/host -clang-tidy-binary tools/clang_tidy_timeout.sh -checks=-bugprone-unchecked-optional-access -header-filter=\"\$HF\")
 run-clang-tidy \"\${T[@]}\" \"\${F[@]}\" 2>&1 | grep -v '^clang-tidy-15 \|^[0-9]* warnings\? generated\|Suppressed\|Use -header-filter\|^$\|^tools/clang_tidy_timeout.sh ' || true
 run-clang-tidy \"\${T[@]}\" \"\${F[@]}\" > /dev/null 2>&1"
 echo "clang-tidy: clean"
