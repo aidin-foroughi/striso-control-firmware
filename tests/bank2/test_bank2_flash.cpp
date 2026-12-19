@@ -194,7 +194,7 @@ TEST_CASE("bank2: an offset outside the sector or not a whole flash word: range,
 
 #else
 
-TEST_CASE("bank2 without STRISO_BANK2_WRITES: erase and program are off, no register is written; diag reads") {
+TEST_CASE("bank2 without STRISO_BANK2_WRITES: erase and program are off, no register is written, diag reads") {
 	fm::reset();
 	const std::vector<uint8_t> before = fm::shadow();
 	uint8_t w[bank2::kWord] = {};
