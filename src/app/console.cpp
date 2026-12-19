@@ -492,10 +492,11 @@ struct BoardCommands {
 
 	// Stcb: bank 2's flash controller, read only (bank2_flash.h diag()): what an install's erase
 	// and writes met on the board, and the protection and option state they depend on; nothing is
-	// written. Two lines:
+	// written. Three lines (the sr2 after "ended": when the operation ended, before its flags
+	// were cleared):
 	//   "bank2 writes on|off cr2 <hex> sr2 <hex> optsr <hex> wpsn2 <hex> prar2 <hex> scar2 <hex>"
-	//   "bank2 last none|erase|program sector <n> offset <hex> <why> <ms> ms sr2 <hex>
-	//    erases <n> programs <n> failed <n>" (sr2: when it ended, before its flags were cleared)
+	//   "bank2 erase <n> failed <n>[ last sector <k> <why> <ms> ms ended sr2 <hex>]"
+	//   "bank2 program <n> failed <n>[ last sector <k> offset <hex> <why> <ms> ms ended sr2 <hex>]"
 	static void bank2_state(Reply& o, const Request& /*r*/) {
 		BaseSequentialStream* out = o.stream();
 		static bank2::Diag d; // (off main's stack)
@@ -503,13 +504,15 @@ struct BoardCommands {
 		const auto h = [](uint32_t v) { return static_cast<unsigned long>(v); };
 		chprintf(out, "bank2 writes %s cr2 %08lx sr2 %08lx optsr %08lx wpsn2 %08lx prar2 %08lx scar2 %08lx\r\n", d.writes ? "on" : "off",
 		    h(d.cr2), h(d.sr2), h(d.optsr), h(d.wpsn2), h(d.prar2), h(d.scar2));
-		if (d.op == 0) {
-			chprintf(out, "bank2 last none erases 0 programs 0 failed 0\r\n");
-			return;
-		}
-		chprintf(out, "bank2 last %s sector %d offset %05lx %s %lu ms sr2 %08lx erases %lu programs %lu failed %lu\r\n",
-		    d.op == 'e' ? "erase" : "program", d.sector, h(d.offset), d.why ? d.why : "-", h(d.ms), h(d.sr2_end), h(d.erases),
-		    h(d.programs), h(d.failures));
+		chprintf(out, "bank2 erase %lu failed %lu", h(d.erase.count), h(d.erase.failures));
+		if (d.erase.count)
+			chprintf(out, " last sector %d %s %lu ms ended sr2 %08lx", d.erase.sector, d.erase.why ? d.erase.why : "-", h(d.erase.ms),
+			    h(d.erase.sr2_end));
+		chprintf(out, "\r\nbank2 program %lu failed %lu", h(d.program.count), h(d.program.failures));
+		if (d.program.count)
+			chprintf(out, " last sector %d offset %05lx %s %lu ms ended sr2 %08lx", d.program.sector, h(d.program.offset),
+			    d.program.why ? d.program.why : "-", h(d.program.ms), h(d.program.sr2_end));
+		chprintf(out, "\r\n");
 	}
 
 	// Stco: the limits ("slot limits ...", module_limits), the slots, a line each, then "slot end":

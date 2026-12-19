@@ -469,9 +469,9 @@ static void bank2_state(void) {
 	host_cmd("Stcb", 4);
 	PExReceive();
 	sim_host_drain();
-	check("Stcb: the registers and the last write, two lines",
+	check("Stcb: the registers, then the erases and the writes, three lines",
 	    contains(host_in[2], host_in_len[2], "bank2 writes off cr2 00000031 sr2 00000000 optsr 00000000 wpsn2 000000FF prar2 000000FF scar2 000000FF\r\n") &&
-	        contains(host_in[2], host_in_len[2], "bank2 last none erases 0 programs 0 failed 0\r\n"));
+	        contains(host_in[2], host_in_len[2], "bank2 erase 0 failed 0\r\nbank2 program 0 failed 0\r\n"));
 }
 
 int main(void) {

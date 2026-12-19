@@ -73,13 +73,13 @@ TEST_CASE("bank2 erase: one sector of bank 2, unlocked and locked again, in the 
 	CHECK(fm::caches().dcache_bytes == bank2::kSectorBytes);
 	// and what Stcb reports of it
 	CHECK(d.writes);
-	CHECK(d.op == 'e');
-	CHECK(d.sector == 2);
-	CHECK(d.status == Status::ok);
-	CHECK(std::string(d.why) == "ok");
-	CHECK(d.ms >= 2200);
-	CHECK(d.ms <= 2210);
-	CHECK((d.sr2_end & (kWrperr | kPgserr)) == 0);
+	CHECK(d.erase.count >= 1);
+	CHECK(d.erase.sector == 2);
+	CHECK(d.erase.status == Status::ok);
+	CHECK(std::string(d.erase.why) == "ok");
+	CHECK(d.erase.ms >= 2200);
+	CHECK(d.erase.ms <= 2210);
+	CHECK((d.erase.sr2_end & (kWrperr | kPgserr)) == 0);
 }
 
 TEST_CASE("bank2 program: one flash word onto erased flash, then refused over it as the controller would fail it") {
@@ -87,7 +87,7 @@ TEST_CASE("bank2 program: one flash word onto erased flash, then refused over it
 	REQUIRE(bank2::erase(Sector::module_3) == Status::ok); // (erased already in the model's flash: erased again)
 	uint8_t w[bank2::kWord];
 	for (uint32_t i = 0; i < bank2::kWord; i++) w[i] = static_cast<uint8_t>(0xa0 + i);
-	const auto erases = diag().erases, programs = diag().programs;
+	const auto erases = diag().erase.count, programs = diag().program.count;
 	CHECK(bank2::program(Sector::module_3, 0x40, w) == Status::ok);
 	INFO(joined(fm::log()));
 	CHECK(joined(fm::violations()) == "");
@@ -95,8 +95,8 @@ TEST_CASE("bank2 program: one flash word onto erased flash, then refused over it
 	CHECK(std::memcmp(fm::shadow().data() + at, w, sizeof w) == 0);
 	CHECK(std::memcmp(flash_at(Sector::module_3, 0x40), w, sizeof w) == 0);
 	CHECK((diag().cr2 & (kLock | kPg)) == kLock);
-	CHECK(diag().programs == programs + 1);
-	CHECK(diag().erases == erases);
+	CHECK(diag().program.count == programs + 1);
+	CHECK(diag().erase.count == erases);
 	// read back through the driver
 	uint8_t r[bank2::kWord];
 	CHECK(bank2::read(Sector::module_3, 0x40, r, sizeof r) == Status::ok);
@@ -114,12 +114,12 @@ TEST_CASE("bank2 writes are refused before any register is written: a sector wri
 		o.wpsn2 = 0xff & ~(1u << 4);
 		fm::reset(o);
 		const std::vector<uint8_t> before = fm::shadow();
-		const auto failures = diag().failures;
+		const auto failures = diag().erase.failures + diag().program.failures;
 		CHECK(bank2::erase(Sector::module_4) == Status::flash);
-		CHECK(std::string(diag().why) == "write protected");
+		CHECK(std::string(diag().erase.why) == "write protected");
 		CHECK(bank2::program(Sector::module_4, 0, w) == Status::flash);
-		CHECK(std::string(diag().why) == "write protected");
-		CHECK(diag().failures == failures + 2);
+		CHECK(std::string(diag().program.why) == "write protected");
+		CHECK(diag().erase.failures + diag().program.failures == failures + 2);
 		CHECK(fm::log().empty()); // (not even unlocked)
 		CHECK(fm::shadow() == before);
 		// the others aren't
@@ -132,7 +132,7 @@ TEST_CASE("bank2 writes are refused before any register is written: a sector wri
 		fm::reset(o);
 		const std::vector<uint8_t> before = fm::shadow();
 		CHECK(bank2::erase(Sector::module_2) == Status::flash);
-		CHECK(std::string(diag().why) == "banks swapped");
+		CHECK(std::string(diag().erase.why) == "banks swapped");
 		CHECK(bank2::program(Sector::presets_a, 0, w) == Status::flash);
 		CHECK(fm::log().empty());
 		CHECK(fm::shadow() == before);
@@ -146,8 +146,8 @@ TEST_CASE("bank2 erase: the controller's error flag fails it, reported with SR2,
 	const std::vector<uint8_t> before = fm::shadow();
 	CHECK(bank2::erase(Sector::module_6) == Status::flash);
 	const bank2::Diag d = diag();
-	CHECK(std::string(d.why) == "error");
-	CHECK((d.sr2_end & kPgserr) != 0);
+	CHECK(std::string(d.erase.why) == "error");
+	CHECK((d.erase.sr2_end & kPgserr) != 0);
 	CHECK((d.sr2 & kPgserr) == 0); // (cleared after)
 	CHECK((d.cr2 & (kLock | kSer | kSnb)) == kLock);
 	CHECK(fm::shadow() == before);
@@ -162,7 +162,7 @@ TEST_CASE("bank2 erase: a controller that stays busy fails it after kEraseTimeou
 	fm::reset(o);
 	const uint64_t t0 = fm::now_us();
 	CHECK(bank2::erase(Sector::module_2) == Status::flash);
-	CHECK(std::string(diag().why) == "busy");
+	CHECK(std::string(diag().erase.why) == "busy");
 	const uint64_t took = fm::now_us() - t0;
 	CHECK(took >= 1000ull * bank2::kEraseTimeoutMs);
 	CHECK(took < 1000ull * (bank2::kEraseTimeoutMs + 10));
@@ -170,7 +170,7 @@ TEST_CASE("bank2 erase: a controller that stays busy fails it after kEraseTimeou
 	std::memset(w, 0, sizeof w);
 	const size_t writes = fm::log().size();
 	CHECK(bank2::program(Sector::module_3, 0, w) == Status::flash);
-	CHECK(std::string(diag().why) == "busy");
+	CHECK(std::string(diag().program.why) == "busy");
 	CHECK(bank2::erase(Sector::module_3) == Status::flash);
 	CHECK(fm::log().size() == writes);     // (refused before any register)
 	CHECK(joined(fm::violations()) == ""); // (CR2 was not touched while it was busy)
@@ -203,7 +203,7 @@ TEST_CASE("bank2 without STRISO_BANK2_WRITES: erase and program are off, no regi
 	CHECK(fm::shadow() == before);
 	const bank2::Diag d = diag();
 	CHECK_FALSE(d.writes);
-	CHECK(d.op == 0);
+	CHECK(d.erase.count + d.program.count == 0);
 	CHECK((d.cr2 & kLock) != 0);
 	CHECK(d.wpsn2 == 0xff);
 	// (read() clears the ECC flags in CCR2 around its loads: the only register it writes)

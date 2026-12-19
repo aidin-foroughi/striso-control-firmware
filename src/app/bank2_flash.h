@@ -77,8 +77,20 @@ inline constexpr uint32_t kProgramTimeoutMs = 20;
 // would reach the bank at 0x08000000, the code's), the sector write protected (WPSN2), or bank 2
 // still busy with an operation given up on.
 
+// the last erase() or the last program() past its range check, and how it ended
+struct LastOp {
+	uint32_t count;    // since boot (0: none, the rest unset)
+	uint32_t failures; // since boot
+	uint8_t sector;
+	uint32_t offset;
+	Status status;
+	const char* why;  // what ended it: "ok", "write protected", "banks swapped", "locked", "busy", "error"
+	uint32_t sr2_end; // SR2 when it ended (its error flags), before they were cleared
+	uint32_t ms;      // how long it took (an erase: 1.1 to 2.2 s)
+};
+
 // What bank 2's controller says, read only (the console's Stcb: a look at the board's flash that
-// writes nothing): its registers, and the last erase() or program() that reached it.
+// writes nothing): its registers, and the last erase and the last flash word written.
 struct Diag {
 	bool writes;    // kWrites: this build writes bank 2
 	uint32_t cr2;   // FLASH_CR2 (bit 0 LOCK)
@@ -87,15 +99,7 @@ struct Diag {
 	uint32_t wpsn2; // FLASH_WPSN_CUR2 (bit n 0: sector n write protected)
 	uint32_t prar2; // FLASH_PRAR_CUR2 (the PCROP area; start > end: none)
 	uint32_t scar2; // FLASH_SCAR_CUR2 (the secure-only area; start > end: none)
-	// the last erase() or program() past its range check (op 0: none since boot)
-	char op; // 'e' erase, 'p' program
-	uint8_t sector;
-	uint32_t offset;
-	Status status;
-	const char* why;                     // what ended it: "ok", "write protected", "banks swapped", "locked", "busy", "error"
-	uint32_t sr2_end;                    // SR2 when it ended (its error flags), before they were cleared
-	uint32_t ms;                         // how long it took (an erase: 1.1 to 2.2 s)
-	uint32_t erases, programs, failures; // since boot (failures: of either)
+	LastOp erase, program;
 };
 void diag(Diag* d);
 

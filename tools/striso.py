@@ -14,7 +14,7 @@ Usage (from tools/):  .venv/Scripts/python striso.py <command>
                      (preset 1 + iGpreset 1, fCfac<key>); backs up the old settings, reboots, verifies
   cmd <X>            send console command 'Stc<X>' and print the reply
   bank2              read only: bank 2's flash controller (Stcb): its registers (lock, status, the bank
-                     swap and write protection), the last erase or write and how it ended
+                     swap and write protection), the erases and writes since boot, the last of each
   bootloader         reboot into the UF2 bootloader drive
   backup             reboot into bootloader (if needed) and back up the drive contents
   flash <file.uf2> [--no-backup]

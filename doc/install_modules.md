@@ -34,7 +34,7 @@ The first failure stops the run, with a line saying what to do:
 - Running the same command again replaces what is there and fills the partial slots first.
 - `m err erase failed` on the first package means the firmware doesn't write bank 2 (built without `STRISO_BANK2_WRITES`), or that the flash driver refused or failed the erase. Nothing has changed: `striso.py bank2` (read only) says which.
 - `m err timeout: no byte for <ms> ms at <bytes> of <length>`: the board had no byte for longer than its stale interval (100 ms). The tool stops sending the package then (the board would read the rest as commands). Before the fix of 2026-12-19 every install on the board stopped this way at its slot's erase (1.1 to 2.2 s, counted as the host's silence), with nothing written.
-- After any stop the tool prints `Stcb`'s two lines: bank 2's controller (lock, status, bank swap, write protection) and the last erase or write, how long it took and how it ended.
+- After any stop the tool prints `Stcb`'s three lines: bank 2's controller (lock, status, bank swap, write protection), then the erases and the flash words written since boot, the last of each, how long it took and how it ended.
 
 The run writes only the module slots, bank 2's sectors 2-6. A slot's sector holds three slots, so its neighbours are staged in RAM and written back. The preset store (sectors 0-1) and `devspec` (sector 7: the serial and calibration) are never touched.
 
@@ -43,12 +43,13 @@ The run writes only the module slots, bank 2's sectors 2-6. A slot's sector hold
 `striso.py bank2` sends `Stcb`, which writes nothing:
 ```
 bank2 writes on|off cr2 <hex> sr2 <hex> optsr <hex> wpsn2 <hex> prar2 <hex> scar2 <hex>
-bank2 last none|erase|program sector <n> offset <hex> <why> <ms> ms sr2 <hex> erases <n> programs <n> failed <n>
+bank2 erase <n> failed <n>[ last sector <k> <why> <ms> ms ended sr2 <hex>]
+bank2 program <n> failed <n>[ last sector <k> offset <hex> <why> <ms> ms ended sr2 <hex>]
 ```
 - `writes`: the build writes bank 2 (`STRISO_BANK2_WRITES`); `off` refuses every erase and write.
 - `cr2` bit 0 is LOCK (1 between writes); `sr2` bit 0 BSY, bit 2 QW (0: idle), bits 17-26 the errors.
 - `optsr` bit 31 is SWAP_BANK: it must be 0 (the driver refuses to write otherwise). `wpsn2` bit n 0: sector n write protected (the driver refuses it). `prar2` / `scar2` with start > end (`000000FF`): no PCROP or secure area.
-- `last`: the last erase or write since boot, `why` (`ok`, `error`, `busy`, `locked`, `write protected`, `banks swapped`), its time and SR2 when it ended.
+- `erase` / `program`: how many since boot and how many failed; the last one's sector (and offset), `why` (`ok`, `error`, `busy`, `locked`, `write protected`, `banks swapped`), its time (a sector erase: 1.1 s typically, 2.2 s at most) and SR2 when it ended (bit 16 EOP is the end of an operation, not an error).
 
 ## Without the board
 

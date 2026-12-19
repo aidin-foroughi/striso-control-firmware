@@ -326,6 +326,22 @@ TEST_CASE("presets: a power cut at any flash write leaves the store before or af
 	CHECK(after > 0);
 }
 
+TEST_CASE("presets: Stcb reports bank 2's controller, read only, and the store's erase and words as they were written") {
+	vt::Board b;
+	const std::string first = "bank2 writes on cr2 00000021 sr2 00000000 optsr 00000000 wpsn2 000000FF prar2 000000FF scar2 000000FF";
+	CHECK(lines(b.cmd("b")).at(0) == first);
+	REQUIRE(lines(b.send(upload(1, file("va/01-pad.preset.json")), vt::kUploadMs)) == std::vector<std::string>{"F ok 1"});
+	const std::string r = b.cmd("b");
+	INFO(r);
+	const std::vector<std::string> l = lines(r);
+	REQUIRE(l.size() == 3);
+	CHECK(l[0] == first);
+	// the store's sector erased first (the board's longest erase here: 2.2 s), then its words
+	CHECK(std::regex_match(l[1], std::regex(R"(bank2 erase [1-9][0-9]* failed 0 last sector [01] ok 2200 ms ended sr2 00000000)")));
+	CHECK(std::regex_match(l[2], std::regex(R"(bank2 program [1-9][0-9]* failed 0 last sector [01] offset [0-9A-F]{5} ok 0 ms ended sr2 00000000)")));
+	CHECK(b.cmd("b") == r); // (read only)
+}
+
 TEST_CASE("presets: bank 2 kept across boards (sv_get_bank2 into sv_options.bank2)") {
 	std::vector<uint8_t> bank2(SV_BANK2_SIZE);
 	{

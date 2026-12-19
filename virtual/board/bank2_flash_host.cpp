@@ -46,20 +46,20 @@ bool cut_now() {
 	return --svh_shared->flash_cut == 0;
 }
 
-// the last erase() or program() (diag())
-Diag last{};
-void start(char op, Sector s, uint32_t off) {
-	last.op = op;
-	last.sector = static_cast<uint8_t>(s);
-	last.offset = off;
-	(op == 'e' ? last.erases : last.programs)++;
+// the last erase() and program() (diag())
+LastOp last_erase{}, last_program{};
+LastOp& start(LastOp& op, Sector s, uint32_t off) {
+	op.count++;
+	op.sector = static_cast<uint8_t>(s);
+	op.offset = off;
+	return op;
 }
-Status finish(Status st, uint32_t ms) {
-	last.status = st;
-	last.why = st == Status::ok ? "ok" : "error";
-	last.sr2_end = st == Status::ok ? 0 : 1u << 18; // (PGSERR: a word written twice)
-	last.ms = ms;
-	if (st != Status::ok) last.failures++;
+Status finish(LastOp& op, Status st, uint32_t ms) {
+	op.status = st;
+	op.why = st == Status::ok ? "ok" : "error";
+	op.sr2_end = st == Status::ok ? 0 : 1u << 18; // (PGSERR: a word written twice)
+	op.ms = ms;
+	if (st != Status::ok) op.failures++;
 	return st;
 }
 
@@ -93,7 +93,7 @@ Status blank(Sector s, bool* erased) {
 
 Status erase(Sector s) {
 	if (!in_range(s, 0, kSectorBytes)) return Status::range;
-	start('e', s, 0);
+	LastOp& op = start(last_erase, s, 0);
 	const uint32_t ms = static_cast<uint32_t>(svh_shared->erase_ms); // (the board's longest erase: sv_create's)
 	if (ms) chThdSleepMilliseconds(ms);
 	svh_shared->bank2_erases[static_cast<int>(s)]++;
@@ -111,12 +111,12 @@ Status erase(Sector s) {
 	}
 	std::memset(at(s, 0), 0xff, kSectorBytes);
 	std::memset(&bad(s, 0), 0, kSectorBytes / kWord);
-	return finish(Status::ok, ms);
+	return finish(op, Status::ok, ms);
 }
 
 Status program(Sector s, uint32_t off, const uint8_t (&word)[kWord]) {
 	if (!in_range(s, off, kWord) || off % kWord != 0) return Status::range;
-	start('p', s, off);
+	LastOp& op = start(last_program, s, off);
 	svh_shared->bank2_writes[static_cast<int>(s)]++;
 	uint8_t* p = at(s, off);
 	if (cut_now()) {
@@ -130,16 +130,18 @@ Status program(Sector s, uint32_t off, const uint8_t (&word)[kWord]) {
 	for (uint32_t i = 0; i < kWord; i++) erased = erased && p[i] == 0xff;
 	if (!erased) {
 		bad(s, off) = 1; // (written twice: its ECC no longer matches)
-		return finish(Status::flash, 0);
+		return finish(op, Status::flash, 0);
 	}
 	std::memcpy(p, word, kWord);
-	return finish(Status::ok, 0);
+	return finish(op, Status::ok, 0);
 }
 
 // the board's registers as its controller shows them, locked and idle: no bank swap, no sector
 // write protected, no PCROP or secure area (start > end)
 void diag(Diag* d) {
-	*d = last;
+	*d = Diag{};
+	d->erase = last_erase;
+	d->program = last_program;
 	d->writes = true;
 	d->cr2 = 0x00000021; // LOCK, PSIZE x32: as the driver leaves it after a write
 	d->sr2 = 0;

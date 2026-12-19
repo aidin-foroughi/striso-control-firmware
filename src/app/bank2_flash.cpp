@@ -34,26 +34,26 @@ template <class T> T* at(Sector s, uint32_t off) {
 	return reinterpret_cast<T*>(address(s) + off); // NOLINT(performance-no-int-to-ptr)
 }
 
-// the last erase() or program() that reached the controller (diag(): the registers are read fresh)
-Diag last{};
+// the last erase() and program() that reached their checks (diag(): the registers are read fresh)
+LastOp last_erase{}, last_program{};
 
-[[maybe_unused]] void start(char op, Sector s, uint32_t off) {
-	last.op = op;
-	last.sector = static_cast<uint8_t>(s);
-	last.offset = off;
-	last.status = Status::ok;
-	last.why = "running";
-	last.sr2_end = 0;
-	last.ms = 0;
-	(op == 'e' ? last.erases : last.programs)++;
+[[maybe_unused]] LastOp& start(LastOp& op, Sector s, uint32_t off) {
+	op.count++;
+	op.sector = static_cast<uint8_t>(s);
+	op.offset = off;
+	op.status = Status::ok;
+	op.why = "running";
+	op.sr2_end = 0;
+	op.ms = 0;
+	return op;
 }
 
-[[maybe_unused]] Status finish(Status st, const char* why, systime_t t0, uint32_t sr2) {
-	last.status = st;
-	last.why = why;
-	last.sr2_end = sr2;
-	last.ms = static_cast<uint32_t>(TIME_I2MS(chVTTimeElapsedSinceX(t0)));
-	if (st != Status::ok) last.failures++;
+[[maybe_unused]] Status finish(LastOp& op, Status st, const char* why, systime_t t0, uint32_t sr2) {
+	op.status = st;
+	op.why = why;
+	op.sr2_end = sr2;
+	op.ms = static_cast<uint32_t>(TIME_I2MS(chVTTimeElapsedSinceX(t0)));
+	if (st != Status::ok) op.failures++;
 	return st;
 }
 
@@ -141,9 +141,9 @@ Status blank(Sector s, bool* erased) {
 Status erase(Sector s) {
 	if (!in_range(s, 0, kSectorBytes)) return Status::range;
 	const systime_t t0 = chVTGetSystemTimeX();
-	start('e', s, 0);
-	if (const char* why = refused(s)) return finish(Status::flash, why, t0, FLASH->SR2);
-	if (!unlock()) return finish(Status::flash, "locked", t0, FLASH->SR2);
+	LastOp& op = start(last_erase, s, 0);
+	if (const char* why = refused(s)) return finish(op, Status::flash, why, t0, FLASH->SR2);
+	if (!unlock()) return finish(op, Status::flash, "locked", t0, FLASH->SR2);
 	FLASH->CCR2 = kClearAll;
 	// one sector of bank 2, 32-bit parallelism (any supply voltage)
 	FLASH->CR2 = (FLASH->CR2 & ~(FLASH_CR_PSIZE | FLASH_CR_SNB | FLASH_CR_BER)) | FLASH_CR_PSIZE_1 |
@@ -159,17 +159,17 @@ Status erase(Sector s) {
 		lock();
 	}
 	caches(s, 0, kSectorBytes);
-	return finish(ok ? Status::ok : Status::flash, !idle ? "busy" : ok ? "ok" :
-	                                                                     "error",
+	return finish(op, ok ? Status::ok : Status::flash, !idle ? "busy" : ok ? "ok" :
+	                                                                         "error",
 	    t0, sr2);
 }
 
 Status program(Sector s, uint32_t off, const uint8_t (&word)[kWord]) {
 	if (!in_range(s, off, kWord) || off % kWord != 0) return Status::range;
 	const systime_t t0 = chVTGetSystemTimeX();
-	start('p', s, off);
-	if (const char* why = refused(s)) return finish(Status::flash, why, t0, FLASH->SR2);
-	if (!unlock()) return finish(Status::flash, "locked", t0, FLASH->SR2);
+	LastOp& op = start(last_program, s, off);
+	if (const char* why = refused(s)) return finish(op, Status::flash, why, t0, FLASH->SR2);
+	if (!unlock()) return finish(op, Status::flash, "locked", t0, FLASH->SR2);
 	uint32_t w[kWord / 4];
 	std::memcpy(w, word, sizeof w);
 	FLASH->CCR2 = kClearAll;
@@ -190,8 +190,8 @@ Status program(Sector s, uint32_t off, const uint8_t (&word)[kWord]) {
 		lock();
 	}
 	caches(s, off, kWord);
-	return finish(ok ? Status::ok : Status::flash, !idle ? "busy" : ok ? "ok" :
-	                                                                     "error",
+	return finish(op, ok ? Status::ok : Status::flash, !idle ? "busy" : ok ? "ok" :
+	                                                                         "error",
 	    t0, sr2);
 }
 
@@ -203,7 +203,9 @@ Status program(Sector, uint32_t, const uint8_t (&)[kWord]) { return Status::off;
 #endif
 
 void diag(Diag* d) {
-	*d = last;
+	*d = Diag{};
+	d->erase = last_erase;
+	d->program = last_program;
 	d->writes = kWrites;
 	d->cr2 = FLASH->CR2;
 	d->sr2 = FLASH->SR2;
