@@ -113,7 +113,8 @@ int main(int argc, char** argv) {
 	o.size = sizeof o;
 	if (!store.empty()) {
 		std::error_code ec;
-		if (!std::filesystem::exists(store, ec)) store = store_for_arch(store); // (a universal build's, per slice)
+		// (a universal build's store of this slice, when there is one)
+		if (const std::string a = store_for_arch(store); a != store && std::filesystem::exists(a, ec)) store = a;
 		copy = (std::filesystem::temp_directory_path(ec) / ("virtual_render_" + std::to_string(std::random_device{}()) + "_" +
 		                                                   std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + "_" +
 		                                                   std::filesystem::path(store).filename().string()))
