@@ -47,8 +47,19 @@ enum class Status : uint8_t {
 	ecc,   // a flash word there doesn't read (an ECC double error: a write a power loss cut short)
 	range, // off / n outside the sector, or off not a whole flash word
 	off,   // writes are not in this build (STRISO_BANK2_WRITES)
-	flash, // the controller reported an error (write protection, sequence, ...)
+	flash, // refused or failed at the controller: diag()'s why says which (write protected, error, ...)
 };
+
+// The H743's flash timing at this driver's parallelism (x32, PSIZE 2): a 128 KB sector erase takes
+// 1.1 s typically, 2.2 s at most (ST, for DS12110). The caller's thread sleeps through it. The
+// virtual board's erases take kEraseMsMax, so its tests see the board's worst case.
+inline constexpr uint32_t kEraseMsTypical = 1100;
+inline constexpr uint32_t kEraseMsMax = 2200;
+// an erase still busy after this is given up (Status::flash, why "busy"): the controller can't
+// abort one, so every later erase() and program() is refused until it is idle again
+inline constexpr uint32_t kEraseTimeoutMs = 6000;
+// a flash word's programming is well under 1 ms; busy after this: given up as an erase is
+inline constexpr uint32_t kProgramTimeoutMs = 20;
 
 // n bytes at off of sector s
 [[nodiscard]] Status read(Sector s, uint32_t off, void* dst, uint32_t n);
@@ -60,5 +71,32 @@ enum class Status : uint8_t {
 [[nodiscard]] Status program(Sector s, uint32_t off, const uint8_t (&word)[kWord]);
 // After erase() and program() the data cache over the range is invalidated, and so is the whole
 // instruction cache (a module executes in place from its sector).
+//
+// Before anything is written, erase() and program() refuse (Status::flash) when the controller's
+// state isn't the one this map assumes: the banks swapped (OPTSR SWAP_BANK: bank 2's registers
+// would reach the bank at 0x08000000, the code's), the sector write protected (WPSN2), or bank 2
+// still busy with an operation given up on.
+
+// What bank 2's controller says, read only (the console's Stcb: a look at the board's flash that
+// writes nothing): its registers, and the last erase() or program() that reached it.
+struct Diag {
+	bool writes;    // kWrites: this build writes bank 2
+	uint32_t cr2;   // FLASH_CR2 (bit 0 LOCK)
+	uint32_t sr2;   // FLASH_SR2 (bit 0 BSY, 2 QW; the error flags from bit 17)
+	uint32_t optsr; // FLASH_OPTSR_CUR (bit 31 SWAP_BANK_OPT; bits 8..15 RDP)
+	uint32_t wpsn2; // FLASH_WPSN_CUR2 (bit n 0: sector n write protected)
+	uint32_t prar2; // FLASH_PRAR_CUR2 (the PCROP area; start > end: none)
+	uint32_t scar2; // FLASH_SCAR_CUR2 (the secure-only area; start > end: none)
+	// the last erase() or program() past its range check (op 0: none since boot)
+	char op; // 'e' erase, 'p' program
+	uint8_t sector;
+	uint32_t offset;
+	Status status;
+	const char* why;                     // what ended it: "ok", "write protected", "banks swapped", "locked", "busy", "error"
+	uint32_t sr2_end;                    // SR2 when it ended (its error flags), before they were cleared
+	uint32_t ms;                         // how long it took (an erase: 1.1 to 2.2 s)
+	uint32_t erases, programs, failures; // since boot (failures: of either)
+};
+void diag(Diag* d);
 
 } // namespace bank2

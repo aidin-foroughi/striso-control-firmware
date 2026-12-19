@@ -163,7 +163,7 @@ TEST_CASE("presets: a factory preset file uploaded and opened is its factory voi
 		CAPTURE(rel);
 		const std::string text = file(rel);
 		vt::Board a;
-		CHECK(lines(a.send(upload(1, text), 60)) == std::vector<std::string>{"F ok 1"});
+		CHECK(lines(a.send(upload(1, text), vt::kUploadMs)) == std::vector<std::string>{"F ok 1"});
 		// its text back as it went in
 		std::vector<std::string> back = lines(a.cmd("j" + le16(1), 60));
 		REQUIRE(back.size() >= 3);
@@ -205,7 +205,7 @@ TEST_CASE("presets: a preset of another version of its engine loads by name, wit
 	if (text[eol - 1] == ',') text.erase(d, eol + 1 - d);          // vib_hz gone: its line, its comma
 	else text.erase(text.rfind(',', d), eol - text.rfind(',', d)); // (vib_hz the last: the comma before it)
 	vt::Board b;
-	REQUIRE(lines(b.send(upload(1, text), 60)) == std::vector<std::string>{"F ok 1"});
+	REQUIRE(lines(b.send(upload(1, text), vt::kUploadMs)) == std::vector<std::string>{"F ok 1"});
 	const std::vector<std::string> o = lines(b.cmd("O" + le16(1), 60));
 	REQUIRE(o.size() == 3);
 	CHECK(o[0].rfind("O ok 1 voice ", 0) == 0);
@@ -232,7 +232,7 @@ TEST_CASE("presets: the current voice saved (F kind 2), kept over a reset, opene
 	b.send(q, 40);
 	const std::vector<std::string> edited = values(b);
 	REQUIRE(edited != before);
-	CHECK(lines(b.send(upload(2, save("my cello", "darker | slower")), 60)) == std::vector<std::string>{"F ok 1"});
+	CHECK(lines(b.send(upload(2, save("my cello", "darker | slower")), vt::kUploadMs)) == std::vector<std::string>{"F ok 1"});
 	// over a reset (the flash stays)
 	sv_test(b.b, SV_TEST_RESET, 0);
 	b.run_ms(1500);
@@ -251,7 +251,7 @@ TEST_CASE("presets: the current voice saved (F kind 2), kept over a reset, opene
 	CHECK(lines(b.cmd("x" + le16(1))) == std::vector<std::string>{"x err no preset 1"});
 	CHECK(user_id(b, "bowed", "my cello") == 0);
 	CHECK(lines(b.cmd("O" + le16(1))) == std::vector<std::string>{"O err no preset 1"});
-	CHECK(lines(b.send(upload(2, save("again")), 60)) == std::vector<std::string>{"F ok 2"});
+	CHECK(lines(b.send(upload(2, save("again")), vt::kUploadMs)) == std::vector<std::string>{"F ok 2"});
 	CHECK(lines(b.cmd("x" + le16(fid))) == std::vector<std::string>{"x err factory " + std::to_string(fid)});
 }
 
@@ -260,24 +260,24 @@ TEST_CASE("presets: what an upload refuses (its bytes are taken whole all the sa
 	const std::string pad = file("va/01-pad.preset.json");
 	std::string other = pad;
 	other.replace(other.find("\"id\": \"va\""), 10, "\"id\": \"nope\"");
-	CHECK(lines(b.send(upload(1, other), 60)) == std::vector<std::string>{"F err engine nope"});
-	CHECK(lines(b.send(upload(1, "{\"format\": \"awva-preset/1\", StcB"), 60)) == std::vector<std::string>{"F err syntax"});
-	CHECK(lines(b.send(upload(1, "{\"engine\": {\"id\": \"va\"}}"), 60)) == std::vector<std::string>{"F err no_format"});
-	CHECK(lines(b.send(upload(3, "StcV"), 60)) == std::vector<std::string>{"F err kind"});
+	CHECK(lines(b.send(upload(1, other), vt::kUploadMs)) == std::vector<std::string>{"F err engine nope"});
+	CHECK(lines(b.send(upload(1, "{\"format\": \"awva-preset/1\", StcB"), vt::kUploadMs)) == std::vector<std::string>{"F err syntax"});
+	CHECK(lines(b.send(upload(1, "{\"engine\": {\"id\": \"va\"}}"), vt::kUploadMs)) == std::vector<std::string>{"F err no_format"});
+	CHECK(lines(b.send(upload(3, "StcV"), vt::kUploadMs)) == std::vector<std::string>{"F err kind"});
 	// bytes >= 0x80 (UTF-8): refused, kind 1 and 2, the first one's offset
 	std::string utf8 = pad;
 	const size_t at = utf8.find("\"pad\"");
 	REQUIRE(at != std::string::npos);
 	utf8.replace(at, 5, "\"p\xC3\xA4"
 	                    "d\""); // ("d" apart: a hex escape takes every hex digit after it)
-	CHECK(lines(b.send(upload(1, utf8), 60)) == std::vector<std::string>{"F err not ascii " + std::to_string(at + 2)});
-	CHECK(lines(b.send(upload(2, save("caf\xC3\xA9")), 60)) == std::vector<std::string>{"F err not ascii 14"});
-	CHECK(lines(b.send(upload(2, save("plain", "\x80")), 60)) == std::vector<std::string>{"F err not ascii 35"});
-	CHECK(lines(b.send(upload(1, ""), 60)) == std::vector<std::string>{"F err empty"});
-	CHECK(lines(b.send(upload(2, save(std::string(80, 't'))), 60)) == std::vector<std::string>{"F err fields"});
-	CHECK(lines(b.send(upload(2, "my title"), 60)) == std::vector<std::string>{"F err fields"});
-	CHECK(lines(b.send(upload(2, std::string(1025, ' ')), 60)) == std::vector<std::string>{"F err too long"});
-	CHECK(lines(b.send(upload(2, "{\"title\": \"t\", \"later\": [1, {\"x\": 2}]}"), 60)) == std::vector<std::string>{"F ok 1"});
+	CHECK(lines(b.send(upload(1, utf8), vt::kUploadMs)) == std::vector<std::string>{"F err not ascii " + std::to_string(at + 2)});
+	CHECK(lines(b.send(upload(2, save("caf\xC3\xA9")), vt::kUploadMs)) == std::vector<std::string>{"F err not ascii 14"});
+	CHECK(lines(b.send(upload(2, save("plain", "\x80")), vt::kUploadMs)) == std::vector<std::string>{"F err not ascii 35"});
+	CHECK(lines(b.send(upload(1, ""), vt::kUploadMs)) == std::vector<std::string>{"F err empty"});
+	CHECK(lines(b.send(upload(2, save(std::string(80, 't'))), vt::kUploadMs)) == std::vector<std::string>{"F err fields"});
+	CHECK(lines(b.send(upload(2, "my title"), vt::kUploadMs)) == std::vector<std::string>{"F err fields"});
+	CHECK(lines(b.send(upload(2, std::string(1025, ' ')), vt::kUploadMs)) == std::vector<std::string>{"F err too long"});
+	CHECK(lines(b.send(upload(2, "{\"title\": \"t\", \"later\": [1, {\"x\": 2}]}"), vt::kUploadMs)) == std::vector<std::string>{"F ok 1"});
 	CHECK(lines(b.send(upload(1, std::string(9000, ' ')), 200)) == std::vector<std::string>{"F err too long"});
 	// cut off: the rest never comes; the next command after the gap is a command
 	std::string cut = upload(1, pad);
@@ -293,6 +293,7 @@ TEST_CASE("presets: a power cut at any flash write leaves the store before or af
 	for (int cut = 1; cut <= 70; cut++) {
 		CAPTURE(cut);
 		vt::Board b;
+		sv_test(b.b, SV_TEST_FLASH_ERASE_MS, 0); // (70 boards: the erases' time is not what this is about)
 		REQUIRE(lines(b.send(upload(1, pad), 60)) == std::vector<std::string>{"F ok 1"});
 		REQUIRE(lines(b.send(upload(2, save("saved")), 60)) == std::vector<std::string>{"F ok 2"});
 		REQUIRE(lines(b.cmd("x" + le16(1), 60)) == std::vector<std::string>{"x ok 1"});
@@ -329,7 +330,7 @@ TEST_CASE("presets: bank 2 kept across boards (sv_get_bank2 into sv_options.bank
 	std::vector<uint8_t> bank2(SV_BANK2_SIZE);
 	{
 		vt::Board a;
-		REQUIRE(lines(a.send(upload(2, save("kept")), 60)) == std::vector<std::string>{"F ok 1"});
+		REQUIRE(lines(a.send(upload(2, save("kept")), vt::kUploadMs)) == std::vector<std::string>{"F ok 1"});
 		REQUIRE(sv_get_bank2(a.b, bank2.data(), static_cast<int32_t>(bank2.size())) == SV_BANK2_SIZE);
 	}
 	sv_options o{};
@@ -353,14 +354,14 @@ TEST_CASE("presets: a settings preset's sound (sound = an id): a user preset, a 
 	o.flash_len = static_cast<uint32_t>(data.size());
 	vt::Board b(&o);
 	const std::string pad = file("va/01-pad.preset.json");
-	REQUIRE(lines(b.send(upload(1, pad), 60)) == std::vector<std::string>{"F ok 1"});
+	REQUIRE(lines(b.send(upload(1, pad), vt::kUploadMs)) == std::vector<std::string>{"F ok 1"});
 	const std::vector<std::string> start = values(b);
 	b.send(std::string("StcK") + static_cast<char>(39), 100); // settings preset 3
 	const int v3 = voice_of(b);
 	CHECK(values(b) != start);
 	// what opening it on the console gives
 	vt::Board c;
-	REQUIRE(lines(c.send(upload(1, pad), 60)) == std::vector<std::string>{"F ok 1"});
+	REQUIRE(lines(c.send(upload(1, pad), vt::kUploadMs)) == std::vector<std::string>{"F ok 1"});
 	REQUIRE(lines(c.cmd("O" + le16(1), 60)).size() == 1);
 	CHECK(voice_of(c) == v3);
 	CHECK(values(b) == values(c));

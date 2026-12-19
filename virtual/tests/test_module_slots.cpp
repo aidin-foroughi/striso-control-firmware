@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "../../src/app/bank2_flash.h"
 #include "awva_sdk/performance.h"
 #include "doctest/doctest.h"
 #include "nsc/package.h"
@@ -41,7 +42,12 @@ std::string drain(sv_board* b) {
 	return out;
 }
 
-std::string console(sv_board* b, const std::string& cmd, int ms = 40) {
+// the board's longest sector erase, which the virtual board's erases take (an install's, Stcz)
+constexpr int kEraseMs = static_cast<int>(bank2::kEraseMsMax);
+
+// a command's reply, after ms (default: 40, an erase's Stcz the erase's time more)
+std::string console(sv_board* b, const std::string& cmd, int ms = -1) {
+	if (ms < 0) ms = 40 + (cmd[0] == 'z' ? kEraseMs : 0);
 	(void)drain(b);
 	const std::string bytes = "Stc" + cmd;
 	sv_console_write(b, reinterpret_cast<const uint8_t*>(bytes.data()), static_cast<int32_t>(bytes.size()));
@@ -51,9 +57,9 @@ std::string console(sv_board* b, const std::string& cmd, int ms = 40) {
 
 // Stci, then the package's bytes (announcing `announce` bytes; default: its size): the replies
 // once the last line came ("m ok", "m err") and the console took every byte, or after ms (default:
-// long enough for the package; the virtual board's console takes about 15 KB/s)
+// long enough for the slot's erase and the package; the virtual board's console takes about 15 KB/s)
 std::string install(sv_board* b, const std::vector<uint8_t>& pkg, int64_t announce = -1, int ms = -1) {
-	if (ms < 0) ms = 1000 + static_cast<int>(pkg.size() / 8);
+	if (ms < 0) ms = kEraseMs + 1000 + static_cast<int>(pkg.size() / 8);
 	(void)drain(b);
 	const uint32_t n = static_cast<uint32_t>(announce < 0 ? static_cast<int64_t>(pkg.size()) : announce);
 	std::string cmd = "Stcis";
@@ -564,8 +570,9 @@ TEST_CASE("module slots: a refused upload's bytes are taken and dropped, never r
 // (the console takes about 64 KB/s: two 256-byte USB buffers, 256 bytes a pass of the main loop;
 // this PC's image is cut to 64 KB, whatever its library weighs; the package's other sections,
 // another slice's image (on macOS the other architecture's Rust library: about 1.6 MB) and the
-// preset files, come with it)
-TEST_CASE("module slots: a package installs at 48 KB/s of board time or more, within 4 s of the PC's") {
+// preset files, come with it. The slot's erase comes first, 2.2 s, the console's bytes queued
+// meanwhile: the rate is of the rest)
+TEST_CASE("module slots: a package installs at 48 KB/s of board time or more besides its erase, within 4 s of the PC's") {
 	Store s;
 	Board a(s);
 	Package p(pkg_path("accordion"));
@@ -587,7 +594,8 @@ TEST_CASE("module slots: a package installs at 48 KB/s of board time or more, wi
 	const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 	MESSAGE(pkg.size() << " bytes installed in " << ms << " ms of board time, " << wall << " s of the PC's");
 	CHECK(has(out, "m ok 0 accordion "));
-	CHECK(static_cast<double>(pkg.size()) / ms >= 48.0 * 1024 / 1000);
+	CHECK(ms > kEraseMs);
+	CHECK(static_cast<double>(pkg.size()) / (ms - kEraseMs) >= 48.0 * 1024 / 1000);
 	CHECK(wall < 4.0);
 }
 

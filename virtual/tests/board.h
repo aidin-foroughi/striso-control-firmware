@@ -9,10 +9,15 @@
 #include <utility>
 #include <vector>
 
+#include "../../src/app/bank2_flash.h"
 #include "store_arch.h"
 #include "striso_virtual.h"
 
 namespace vt {
+
+// the wait for an upload's reply (StcF): a write that starts or compacts the preset store erases a
+// bank-2 sector first, which takes the board's longest erase on the virtual board (2.2 s)
+inline constexpr int kUploadMs = 60 + static_cast<int>(bank2::kEraseMsMax);
 
 // A board on a slot store: the options' (o->module_store), else a copy of the factory store (the
 // board's install: every awva engine a module, STRISO_FACTORY_STORE, virtual/tests/CMakeLists.txt),

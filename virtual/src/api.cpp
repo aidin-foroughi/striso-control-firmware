@@ -25,6 +25,7 @@
 #include <thread>
 #include <vector>
 
+#include "../../src/app/bank2_flash.h"
 #include "fw_api.h"
 
 #if defined(_WIN32)
@@ -452,6 +453,7 @@ SV_API sv_board* sv_create(const sv_options* o) {
 	b->shared = new sv_shared{};
 	std::memset(b->shared->flash, 0xff, SV_FLASH_SIZE);
 	std::memset(b->shared->bank2, 0xff, SV_BANK2_SIZE);
+	b->shared->erase_ms = static_cast<int32_t>(bank2::kEraseMsMax);
 	if (opt.bank2 && opt.bank2_len) std::memcpy(b->shared->bank2, opt.bank2, std::min<uint32_t>(opt.bank2_len, SV_BANK2_SIZE));
 	if (opt.flash && opt.flash_len) std::memcpy(b->shared->flash, opt.flash, std::min<uint32_t>(opt.flash_len, SV_FLASH_SIZE));
 	make_devspec(b->shared, opt.serial ? opt.serial : 1);

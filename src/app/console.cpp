@@ -34,6 +34,7 @@ extern "C" {
 #include "version.h"
 }
 
+#include "bank2_flash.h"
 #include "console.hpp"
 #include "messaging.hpp"
 #include "module_host.hpp"
@@ -485,13 +486,30 @@ struct BoardCommands {
 		module_chunk[module_chunk_n++] = c;
 		if (module_chunk_n == sizeof module_chunk || installer.received() + module_chunk_n == installer.length()) install_feed();
 	}
-	// every byte came (the last piece was fed with it), or the stream stopped coming
-	static void module_end(bool complete) {
-		if (complete) return;
-		installer.abandon("timeout");
-		module_chunk_n = 0;
-		if (!install_reported) chprintf(install_out, "m err timeout\r\n");
-		install_reported = true;
+	// every byte came (the last piece was fed with it), or the stream stopped coming (below: it
+	// says for how long)
+	static void module_end(bool complete);
+
+	// Stcb: bank 2's flash controller, read only (bank2_flash.h diag()): what an install's erase
+	// and writes met on the board, and the protection and option state they depend on; nothing is
+	// written. Two lines:
+	//   "bank2 writes on|off cr2 <hex> sr2 <hex> optsr <hex> wpsn2 <hex> prar2 <hex> scar2 <hex>"
+	//   "bank2 last none|erase|program sector <n> offset <hex> <why> <ms> ms sr2 <hex>
+	//    erases <n> programs <n> failed <n>" (sr2: when it ended, before its flags were cleared)
+	static void bank2_state(Reply& o, const Request& /*r*/) {
+		BaseSequentialStream* out = o.stream();
+		static bank2::Diag d; // (off main's stack)
+		bank2::diag(&d);
+		const auto h = [](uint32_t v) { return static_cast<unsigned long>(v); };
+		chprintf(out, "bank2 writes %s cr2 %08lx sr2 %08lx optsr %08lx wpsn2 %08lx prar2 %08lx scar2 %08lx\r\n", d.writes ? "on" : "off",
+		    h(d.cr2), h(d.sr2), h(d.optsr), h(d.wpsn2), h(d.prar2), h(d.scar2));
+		if (d.op == 0) {
+			chprintf(out, "bank2 last none erases 0 programs 0 failed 0\r\n");
+			return;
+		}
+		chprintf(out, "bank2 last %s sector %d offset %05lx %s %lu ms sr2 %08lx erases %lu programs %lu failed %lu\r\n",
+		    d.op == 'e' ? "erase" : "program", d.sector, h(d.offset), d.why ? d.why : "-", h(d.ms), h(d.sr2_end), h(d.erases),
+		    h(d.programs), h(d.failures));
 	}
 
 	// Stco: the limits ("slot limits ...", module_limits), the slots, a line each, then "slot end":
@@ -551,6 +569,21 @@ struct BoardCommands {
 Reply reply{&BDU1, kWriteTimeout};
 console::Console<BoardCommands> board_console{reply, kStale};
 
+// a stream cut off says how long it had stopped and how far it came: "m err timeout: no byte for
+// <ms> ms at <bytes> of <length>"
+void BoardCommands::module_end(bool complete) {
+	if (complete) return;
+	const uint32_t came = installer.received() + module_chunk_n;
+	installer.abandon("timeout");
+	module_chunk_n = 0;
+	if (!install_reported) {
+		chprintf(install_out, "m err timeout: no byte for %lu ms at %lu of %lu\r\n",
+		    static_cast<unsigned long>(TIME_I2MS(board_console.cut_gap())), static_cast<unsigned long>(came),
+		    static_cast<unsigned long>(installer.length()));
+	}
+	install_reported = true;
+}
+
 } // namespace
 
 extern "C" {
@@ -572,7 +605,12 @@ void InitPConnection(void) {
 	usbConnectBus(midiusbcfg.usbp);
 }
 
-void PExReceiveByte(unsigned char c) { (void)board_console.feed(c, chVTGetSystemTimeX()); }
+// a byte, then the console's stale interval counted from when it was handled: an install's sector
+// erase holds this thread for seconds, its next bytes waiting in the USB queue (console.hpp ready())
+void PExReceiveByte(unsigned char c) {
+	(void)board_console.feed(c, chVTGetSystemTimeX());
+	board_console.ready(chVTGetSystemTimeX());
+}
 
 // PExReceive's parts, each out of line: the console's handlers run below the first (the bytes),
 // and the others' frames (an upload's end, MIDI in's messages) would be on their paths of main's

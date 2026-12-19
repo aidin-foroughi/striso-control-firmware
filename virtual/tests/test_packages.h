@@ -78,8 +78,8 @@ inline std::string install(sv_board* b, const std::vector<uint8_t>& pkg) {
 	std::string out;
 	write_all(b, reinterpret_cast<const uint8_t*>(cmd.data()), cmd.size(), out);
 	write_all(b, pkg.data(), pkg.size(), out);
-	// (the console takes about 64 KB/s)
-	for (int ms = 0; ms < 2000 + static_cast<int>(pkg.size() / 16); ms += 20) {
+	// (the slot's erase: the board's longest, 2.2 s; then the console takes about 64 KB/s)
+	for (int ms = 0; ms < 2200 + 2000 + static_cast<int>(pkg.size() / 16); ms += 20) {
 		sv_advance_ms(b, 20);
 		int32_t n;
 		while ((n = sv_console_read(b, buf, sizeof buf)) > 0) out.append(reinterpret_cast<char*>(buf), static_cast<size_t>(n));

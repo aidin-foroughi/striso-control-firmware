@@ -32,6 +32,7 @@ typedef int32_t cnt_t;
 #define NORMALPRIO 128
 #define CH_CFG_ST_FREQUENCY 2000
 #define TIME_MS2I(ms) ((sysinterval_t)((ms) * 2))
+#define TIME_I2MS(i) ((uint32_t)(((uint64_t)(i) * 1000 + 1999) / 2000)) /* (rounded up, as ChibiOS does) */
 #define unlikely(x) (x)
 
 typedef struct { int waiters; msg_t wake_msg; int woken; } threads_queue_t;

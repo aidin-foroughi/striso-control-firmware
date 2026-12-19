@@ -128,7 +128,7 @@ TEST_CASE("presets of a loaded engine: opened, saved, loaded back, bit for bit a
 	REQUIRE(fid != 0);
 	// the factory text installed and opened: the factory voice, values and sound
 	const std::string text = text_of(b, fid);
-	REQUIRE(lines(b.send(upload(1, text), 60)) == std::vector<std::string>{"F ok 1"});
+	REQUIRE(lines(b.send(upload(1, text), vt::kUploadMs)) == std::vector<std::string>{"F ok 1"});
 	const std::vector<std::string> o = lines(b.cmd("O" + le16(1), 60));
 	REQUIRE(o.size() == 1);
 	CHECK(o[0].rfind("O ok 1 voice ", 0) == 0);
@@ -147,7 +147,7 @@ TEST_CASE("presets of a loaded engine: opened, saved, loaded back, bit for bit a
 	for (int i = 0; i < 4; i++) q += static_cast<char>((u >> (8 * i)) & 0xff);
 	b.send(q, 40);
 	const std::vector<std::string> edited = values(b);
-	REQUIRE(lines(b.send(upload(2, R"({"title": "my kalimba", "description": "louder"})"), 60)) == std::vector<std::string>{"F ok 2"});
+	REQUIRE(lines(b.send(upload(2, R"({"title": "my kalimba", "description": "louder"})"), vt::kUploadMs)) == std::vector<std::string>{"F ok 2"});
 	const std::string saved = text_of(b, 2);
 	CHECK(saved.find("\"id\": \"modal2\"") != std::string::npos);
 	CHECK(saved.find("\"description\": \"louder\"") != std::string::npos);
@@ -162,7 +162,7 @@ TEST_CASE("presets of a loaded engine: another version's preset by name, the rep
 	std::string t = text_of(b, id_of(b, "modal2", "bell"));
 	t = replace(t, "\"level\": ", "\"retired\": 1,\n    \"level\": ");
 	t = replace(t, "\"decay\": 1", "\"decay\": 99");
-	REQUIRE(lines(b.send(upload(1, t), 60)) == std::vector<std::string>{"F ok 1"});
+	REQUIRE(lines(b.send(upload(1, t), vt::kUploadMs)) == std::vector<std::string>{"F ok 1"});
 	const std::vector<std::string> o = lines(b.cmd("O" + le16(1), 60));
 	REQUIRE(o.size() == 3);
 	CHECK(o[0].find(" clamped 1 skipped 1 missing 0") != std::string::npos);
@@ -179,12 +179,12 @@ TEST_CASE("presets keep their heroes: a preset's own heroes on StcH and in a sav
 		const size_t h = t.find("\"heroes\": [");
 		REQUIRE(h != std::string::npos);
 		t.replace(h, t.find(']', h) + 1 - h, R"("heroes": ["decay", "hard", "rub"])");
-		const std::vector<std::string> w = lines(b.send(upload(1, t), 60));
+		const std::vector<std::string> w = lines(b.send(upload(1, t), vt::kUploadMs));
 		REQUIRE(w.size() == 1);
 		const uint16_t id = static_cast<uint16_t>(std::atoi(w[0].c_str() + 5));
 		REQUIRE(lines(b.cmd("O" + le16(id), 60)).size() == 1);
 		CHECK(heroes(b) == "decay hard rub");
-		REQUIRE(lines(b.send(upload(2, R"({"title": "kept heroes"})"), 60)).at(0).rfind("F ok ", 0) == 0);
+		REQUIRE(lines(b.send(upload(2, R"({"title": "kept heroes"})"), vt::kUploadMs)).at(0).rfind("F ok ", 0) == 0);
 		CHECK(text_of(b, id_of(b, engine, "kept heroes", true)).find(R"("heroes": ["decay", "hard", "rub"])") != std::string::npos);
 		// another voice: its own heroes again
 		REQUIRE(lines(b.cmd("O" + le16(id_of(b, engine, "marimba")), 60)).size() == 1);
@@ -206,7 +206,7 @@ TEST_CASE("presets of the sax package (STRISO_SAX_PACKAGE): listed, its texts, o
 		REQUIRE(fid != 0);
 		const std::string text = text_of(b, fid);
 		CHECK(text.find("\"id\": \"sax\"") != std::string::npos);
-		const std::vector<std::string> w = lines(b.send(upload(1, text), 60));
+		const std::vector<std::string> w = lines(b.send(upload(1, text), vt::kUploadMs));
 		REQUIRE(w.size() == 1);
 		REQUIRE(w[0].rfind("F ok ", 0) == 0);
 		const uint16_t id = static_cast<uint16_t>(std::atoi(w[0].c_str() + 5));

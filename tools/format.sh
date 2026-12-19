@@ -25,6 +25,7 @@ FILES='dsp/include/striso_dsp/strisy.h dsp/include/striso_dsp/ump_out.h dsp/incl
   src/synth/module_store.hpp src/synth/module_store.cpp src/synth/module_host.hpp src/synth/module_loader.hpp src/synth/module_loader.cpp src/synth/module_image.cpp
   tools/target_render/switch_block.cpp
   virtual/board/module_store_host.cpp virtual/tests/test_module_slots.cpp virtual/tests/test_packages.h
+  tests/bank2/*.cpp tests/bank2/*.hpp tests/bank2/stubs/*.h
   tests/*.cpp tests/*.hpp tests/*.c tests/synth_control/*.cpp tests/messaging/*.cpp tests/aux_jack/*.cpp tests/led/*.cpp tests/motion/*.cpp tests/motion/*.hpp tests/scan_seq/*.cpp'
 FILES="${FILES//$'\n'/ }"  # one line: the list goes into a bash -c command (its globs expand there)
 if [ "$MODE" = --check ]; then

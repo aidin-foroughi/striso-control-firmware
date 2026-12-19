@@ -13,6 +13,8 @@ Usage (from tools/):  .venv/Scripts/python striso.py <command>
   save-touch         save the live touch settings and per-key factors to the board's user settings
                      (preset 1 + iGpreset 1, fCfac<key>); backs up the old settings, reboots, verifies
   cmd <X>            send console command 'Stc<X>' and print the reply
+  bank2              read only: bank 2's flash controller (Stcb): its registers (lock, status, the bank
+                     swap and write protection), the last erase or write and how it ended
   bootloader         reboot into the UF2 bootloader drive
   backup             reboot into bootloader (if needed) and back up the drive contents
   flash <file.uf2> [--no-backup]
@@ -643,15 +645,21 @@ def install_one(link, p, slot, log=print):
     for at in range(0, len(data), 4096):  # (all of it, after an "m err" too: the board drops the rest)
         link.write(data[at:at + 4096])
         out += link.read(0.05)
+        if "m err timeout" in out:  # (but not after a timeout: the board took the stream as ended, and
+            break                   # would read the rest as commands)
     deadline = time.time() + 60.0  # (a sector's erase, its neighbours staged and written back)
     while time.time() < deadline and not re.search(r"m (ok|err) [^\r\n]*\r?\n", out):
         out += link.read(0.5)
     m = re.search(r"m err ([^\r\n]*)", out)
     if m:
         return False, f"m err {m.group(1)}"
-    for got, crc in re.findall(r"^m (\d+) ([0-9a-f]{8})\s*$", out, re.M):
+    # (the board's hex is upper case: chprintf's; every 4 KB boundary before the last byte is reported)
+    progress = re.findall(r"^m (\d+) ([0-9a-fA-F]{8})\s*$", out, re.M)
+    for got, crc in progress:
         if int(crc, 16) != zlib.crc32(data[:int(got)]):
             return False, f"the board's crc32 of its first {got} bytes is {crc}, the package's {zlib.crc32(data[:int(got)]):08x}"
+    if "m ok " in out and len(progress) != (len(data) - 1) // 4096:
+        return False, f"the board reported {len(progress)} crc32s of the {(len(data) - 1) // 4096} 4 KB steps: {out.strip()[-200:]!r}"
     m = re.search(r"m ok (\d+) (\S+) (\S+) (\d+)", out)
     if not m:
         return False, f"no answer after the package: {out.strip()[-200:]!r}"
@@ -810,6 +818,7 @@ def install_modules(argv):
                 print(f"STOPPED at {p['id']} (slot {k}): {why}")
                 print(f"installed before it: {', '.join(done) or 'none'}; not installed: "
                       f"{', '.join(q['id'] for q, _, _ in plan[len(done):])}")
+                print("bank 2's flash controller now (read only, Stcb):\n  " + "\n  ".join(link.command("b", 0.5).strip().splitlines()))
                 raise SystemExit(RECOVERY)
             done.append(p["id"])
         print(f"installed {len(done)}: {', '.join(done)}")
@@ -856,6 +865,8 @@ def main(argv):
         console("P")
         time.sleep(float(argv[1]) if len(argv) > 1 else 2.0)
         print(console("P").rstrip())
+    elif cmd == "bank2":
+        print(console("b").rstrip())
     elif cmd == "cmd":
         print(console(argv[1], wait=float(argv[2]) if len(argv) > 2 else 0.3).rstrip())
     elif cmd == "bootloader":

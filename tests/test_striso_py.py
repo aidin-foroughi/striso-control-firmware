@@ -128,6 +128,7 @@ class FakeBoard:
         self.loaded = {}
         self.built_in, self.mode, self.image_limit = list(built_in), mode, image_limit
         self.out, self.rx, self.need, self.installs, self.writes = "", b"", 0, 0, 0
+        self.stray = 0  # bytes written after a stream the board ended (it reads them as commands)
 
     def command(self, cmd, wait=0.5):
         self.write(b"Stc" + (cmd if isinstance(cmd, bytes) else cmd.encode()))
@@ -135,14 +136,18 @@ class FakeBoard:
         return out
 
     def write(self, b):
+        if self.need and self.mode == "timeout":  # (the first install's: the stream cut off at its erase)
+            self.out += f"m err timeout: no byte for 2201 ms at 2304 of {self.need}\r\n"
+            self.need = 0
+            return
         if self.need:
             self.rx += b
             got = len(self.rx)
-            if got // 4096 != (got - len(b)) // 4096 and got < self.need:
+            if got // 4096 != (got - len(b)) // 4096 and got < self.need and self.mode != "no_progress":
                 crc = zlib.crc32(self.rx[:got])
                 if self.mode == "bad_crc" and self.installs == 2:
                     crc ^= 1
-                self.out += f"m {got} {crc:08x}\r\n"
+                self.out += f"m {got} {crc:08X}\r\n"  # (chprintf's hex: upper case)
             if got >= self.need:
                 self.need = 0
                 self.finish()
@@ -151,6 +156,8 @@ class FakeBoard:
             self.need, self.rx = struct.unpack("<I", b[5:9])[0], b""
             self.installs += 1
             self.out += "m begin ok armv7em-fpv5-d16-softfp 15\r\n"
+        elif not b.startswith(b"Stc"):
+            self.stray += len(b)
         elif b == b"StcV":
             self.out += "Striso_v2.2.4-strisy\r\n"
         elif b == b"Stco":
@@ -243,6 +250,14 @@ b = FakeBoard(mode="bad_crc")
 r = run_install(b, ["--yes", "--backup-done"])
 check(r.startswith("recovery:") and b.slots[0] and b.slots[0][0] == "va" and b.slots[1] is None and b.installs == 2,
       f"install-modules stops at the first crc the board disagrees with: {r!r}")
+b = FakeBoard(mode="timeout")
+r = run_install(b, ["--yes", "--backup-done"])
+check(r.startswith("recovery:") and b.slots[0] is None and b.installs == 1 and b.stray == 0,
+      f"install-modules stops at m err timeout and sends no more of the package (the board would read it as commands): {r!r}, {b.stray} bytes")
+b = FakeBoard(mode="no_progress")
+r = run_install(b, ["--yes", "--backup-done"])
+check(r.startswith("recovery:") and b.installs == 1,
+      f"install-modules stops when the board's crc32 reports are missing (none checked is no check): {r!r}")
 with tempfile.TemporaryDirectory() as d:
     Path(d, "va.awvapkg").write_bytes(make_package("va"))
     bad = bytearray(make_package("modal"))

@@ -89,6 +89,28 @@ target_compile_options(test_key_scanner PRIVATE -O2 -ffp-contract=off)
 set_source_files_properties(ref/button_read_ref.c PROPERTIES COMPILE_OPTIONS "-fwrapv")
 doctest_discover_tests(test_key_scanner TEST_PREFIX "scanner." PROPERTIES LABELS unit)
 
+# --- the board's bank-2 flash driver (src/app/bank2_flash.cpp) ------------------------------------
+# bank2.*: the driver against a model of the H743's flash controller (tests/bank2/flash_model.hpp):
+# every register access and flash write checked as RM0433 has them, the erase's time the board's,
+# the controller's refusals; bank2_off.*: built without STRISO_BANK2_WRITES, nothing written.
+# Linux only: the model maps the flash at its address (0x08100000).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  foreach(_v IN ITEMS "test_bank2_flash;1;bank2." "test_bank2_flash_off;0;bank2_off.")
+    list(GET _v 0 _exe)
+    list(GET _v 1 _writes)
+    list(GET _v 2 _prefix)
+    add_executable(${_exe} main.cpp bank2/test_bank2_flash.cpp bank2/flash_model.cpp "${PROJECT_SOURCE_DIR}/src/app/bank2_flash.cpp")
+    target_include_directories(${_exe} PRIVATE
+      "${CMAKE_CURRENT_SOURCE_DIR}/bank2/stubs"
+      "${CMAKE_CURRENT_SOURCE_DIR}/bank2"
+      "${PROJECT_SOURCE_DIR}/src/app"
+      "${PROJECT_SOURCE_DIR}/third_party/doctest")
+    target_compile_definitions(${_exe} PRIVATE STRISO_BANK2_WRITES=${_writes})
+    target_link_libraries(${_exe} PRIVATE awva_host_options)
+    doctest_discover_tests(${_exe} TEST_PREFIX "${_prefix}" PROPERTIES LABELS unit)
+  endforeach()
+endif()
+
 # --- the USB console's grammar and USB MIDI in (src/app/console.hpp, midi_in_parser.hpp) --------
 # console.*: the command table, the parser against a reference on random streams (the fuzz), the
 # MIDI event checks; the board's handlers end to end: console_sim, console_fuzz below

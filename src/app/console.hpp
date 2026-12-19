@@ -17,7 +17,13 @@
  *   says how many it took (0: none, it refused). They go to H::stream_byte() and are never
  *   commands; after the last, H::stream_end(out, true). A stream that stops arriving for longer
  *   than the stale interval ends with H::stream_end(out, false) (at the next byte, or at poll()
- *   once the interval is over), and the byte after the gap is read as a command's again.
+ *   once the interval is over; cut_gap() says how long it had stopped), and the byte after the
+ *   gap is read as a command's again.
+ * - The stale interval is the host's silence, not the board's own work: it counts from ready(),
+ *   which the board calls once it has handled a byte. A byte can keep the board busy for seconds
+ *   (an engine install's sector erase: 1.1 to 2.2 s on the H743) while the host's next bytes
+ *   wait in the USB queue; counted from the byte's arrival, that wait cut the install off ("m err
+ *   timeout", the first install on the board).
  */
 #pragma once
 
@@ -109,6 +115,7 @@ inline constexpr Command<typename H::Out> kCommands[] = {
 	{'o',    0, &H::module_slots,           kNone},        // the engine-module slots: "slot <k> ..." lines, "slot end"
 	{'z',    2, &H::module_erase,           kDangerous},   // slot, 2 digits: "m erased <k>" | "m err <why>"
 	{'e',    0, &H::engines,                kNone},        // the slots' engines: "e ..." lines, "e end"
+	{'b',    0, &H::bank2_state,            kNone},        // bank 2's flash controller, read only: two "bank2 ..." lines
 };
 // clang-format on
 
@@ -158,6 +165,7 @@ public:
 	const Cmd* feed(uint8_t c, uint32_t now) {
 		if (state_ != State::idle && now - last_ > stale_) {
 			if (state_ == State::stream) {
+				cut_gap_ = now - last_;
 				out_.begin();
 				H::stream_end(out_, false);
 			}
@@ -205,14 +213,23 @@ public:
 	// at time now, with or without bytes: a stream that stopped arriving ends cut off
 	void poll(uint32_t now) {
 		if (state_ == State::stream && now - last_ > stale_) {
+			cut_gap_ = now - last_;
 			state_ = State::idle;
 			out_.begin();
 			H::stream_end(out_, false);
 		}
 	}
 
+	// The bytes fed so far are handled, at time now: the stale interval counts from here, not from
+	// the last byte's arrival (feed()'s now). The board calls it after every byte: the time a
+	// byte's handling took (an erase of seconds) is not the host's silence.
+	void ready(uint32_t now) { last_ = now; }
+
 	// no partial prefix, payload or stream pending
 	[[nodiscard]] bool idle() const { return state_ == State::idle; }
+
+	// the ticks without a byte after which the last stream was cut off (stream_end(out, false))
+	[[nodiscard]] uint32_t cut_gap() const { return cut_gap_; }
 
 private:
 	enum class State : uint8_t { idle,
@@ -248,6 +265,7 @@ private:
 	uint8_t len_ = 0;
 	const Cmd* pending_ = nullptr;
 	uint32_t stream_left_ = 0;
+	uint32_t cut_gap_ = 0;
 	uint8_t payload_[kMaxPayload] = {};
 	Request request_{};
 };

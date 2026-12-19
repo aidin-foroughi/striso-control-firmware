@@ -108,6 +108,7 @@ struct TestCommands {
 	static void module_slots(Out& o, const Req& r) { o.add("module_slots", r); }
 	static void module_erase(Out& o, const Req& r) { o.add("module_erase", r); }
 	static void engines(Out& o, const Req& r) { o.add("engines", r); }
+	static void bank2_state(Out& o, const Req& r) { o.add("bank2_state", r); }
 };
 
 using TestConsole = console::Console<TestCommands>;
@@ -146,7 +147,7 @@ const console::Command<Recorder>* entry(uint8_t c) {
 
 TEST_CASE("console table: every command of the protocol, its payload length") {
 	// the protocol as Striso Live and tools/striso.py use it (README, protocol.dart)
-	const std::string no_payload = "DBSsMmVINGcXaYyPpfHgkvLUuCEZqJoew";
+	const std::string no_payload = "DBSsMmVINGcXaYyPpfHgkvLUuCEZqJoewb";
 	for (const char c : no_payload) {
 		CAPTURE(c);
 		REQUIRE(entry(static_cast<uint8_t>(c)) != nullptr);
@@ -229,7 +230,7 @@ TEST_CASE("console: V stops the stream before its reply, nothing else does") {
 
 TEST_CASE("console: unknown codes and bytes outside a prefix do nothing") {
 	Fixture f;
-	f.send("hello Stc! St c S t c Stcb Stc\r\n V K Q");
+	f.send("hello Stc! St c S t c Stcr Stc\r\n V K Q");
 	CHECK(f.out.calls.empty());
 	CHECK(f.con.idle());
 }
@@ -361,6 +362,39 @@ TEST_CASE("console: an upload that stops arriving ends cut off, and the byte aft
 	h.send(upload(1, 0) + "StcV");
 	REQUIRE(h.out.calls.size() == 2);
 	CHECK(h.out.calls[1].handler == "version");
+}
+
+TEST_CASE("console: a stream byte that keeps the board busy past the stale interval doesn't cut the stream (an install's erase)") {
+	// the board's first engine install: the byte that completed the module header erased a sector
+	// (1.1 to 2.2 s on the H743) while the host's next bytes waited in the USB queue; the stale
+	// interval counted from that byte's arrival, and the next byte cut the install off ("m err timeout")
+	constexpr uint32_t kErase = 4400; // 2.2 s in 2 kHz ticks: the H743's longest sector erase (x32)
+	Fixture f;
+	f.send(upload(1, 4) + "ab");
+	f.con.ready(f.now + kErase); // "b" handled 2.2 s after it came: the board calls ready() then
+	f.now += kErase + 1;
+	f.send("cdStcV");
+	REQUIRE(f.out.calls.size() == 3);
+	CHECK(f.out.calls[1] == Call{"stream_end", 1, std::vector<uint8_t>{'a', 'b', 'c', 'd'}});
+	CHECK(f.out.calls[2].handler == "version");
+	// counted from the byte's arrival (no ready()), as before: cut off, and cut_gap() says after how long
+	Fixture g;
+	g.send(upload(1, 4) + "ab");
+	g.now += kErase + 1;
+	g.send("cd");
+	REQUIRE(g.out.calls.size() == 2);
+	CHECK(g.out.calls[1] == Call{"stream_end", 0, std::vector<uint8_t>{'a', 'b'}});
+	CHECK(g.con.cut_gap() == kErase + 2);
+	// after ready(), the host's own silence still cuts it, counted from ready()
+	Fixture h;
+	h.send(upload(1, 4) + "ab");
+	h.con.ready(h.now + kErase);
+	h.con.poll(h.now + kErase + kStale);
+	CHECK(h.out.calls.size() == 1);
+	h.con.poll(h.now + kErase + kStale + 1);
+	REQUIRE(h.out.calls.size() == 2);
+	CHECK(h.out.calls[1] == Call{"stream_end", 0, std::vector<uint8_t>{'a', 'b'}});
+	CHECK(h.con.cut_gap() == kStale + 1);
 }
 
 // --- fuzz: the Console against a reference ---------------------------------------------------------

@@ -413,6 +413,67 @@ static void console_stream_bounded(void) {
 	    most <= 256 / 64 + 1 && midi_first_pass == 1 && midi_in_calls == 1 && r27_packets_left == 0 && got_version());
 }
 
+/* The board's first engine install (va, 2026-12-18): "m err timeout", nothing installed. The byte
+ * that completed the module header erased the slot's sector, 1.1 to 2.2 s on the H743, while the
+ * host's next bytes waited in the USB queue; the console counted its stale interval (100 ms) from
+ * that byte's arrival, and the next byte cut the install off. A package for the board's target,
+ * written as a host writes it (what the USB queue takes, a 2 ms main-loop pass after each write),
+ * with the slots' sector erase taking 2.2 s of the clock (modules_stub.cpp). */
+size_t sim_module_package(uint8_t* out, size_t cap, uint32_t image_size);
+static void module_install_erase(void) {
+	fresh();
+	static uint8_t pkg[32768];
+	const size_t n = sim_module_package(pkg, sizeof pkg, 20000);
+	const uint8_t cmd[9] = {'S', 't', 'c', 'i', 's', (uint8_t)n, (uint8_t)(n >> 8), (uint8_t)(n >> 16), (uint8_t)(n >> 24)};
+	host_cmd(cmd, sizeof cmd);
+	const systime_t t0 = sim_time;
+	size_t at = 0;
+	int passes = 0;
+	while (passes < 100000) {
+		at += host_write(2, pkg + at, n - at);
+		PExReceive();
+		sim_time += 4; /* a main-loop pass: 2 ms */
+		passes++;
+		sim_host_drain();
+		if (at == n && (contains(host_in[2], host_in_len[2], "m ok ") || contains(host_in[2], host_in_len[2], "m err "))) break;
+	}
+	const int ok = contains(host_in[2], host_in_len[2], "m ok 0 simtest 1.0 ") && !contains(host_in[2], host_in_len[2], "m err");
+	printf("    %zu bytes in %d passes, %u ms of the clock (the erase 2200 ms)\n", n, passes, (unsigned)((sim_time - t0) / 2));
+	if (!ok) printf("    board: %.*s\n", (int)(host_in_len[2] < 400 ? host_in_len[2] : 400), (const char*)host_in[2]);
+	host_in_len[2] = 0;
+	host_cmd("Stco", 4);
+	PExReceive();
+	sim_host_drain();
+	check("an engine install whose sector erase takes the H743's longest (2.2 s): m ok, the slot lists ok, not m err timeout",
+	    ok && contains(host_in[2], host_in_len[2], "slot 0 simtest 1.0 ") && contains(host_in[2], host_in_len[2], " 20000 ok\r\n"));
+	/* the host's own silence still ends it: a package that stops coming */
+	fresh();
+	host_cmd(cmd, sizeof cmd);
+	for (at = 0; at < 300;) { /* (the package's first 300 bytes: before its module header, nothing erased) */
+		at += host_write(2, pkg + at, 300 - at);
+		PExReceive();
+		sim_time += 4;
+	}
+	for (int i = 0; i < 60; i++) {
+		PExReceive();
+		sim_time += 4;
+	}
+	sim_host_drain();
+	check("an install whose bytes stop coming: m err timeout after the stale interval, with how long and how far",
+	    contains(host_in[2], host_in_len[2], "m err timeout: no byte for ") && contains(host_in[2], host_in_len[2], " ms at 300 of "));
+}
+
+/* Stcb: bank 2's controller, read only (chprintf's hex is upper case) */
+static void bank2_state(void) {
+	fresh();
+	host_cmd("Stcb", 4);
+	PExReceive();
+	sim_host_drain();
+	check("Stcb: the registers and the last write, two lines",
+	    contains(host_in[2], host_in_len[2], "bank2 writes off cr2 00000031 sr2 00000000 optsr 00000000 wpsn2 000000FF prar2 000000FF scar2 000000FF\r\n") &&
+	        contains(host_in[2], host_in_len[2], "bank2 last none erases 0 programs 0 failed 0\r\n"));
+}
+
 int main(void) {
 	setvbuf(stdout, NULL, _IONBF, 0);
 	fresh();
@@ -448,6 +509,8 @@ int main(void) {
 	inbox_stats();
 	engines_report();
 	console_stream_bounded();
+	module_install_erase();
+	bank2_state();
 	printf(failures ? "console sim: %d FAILED\n" : "console sim: all passed\n", failures);
 	return failures ? 1 : 0;
 }

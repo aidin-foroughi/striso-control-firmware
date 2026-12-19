@@ -9,6 +9,9 @@
 #include <cstring>
 #include <vector>
 
+#include "ch.h"
+
+#include "bank2_flash.h"
 #include "fw_api.h"
 #include "module_host.hpp"
 #include "sv_host.h"
@@ -40,7 +43,9 @@ constexpr nscpkg::Target kTarget = {kTag, kTag, "", "", modules::kStateArena, mo
 //   - in a slot's 16 MB of the file, the slot's last kTrailer bytes (the header, the record, the
 //     fault mark: module_store.hpp) come first and its image after them, so a slot written takes
 //     kTrailer + its image, not 16 MB.
-// An erase zeroes the slot's part the file has.
+// An erase zeroes the slot's part the file has, and takes the board's longest sector erase
+// (bank2::kEraseMsMax, 2.2 s; SV_TEST_FLASH_ERASE_MS): the calling thread (the console's) sleeps
+// through it, as on the board.
 constexpr uint32_t kSlotBytes = 16u * 1024 * 1024;
 constexpr uint32_t kTrailer = 512; // (module_store.hpp: the slot's last kFaultAt = 320 bytes, rounded up)
 static_assert(kTrailer >= modules::kFaultAt && kTrailer % modules::kWord == 0, "the trailer holds the header, the record and the fault mark");
@@ -54,7 +59,10 @@ public:
 	uint32_t base(int) const override { return 0; }
 
 	int slots_per_sector() const override { return 1; }
-	bool erase_sector(int s) override { return erase(modules::kFirstSlot + s); }
+	bool erase_sector(int s) override {
+		if (svh_shared && svh_shared->erase_ms > 0) chThdSleepMilliseconds(static_cast<uint32_t>(svh_shared->erase_ms));
+		return erase(modules::kFirstSlot + s);
+	}
 	// (the slot's part of the file zeroed: erased)
 	bool erase(int slot) {
 		FILE* f = file(true);

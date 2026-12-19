@@ -5,7 +5,10 @@
 //     against it before anything is done;
 //   - only bank 2's registers are used (KEYR2, CR2, SR2, CCR2): bank 1 can't be reached;
 //   - an erase is one sector erase (SER), never a bank or mass erase; the option bytes are not
-//     touched.
+//     touched, only read: a write is refused with the banks swapped or the sector write protected;
+//   - a wait for the controller is bounded (kEraseTimeoutMs, kProgramTimeoutMs): a controller that
+//     stays busy fails the write, it doesn't hang the board;
+//   - the last write's outcome is kept for diag() (the console's Stcb).
 // Reads, in both builds, ignore bus faults (as config_flash.cpp reads the config sector): a word
 // a power loss left half written has an ECC double error, which reads as Status::ecc here.
 #include <cstdint>
@@ -31,8 +34,32 @@ template <class T> T* at(Sector s, uint32_t off) {
 	return reinterpret_cast<T*>(address(s) + off); // NOLINT(performance-no-int-to-ptr)
 }
 
+// the last erase() or program() that reached the controller (diag(): the registers are read fresh)
+Diag last{};
+
+[[maybe_unused]] void start(char op, Sector s, uint32_t off) {
+	last.op = op;
+	last.sector = static_cast<uint8_t>(s);
+	last.offset = off;
+	last.status = Status::ok;
+	last.why = "running";
+	last.sr2_end = 0;
+	last.ms = 0;
+	(op == 'e' ? last.erases : last.programs)++;
+}
+
+[[maybe_unused]] Status finish(Status st, const char* why, systime_t t0, uint32_t sr2) {
+	last.status = st;
+	last.why = why;
+	last.sr2_end = sr2;
+	last.ms = static_cast<uint32_t>(TIME_I2MS(chVTTimeElapsedSinceX(t0)));
+	if (st != Status::ok) last.failures++;
+	return st;
+}
+
 #if defined(STRISO_BANK2_WRITES) && STRISO_BANK2_WRITES
 constexpr uint32_t kErrors = FLASH_SR_WRPERR | FLASH_SR_PGSERR | FLASH_SR_STRBERR | FLASH_SR_INCERR | FLASH_SR_OPERR;
+constexpr uint32_t kBusy = FLASH_SR_BSY | FLASH_SR_QW | FLASH_SR_WBNE;
 constexpr uint32_t kClearAll = FLASH_CCR_CLR_EOP | FLASH_CCR_CLR_WRPERR | FLASH_CCR_CLR_PGSERR | FLASH_CCR_CLR_STRBERR |
     FLASH_CCR_CLR_INCERR | FLASH_CCR_CLR_OPERR | FLASH_CCR_CLR_RDPERR | FLASH_CCR_CLR_RDSERR | FLASH_CCR_CLR_SNECCERR |
     FLASH_CCR_CLR_DBECCERR | FLASH_CCR_CLR_CRCEND | FLASH_CCR_CLR_CRCRDERR;
@@ -46,11 +73,24 @@ bool unlock() {
 }
 void lock() { FLASH->CR2 = FLASH->CR2 | FLASH_CR_LOCK; }
 
-// bank 2 idle; sleep: between polls (an erase takes seconds)
-void wait_idle(bool sleep) {
-	while ((FLASH->SR2 & (FLASH_SR_BSY | FLASH_SR_QW | FLASH_SR_WBNE)) != 0) {
+// Why a write to sector s may not start (nullptr: it may). Read only: the option bytes' current
+// values and bank 2's status, nothing is changed.
+const char* refused(Sector s) {
+	if ((FLASH->OPTSR_CUR & FLASH_OPTSR_SWAP_BANK_OPT) != 0) return "banks swapped";
+	if ((FLASH->WPSN_CUR2 & (1u << static_cast<uint32_t>(s))) == 0) return "write protected";
+	if ((FLASH->SR2 & kBusy) != 0) return "busy";
+	return nullptr;
+}
+
+// bank 2 idle within ms; sleep: between polls (an erase takes seconds), else spinning (a word's
+// programming, well under a millisecond). false: still busy
+bool wait_idle(uint32_t ms, bool sleep) {
+	const systime_t t0 = chVTGetSystemTimeX();
+	while ((FLASH->SR2 & kBusy) != 0) {
+		if (chVTTimeElapsedSinceX(t0) > TIME_MS2I(ms)) return (FLASH->SR2 & kBusy) == 0;
 		if (sleep) chThdSleepMilliseconds(1);
 	}
+	return true;
 }
 
 // the caches after a change of flash: the data over the range, all instructions (a module runs
@@ -100,29 +140,38 @@ Status blank(Sector s, bool* erased) {
 
 Status erase(Sector s) {
 	if (!in_range(s, 0, kSectorBytes)) return Status::range;
-	if (!unlock()) return Status::flash;
-	wait_idle(false);
+	const systime_t t0 = chVTGetSystemTimeX();
+	start('e', s, 0);
+	if (const char* why = refused(s)) return finish(Status::flash, why, t0, FLASH->SR2);
+	if (!unlock()) return finish(Status::flash, "locked", t0, FLASH->SR2);
 	FLASH->CCR2 = kClearAll;
 	// one sector of bank 2, 32-bit parallelism (any supply voltage)
 	FLASH->CR2 = (FLASH->CR2 & ~(FLASH_CR_PSIZE | FLASH_CR_SNB | FLASH_CR_BER)) | FLASH_CR_PSIZE_1 |
 	    (static_cast<uint32_t>(s) << FLASH_CR_SNB_Pos) | FLASH_CR_SER;
 	FLASH->CR2 = FLASH->CR2 | FLASH_CR_START;
 	__DSB();
-	wait_idle(true);
-	const bool ok = (FLASH->SR2 & kErrors) == 0;
-	FLASH->CR2 = FLASH->CR2 & ~(FLASH_CR_SER | FLASH_CR_SNB);
-	FLASH->CCR2 = kClearAll;
-	lock();
+	const bool idle = wait_idle(kEraseTimeoutMs, true);
+	const uint32_t sr2 = FLASH->SR2;
+	const bool ok = idle && (sr2 & kErrors) == 0;
+	if (idle) { // (busy: CR2 is left as it is; refused() keeps every later write off until it's idle)
+		FLASH->CR2 = FLASH->CR2 & ~(FLASH_CR_SER | FLASH_CR_SNB);
+		FLASH->CCR2 = kClearAll;
+		lock();
+	}
 	caches(s, 0, kSectorBytes);
-	return ok ? Status::ok : Status::flash;
+	return finish(ok ? Status::ok : Status::flash, !idle ? "busy" : ok ? "ok" :
+	                                                                     "error",
+	    t0, sr2);
 }
 
 Status program(Sector s, uint32_t off, const uint8_t (&word)[kWord]) {
 	if (!in_range(s, off, kWord) || off % kWord != 0) return Status::range;
-	if (!unlock()) return Status::flash;
+	const systime_t t0 = chVTGetSystemTimeX();
+	start('p', s, off);
+	if (const char* why = refused(s)) return finish(Status::flash, why, t0, FLASH->SR2);
+	if (!unlock()) return finish(Status::flash, "locked", t0, FLASH->SR2);
 	uint32_t w[kWord / 4];
 	std::memcpy(w, word, sizeof w);
-	wait_idle(false);
 	FLASH->CCR2 = kClearAll;
 	FLASH->CR2 = (FLASH->CR2 & ~FLASH_CR_PSIZE) | FLASH_CR_PSIZE_1 | FLASH_CR_PG;
 	__ISB();
@@ -132,13 +181,18 @@ Status program(Sector s, uint32_t off, const uint8_t (&word)[kWord]) {
 	for (int k = 0; k < 8; k++) dst[k] = w[k];
 	__DSB();
 	chSysUnlock();
-	wait_idle(false);
-	const bool ok = (FLASH->SR2 & kErrors) == 0;
-	FLASH->CR2 = FLASH->CR2 & ~FLASH_CR_PG;
-	FLASH->CCR2 = kClearAll;
-	lock();
+	const bool idle = wait_idle(kProgramTimeoutMs, false);
+	const uint32_t sr2 = FLASH->SR2;
+	const bool ok = idle && (sr2 & kErrors) == 0;
+	if (idle) {
+		FLASH->CR2 = FLASH->CR2 & ~FLASH_CR_PG;
+		FLASH->CCR2 = kClearAll;
+		lock();
+	}
 	caches(s, off, kWord);
-	return ok ? Status::ok : Status::flash;
+	return finish(ok ? Status::ok : Status::flash, !idle ? "busy" : ok ? "ok" :
+	                                                                     "error",
+	    t0, sr2);
 }
 
 #else
@@ -147,5 +201,16 @@ Status erase(Sector) { return Status::off; }
 Status program(Sector, uint32_t, const uint8_t (&)[kWord]) { return Status::off; }
 
 #endif
+
+void diag(Diag* d) {
+	*d = last;
+	d->writes = kWrites;
+	d->cr2 = FLASH->CR2;
+	d->sr2 = FLASH->SR2;
+	d->optsr = FLASH->OPTSR_CUR;
+	d->wpsn2 = FLASH->WPSN_CUR2;
+	d->prar2 = FLASH->PRAR_CUR2;
+	d->scar2 = FLASH->SCAR_CUR2;
+}
 
 } // namespace bank2
