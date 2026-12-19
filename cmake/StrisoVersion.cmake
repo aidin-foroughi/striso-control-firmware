@@ -1,7 +1,7 @@
 # Firmware version string, as the firmware Makefile and tools/build.sh made it:
 #   <commit date YYYY-MM-DD>_<git describe --tags --always --long --dirty>[_<voice>]
 # e.g. 2026-10-23_v2.2.4-69-gd9d7b7c_all. The board reports it (USB console 'version', INFO_FW.TXT)
-# and tools/striso.py checks it after flashing. The voice suffix is left out for the default
+# and the board tool (tools/striso) checks it after flashing. The voice suffix is left out for the default
 # voice (strisy).
 #
 # Included by the project: striso_git_version(<out-var>) sets <out-var> to the date_describe part,
@@ -15,7 +15,7 @@
 
 function(_striso_describe dir out)
   find_package(Git QUIET)
-  # without git: still of the form the tools look for (tools/striso.py version(): _v<version>, R28)
+  # without git: still of the form the tools look for (tools/striso: board::version, _v<version>, R28)
   set(v "nogit_v0.0.0")
   if(GIT_FOUND)
     execute_process(COMMAND "${GIT_EXECUTABLE}" --no-pager show -s --date=short --format=%ad

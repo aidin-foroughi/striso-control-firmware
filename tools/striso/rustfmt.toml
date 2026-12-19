@@ -1,0 +1,5 @@
+# Striso Live's style: tabs, as the C++ (.clang-format); long lines rather than wrapped ones
+hard_tabs = true
+max_width = 140
+use_small_heuristics = "Max"
+style_edition = "2024"

@@ -6,6 +6,8 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; FW="$(cd "${FW_DIR:-$HERE/..}" && pwd)"; export FW_DIR="$FW"
 ENGINE="${SYNTH_ENGINE:-strisy}"
+# the board tool (tools/striso, Rust), built once
+striso() { (cd "$HERE/striso" && cargo run --quiet --release -- "$@"); }
 SRC=$([ "$ENGINE" = faust ] && echo synth || echo synth_strisy)
 for opt in "$@"; do
   "$HERE/build.sh" SYNTH_ENGINE="$ENGINE" SYNTH_OPT="$opt" SYNTH_LTO="${SYNTH_LTO:-yes}" verbose > "$HERE/.last_build.log" 2>&1 || { tail -30 "$HERE/.last_build.log"; exit 1; }
@@ -13,9 +15,9 @@ for opt in "$@"; do
   grep '"command"' "$FW/build/firmware/compile_commands.json" | grep -F -- "/$SRC.cpp" | grep -qF -- "$opt" \
     || { echo "flags not applied for: $opt"; exit 1; }
   grep -E 'synth thread stack' "$HERE/.last_build.log"
-  if ! "$HERE/.venv/Scripts/python" "$HERE/striso.py" flash "$FW/build/firmware/striso_control.uf2" --no-backup > "$HERE/.last_flash.log" 2>&1; then
+  if ! striso flash "$FW/build/firmware/striso_control.uf2" --no-backup > "$HERE/.last_flash.log" 2>&1; then
     cat "$HERE/.last_flash.log"; echo "!! FLASH FAILED OR BOARD UNHEALTHY: stopping"; exit 1
   fi
   grep -E 'never used' "$HERE/.last_flash.log" || true
-  echo "[$ENGINE $opt]  $("$HERE/.venv/Scripts/python" "$HERE/striso.py" load 3)"
+  echo "[$ENGINE $opt]  $(striso load 3)"
 done

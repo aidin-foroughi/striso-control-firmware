@@ -126,7 +126,7 @@ inline long find_in_stream(const std::vector<Msg>& msgs, const std::vector<std::
 	return first;
 }
 
-// the key messages of a stream CSV (tools/record_raw.py, tools/record_keys.py: t,src,id,pres,velo,x,y)
+// the key messages of a stream CSV (striso record-raw, striso record-keys: t,src,id,pres,velo,x,y)
 inline std::vector<std::array<int, 6>> read_stream_csv(const char* path) {
 	std::vector<std::array<int, 6>> out;
 	FILE* f = std::fopen(path, "r");

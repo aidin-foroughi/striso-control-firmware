@@ -6,8 +6,8 @@
 #               their own. The engines' and the
 #               effects' contract suites (parameters, fuzz, ...) are the SDK's: contract.<name>.*
 #   usb_audio_core   tools/usbaudio/test_core.c: the USB audio ring and clock servo simulation
-#   striso_py   tools/striso.py's UF2 and config record handling (no board needed)
-#   config_schema   tools/config_schema.py against the schema and tests/golden/firmware_bytes.txt
+#   striso_cli  the board tool (tools/striso, Rust): virtual/tests/CMakeLists.txt runs its tests,
+#               against the virtual board too
 #   config_page     the board's information page (CONFIG.HTM): three non-empty parts, no script
 #   render.<voice>[.p<preset>].<performance>   every engine and preset renders the default
 #               performance and the key streams (tools/harness/keys, as controls files) through the SDK's
@@ -135,7 +135,7 @@ target_compile_options(test_scan_seq PRIVATE -O1 $<$<COMPILE_LANGUAGE:C>:-Wno-un
 doctest_discover_tests(test_scan_seq TEST_PREFIX "scanseq." PROPERTIES LABELS unit)
 
 # scan_replay: the board's raw recordings (tests/scan/<name>.ksr, with the StcS stream recorded in
-# the same session, <name>.csv: tools/record_raw.py) replay to exactly the board's messages
+# the same session, <name>.csv: striso record-raw) replay to exactly the board's messages
 add_executable(scan_replay scan_replay.cpp)
 target_include_directories(scan_replay PRIVATE "${PROJECT_SOURCE_DIR}/src/drivers")
 target_link_libraries(scan_replay PRIVATE awva_host_options)
@@ -288,27 +288,14 @@ target_link_libraries(test_codec_linein PRIVATE awva_host_options)
 add_test(NAME codec_linein COMMAND test_codec_linein)
 set_tests_properties(codec_linein PROPERTIES LABELS unit)
 
-# --- tools/striso.py: UF2 and config records ----------------------------------------------------------
-add_test(NAME striso_py COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_striso_py.py")
-# tools/config_schema.py (striso.py's checks) against the schema: the default records byte for
-# byte as the golden, the record checks
-add_test(NAME config_schema COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_config_schema.py")
+# --- the board's information page ----------------------------------------------------------------
 # the board's information page (CONFIG.HTM in the bootloader's drive): three non-empty parts, no script
 add_test(NAME config_page COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_config_page.py")
-set_tests_properties(striso_py config_schema config_page PROPERTIES LABELS unit)
+set_tests_properties(config_page PROPERTIES LABELS unit)
 
 # tools/stackcheck.py (the build's thread stack check) on small hand-written disassemblies
 add_test(NAME stackcheck COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_stackcheck.py")
 set_tests_properties(stackcheck PROPERTIES LABELS unit)
-
-# tools/check_scan_board.py (the board check: every scan processed exactly once) on StcE replies
-add_test(NAME check_scan_board COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_check_scan_board.py")
-set_tests_properties(check_scan_board PROPERTIES LABELS unit)
-
-# tools/board_smoke.py (the board smoke test: version, state, layout, heroes, StcW and back, the
-# idle scan, --switch-all's load peaks) against a fake board
-add_test(NAME board_smoke COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_board_smoke.py")
-set_tests_properties(board_smoke PROPERTIES LABELS unit)
 
 # button_read.c source checks (the ADC interrupt can't run on the PC): S12 cache invalidate size
 add_test(NAME button_read_src COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_button_read_src.py")

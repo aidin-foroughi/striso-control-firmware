@@ -106,7 +106,7 @@ function(_test_package name target)
   set(_pkgs ${_pkgs} "${_pkgdir}/${name}.awvapkg" PARENT_SCOPE)
 endfunction()
 # the engines the board has as modules, in the order the board's install puts them into its slots
-# (tools/striso.py install-modules): every one rendered through the board (virtual.render.*), each
+# (striso install-modules): every one rendered through the board (virtual.render.*), each
 # from awva's package library (awva_add_package_library: the MIDI sizes packages are built with, the
 # board's)
 set(STRISO_VIRTUAL_MODULES va modal bowed wind ep brass accordion clarinet reed sine)
@@ -357,3 +357,35 @@ list(LENGTH STRISO_VIRTUAL_MODULES _engines)
 math(EXPR _engines "${_engines} + 1")
 target_compile_definitions(striso_virtual_tests PRIVATE AWVA_ENGINE_ENTRIES=${_entries} AWVA_ENGINE_ENGINES=${_engines}
   "STRISO_FACTORY_STORE=\"${_stores}/factory.store\"")
+
+# --- the board tool (tools/striso, Rust) -----------------------------------------------------------
+# striso_cli: its tests (cargo test): the fake consoles' (the flash's and the install's guards and
+# stops, the smoke test, the scanner check, save-touch's config checks) and against this build's
+# virtual board (tests/virtual.rs: the reading commands, an install and its verify, a faulted module,
+# save-touch through the bootloader's drive, a flash and its health check), on the factory store and
+# the packages above. Not under the sanitizers: a program without them can't load their library.
+if(NOT STRISO_SANITIZE)
+  find_program(STRISO_CLI_CARGO cargo HINTS "$ENV{CARGO_HOME}/bin" "$ENV{HOME}/.cargo/bin" "$ENV{USERPROFILE}/.cargo/bin")
+  if(NOT STRISO_CLI_CARGO)
+    message(FATAL_ERROR "no cargo: the board tool's tests (tools/striso) need it (rustup.rs)")
+  endif()
+  set(_factory "${_stores}/factory.store")
+  if(_stores_per_arch)
+    if(CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
+      string(APPEND _factory ".arm64")
+    else()
+      string(APPEND _factory ".x86_64")
+    endif()
+  endif()
+  set(_cli_env "STRISO_VIRTUAL_LIB=$<TARGET_FILE:striso_virtual>" "STRISO_FACTORY_STORE=${_factory}"
+    "STRISO_TEST_PACKAGES=${_pkgdir}" STRISO_REQUIRE_VIRTUAL=1)
+  if(DEFINED ENV{STRISO_IN_IMAGE})
+    list(APPEND _cli_env "CARGO_HOME=${CMAKE_BINARY_DIR}/cargo-home") # (a container's user may not write the image's)
+  endif()
+  # (in tools/striso: rustup takes the toolchain of its rust-toolchain.toml)
+  add_test(NAME striso_cli
+    COMMAND "${CMAKE_COMMAND}" -E env ${_cli_env}
+            "${STRISO_CLI_CARGO}" test --locked --target-dir "${CMAKE_BINARY_DIR}/striso-cli"
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/tools/striso")
+  set_tests_properties(striso_cli PROPERTIES LABELS "virtual;tools" TIMEOUT 1800)
+endif()

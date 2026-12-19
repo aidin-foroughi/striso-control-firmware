@@ -396,7 +396,7 @@ constexpr std::size_t default_record_count() {
 
 // default_config: the header; the general settings; presets 1-8 (their name and colour, preset 1
 // also the fields' defaults); tunings 1-8 (their values, the per-key offsets by note or the
-// field's); the calibration; the end record. tools/config_schema.py builds the same records.
+// field's); the calibration; the end record (their bytes: tests/golden/firmware_bytes.txt).
 constexpr ConfigDefaults make_defaults() {
 	using namespace config_schema;
 	detail::Builder b;

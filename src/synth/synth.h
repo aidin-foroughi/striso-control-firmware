@@ -127,7 +127,7 @@ void synth_tuning_print(void *chp);
 // StcG: the key layout: every key's button, its place (the physical coordinates) and name
 void synth_layout_print(void *chp);
 // Stcc: the user's settings as a CONFIG UF2 with the live touch values, key factors and voice keys
-// saved (Save to Striso; tools/striso.py save-touch), hex lines
+// saved (Save to Striso; striso save-touch), hex lines
 void synth_config_uf2_print(void *chp);
 
 // Press settings key id (a config_but() case number) as with Settings held, from the USB console

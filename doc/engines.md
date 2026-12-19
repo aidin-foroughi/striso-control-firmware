@@ -5,7 +5,7 @@ The engines, the effects, the engine contract and the SDK are in the engines rep
 Every sound engine of the Striso (strisy, va, modal, bowed, wind, ep, brass, accordion, clarinet, reed, sine) and the master effects keep one contract. The firmware is one host of it, a program on the PC another. An engine can be built, tested, rendered and played without the firmware.
 
 - **The contract:** `dsp/include/awva/engine.h`. It has the `awva::VoiceEngine` and `awva::Effect` concepts, `VoiceControls`, `EngineInfo` and the memory placements.
-- **The engines:** strisy is C++ (`dsp/include/striso_dsp/engines/strisy.h`, `awva::engines::strisy`), built into the firmware. awva's engines are Rust (`awva/rust/engines/<name>`, awva/docs/rust.md): on the board each is a module in a slot (below: Engine modules; `tools/striso.py install-modules` installs them), on the PC a component. Writing an engine is awva's (its docs/rust.md); the C++ shape below is strisy's. The master effects are `effects/fx.h`, `awva::effects::fx`.
+- **The engines:** strisy is C++ (`dsp/include/striso_dsp/engines/strisy.h`, `awva::engines::strisy`), built into the firmware. awva's engines are Rust (`awva/rust/engines/<name>`, awva/docs/rust.md): on the board each is a module in a slot (below: Engine modules; `striso install-modules` installs them, the board tool in `tools/striso`), on the PC a component. Writing an engine is awva's (its docs/rust.md); the C++ shape below is strisy's. The master effects are `effects/fx.h`, `awva::effects::fx`.
 - **The board's host:** `src/synth/synth_strisy.cpp`.
 - **The PC's host:** `sdk/`. It has the engine libraries, the contract test suite, the renderer and the host shell.
 
@@ -150,7 +150,7 @@ It also writes the **engine package** (`<id>-<slug>.awvapkg`, awva's docs/packag
   - `Stci` + dest `s` + length (u32 LE), then the package's raw bytes. The replies are `m begin ok <tag> <free>`, then `m <bytes> <crc>` every 4 KB, then `m ok <slot> <id> <version> <abi>` or `m err <reason>`. The bytes are the console's one upload stream (`kStreams`, as `F`): an upload that stops arriving gives `m err timeout: no byte for <ms> ms at <bytes> of <length>`, and a refused one's bytes are taken and dropped, never read as commands. The slot's erase (1.1 to 2.2 s on the board) holds the console while the host's next bytes wait in the USB queue: the stale interval counts from when the board has handled a byte, not from its arrival (`console.hpp` `ready()`), or every install would stop there, as the first one on the board did.
   - `Stco` lists the slots: `slot <k> empty|partial`, or `slot <k> <id> <version> <abi> <bytes> ok|disabled: <reason>`, then `slot end`.
   - `Stcz<kk>` erases one (two digits, `Stcz07`): `m erased <k>`.
-  - `Stcb` (read only) reports bank 2's flash controller: `bank2 writes on|off cr2 <hex> sr2 <hex> optsr <hex> wpsn2 <hex> prar2 <hex> scar2 <hex>`, then the erases and the flash words written since boot with the last of each and how it ended: `bank2 erase <n> failed <n>[ last sector <k> <why> <ms> ms ended sr2 <hex>]`, `bank2 program <n> failed <n>[ last sector <k> offset <hex> <why> <ms> ms ended sr2 <hex>]` (`src/app/bank2_flash.h` `Diag`; `striso.py bank2`).
+  - `Stcb` (read only) reports bank 2's flash controller: `bank2 writes on|off cr2 <hex> sr2 <hex> optsr <hex> wpsn2 <hex> prar2 <hex> scar2 <hex>`, then the erases and the flash words written since boot with the last of each and how it ended: `bank2 erase <n> failed <n>[ last sector <k> <why> <ms> ms ended sr2 <hex>]`, `bank2 program <n> failed <n>[ last sector <k> offset <hex> <why> <ms> ms ended sr2 <hex>]` (`src/app/bank2_flash.h` `Diag`; `striso bank2`).
   - The board answers `m err no module store` until its flash driver comes (M4).
 
 ### MIDI in and the keys
@@ -242,7 +242,7 @@ awva_render --engine bowed --midi tune.mid --wav bowed.wav
 awva_render --list
 ```
 
-The firmware's key streams (`tools/harness/keys/<name>.csv`, scripted by `make_keys.py`, in the format `tools/record_keys.py` records) play as controls files: the build writes `build/host/keys/<name>.ctl` (`tools/harness/keys_ctl.cpp`, `key_stream.h`: the keys' voices, pitch and controls as a host makes them). `keys_ctl <stream.csv> <out.ctl>` does the same for any stream.
+The firmware's key streams (`tools/harness/keys/<name>.csv`, scripted by `make_keys.py`, in the format `striso record-keys` records) play as controls files: the build writes `build/host/keys/<name>.ctl` (`tools/harness/keys_ctl.cpp`, `key_stream.h`: the keys' voices, pitch and controls as a host makes them). `keys_ctl <stream.csv> <out.ctl>` does the same for any stream.
 
 The log on stderr says exactly what played:
 - the engine and its header;

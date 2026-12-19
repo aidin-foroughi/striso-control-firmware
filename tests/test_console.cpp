@@ -146,7 +146,7 @@ const console::Command<Recorder>* entry(uint8_t c) {
 // --- the table: the protocol's commands -------------------------------------------------------
 
 TEST_CASE("console table: every command of the protocol, its payload length") {
-	// the protocol as Striso Live and tools/striso.py use it (README, protocol.dart)
+	// the protocol as Striso Live and the board tool (tools/striso) use it (README, protocol.dart)
 	const std::string no_payload = "DBSsMmVINGcXaYyPpfHgkvLUuCEZqJoewb";
 	for (const char c : no_payload) {
 		CAPTURE(c);

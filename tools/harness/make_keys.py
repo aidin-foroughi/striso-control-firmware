@@ -1,6 +1,6 @@
 """The firmware's scripted key streams, tools/harness/keys/<name>.csv: what the host and virtual board
 renders, control_replay, the message path and the bounds tests play (no recorded takes). Each is the
-key scanner's stream as tools/record_keys.py writes it, a row per key every 2 ms while it is down and
+key scanner's stream as striso record-keys writes it, a row per key every 2 ms while it is down and
 one at 0 when it comes up:
 
     t,src,id,pres,velo,x,y        (src 0: a key; id its button; raw 14-bit values)

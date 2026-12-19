@@ -3,6 +3,7 @@
 # tests/CMakeLists.txt: striso_dsp_headers), the SDK (sdk/: its sources, the generated engine
 # libraries), the host tools, the tests and the message path (src/app/messaging.cpp,
 # control_thread.cpp: built for the virtual board), using the host preset's compile_commands.json. Exit 1 on any finding.
+# Then clippy on the board tool (tools/striso, Rust; every warning an error), when no files are named.
 # Usage: [FW_DIR=<checkout>] [TIDY_JOBS=<n>] tools/tidy.sh [files...]   (default: all of the above;
 #   TIDY_JOBS: clang-tidy processes at once, default the CPU count)
 # Not tests/test_config_store.cpp: bugprone-unchecked-optional-access and bugprone-assert-side-effect
@@ -40,3 +41,8 @@ T=(-quiet -j ${TIDY_JOBS:-\$(nproc)} -p build/host -clang-tidy-binary tools/clan
 run-clang-tidy \"\${T[@]}\" \"\${F[@]}\" 2>&1 | grep -v '^clang-tidy-15 \|^[0-9]* warnings\? generated\|Suppressed\|Use -header-filter\|^$\|^tools/clang_tidy_timeout.sh ' || true
 run-clang-tidy \"\${T[@]}\" \"\${F[@]}\" > /dev/null 2>&1"
 echo "clang-tidy: clean"
+if [ $# -eq 0 ]; then
+  # (its crates' home in the build: a container's user may not write the image's)
+  in_docker bash -c "cd tools/striso && CARGO_HOME=\"\$(cd ../.. && pwd)/build/host/cargo-home\" cargo clippy --quiet --locked --all-targets --target-dir ../../build/host/striso-cli -- -D warnings"
+  echo "clippy: clean"
+fi

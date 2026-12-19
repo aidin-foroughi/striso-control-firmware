@@ -34,7 +34,7 @@ Keeping the app in bank 1 has two effects:
 1. A growing app can never be placed over the store.
 2. A bank that is being written can't be read, but the other bank can. The code that runs (the audio thread, interrupts, USB) is all in bank 1, so writing bank 2 never stalls it.
 
-`tools/striso.py flash` now refuses any UF2 block outside 0x08040000..0x08100000. It used to allow blocks up to the devspec sector. Its backup also writes `RESTORE_presets.uf2` (0x08100000..0x08140000).
+`striso flash` (the board tool, `tools/striso`; then `tools/striso.py`) now refuses any UF2 block outside 0x08040000..0x08100000. It used to allow blocks up to the devspec sector. Its backup also writes `RESTORE_presets.uf2` (0x08100000..0x08140000).
 
 ## The format
 
@@ -137,13 +137,13 @@ Nothing else is written: not the bootloader, the config sector, the app, the dev
 ### Before
 
 - Tell the user what is about to happen, and get "ready".
-- Take a backup: `striso.py` backup copies `CURRENT.UF2` (all 2 MB, the devspec included), `RESTORE_app_only.uf2` and `RESTORE_presets.uf2`. Check that it is there and readable.
+- Take a backup: `striso backup` copies `CURRENT.UF2` (all 2 MB, the devspec included), `RESTORE_app_only.uf2` and `RESTORE_presets.uf2`. Check that it is there and readable.
 - Record the console snapshot: `StcV`, `StcI`, `StcJ`, and the `Stcp` of three voices.
 - Record the WinMM MIDI port list.
 
 ### Steps
 
-Build `tools/build.sh -DSTRISO_BANK2_WRITES=ON` and flash it with `striso.py flash` (guarded, app region only).
+Build `tools/build.sh -DSTRISO_BANK2_WRITES=ON` and flash it with `striso flash` (guarded, app region only).
 
 1. **Boot.** `StcV` answers, and `StcJ` lists the factory presets and `J end` with no user presets. Compare the devspec to the backup's (`StcV`'s serial and calibration date).
 2. **First save.** `StcF 2 {"title":"hw test 1"}` gives `F ok 1` within 5 s. `StcJ` shows it, and `Stcj 1` gives its text.
@@ -151,12 +151,12 @@ Build `tools/build.sh -DSTRISO_BANK2_WRITES=ON` and flash it with `striso.py fla
 4. **Delete** two (`Stcx`): `x ok`. They are gone from `StcJ`.
 5. **Reset** (power off and on). `StcJ` has the same list. `StcO` one: `exact`.
 6. **The bootloader leaves bank 2 alone:**
-   - flash the same firmware again with `striso.py flash`; `StcJ` still has the list;
+   - flash the same firmware again with `striso flash`; `StcJ` still has the list;
    - write a `CONFIG.UF2` (a settings change); `StcJ` still has the list.
 7. **Compaction.** Install 2 KB presets (`StcF 1`) until one answers `F ok` after a pause of about 2 to 4 s: that one compacted into sector 1. `StcJ` has every preset (count them). Reset: still all there.
 8. **Power cut (the only uncontrolled step).** Start a large install (`StcF 1`, 8 KB) and pull the USB cable within 20 ms. Plug it back in. The board boots, and `StcJ` has the list with or without that preset. Install one more: `F ok` (it may compact first). Repeat 5 times.
 9. **Devspec and config intact:** `StcV`'s serial and calibration date are as before, and `StcN` and the settings presets are as before. Compare a readback of 0x081e0000..0x081fffff (`CURRENT.UF2` from the bootloader drive) with the backup, byte for byte.
-10. **The usual flash gates:** the console snapshot diff, `StcI`, V while streaming, `check_scan_board.py 30`, and the WinMM MIDI port list before and after.
+10. **The usual flash gates:** the console snapshot diff, `StcI`, V while streaming, `striso check-scan 30`, and the WinMM MIDI port list before and after.
 
 ### Afterwards
 

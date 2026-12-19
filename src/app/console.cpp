@@ -5,7 +5,7 @@
  *
  * Every reply goes through one OutStream (out_stream.hpp): a wait for room in the bulk queue
  * times out, so a host that stops reading can't hold the main thread forever (B14). The reply
- * lines are a protocol (Striso Live's protocol.dart, tools/striso.py): byte for byte as before.
+ * lines are a protocol (Striso Live's striso-proto, the board tool tools/striso): byte for byte as before.
  *
  * This file is part of Striso Control: free software under the GNU General Public License,
  * version 3 or later (see COPYING).
@@ -558,7 +558,7 @@ struct BoardCommands {
 	}
 
 	// a raw key scan recording: 2 ASCII digits, the seconds to record (StcR05), or 00: send the
-	// last recording (tools/record_raw.py; key_scanner.h)
+	// last recording (striso record-raw; key_scanner.h)
 	static void scanner_record(Reply& o, const Request& r) {
 		const std::span<const uint8_t> p = r.payload;
 		if (p[0] >= '0' && p[0] <= '9' && p[1] >= '0' && p[1] <= '9') {

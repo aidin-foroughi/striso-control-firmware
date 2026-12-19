@@ -7,13 +7,13 @@
 export JOBS="$jobs"
 case "$(uname -s)" in
 MINGW* | MSYS* | CYGWIN*)
-  need cmake python cygpath
+  need cmake python cygpath cargo
   [ -x "/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" ] ||
     { echo "ci: no vswhere: Visual Studio with the C++ tools is needed" >&2; exit 127; }
   build=build/host-virtual
   ;;
 Darwin)
-  need cmake ninja python3 clang lipo otool
+  need cmake ninja python3 clang lipo otool cargo
   arch -x86_64 /usr/bin/true 2> /dev/null ||
     { echo "ci: Rosetta is not installed (softwareupdate --install-rosetta --agree-to-license)" >&2; exit 127; }
   export UNIVERSAL=1

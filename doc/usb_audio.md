@@ -20,7 +20,7 @@ packets within one frame of nominal (47/48/49).
 The MIDI function (interfaces 0, 1) is a USB Audio 1.0 MIDIStreaming function: Windows loads
 `usbaudio.sys` for it, macOS and Linux their USB MIDI drivers, as with any UAC2 device that has
 MIDI. Interface 2 (vendor bulk, WinUSB through the MS OS 1.0 compat ID) and its endpoints are
-what the app and `tools/striso.py` claim.
+what the app and the board tool (`tools/striso`) claim.
 
 `bcdDevice` is 2.02. Windows keys its hardware IDs (`REV_0202`) and its MS OS descriptor cache
 (`usbflags\F05557C00202`) on it.
@@ -126,7 +126,7 @@ output device's buffer.
 
 ## Diagnostics: `StcU`
 
-`tools/striso.py cmd U` prints the state and the counters since the last `U`, then resets them.
+`striso cmd U` prints the state and the counters since the last `U`, then resets them.
 Run it once to reset, play or record, and run it again.
 
 ```

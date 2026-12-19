@@ -1,6 +1,6 @@
 # Sound presets on the console
 
-This is the protocol a host (Striso Live, `tools/striso.py`) uses for the board's sound presets: list, read, install, save the current voice, delete, and open one as the sound. The board's code is in `src/app/presets.cpp`, the grammar in `src/app/console.hpp`, and the store in `doc/preset_store.md`.
+This is the protocol a host (Striso Live, the board tool `tools/striso`) uses for the board's sound presets: list, read, install, save the current voice, delete, and open one as the sound. The board's code is in `src/app/presets.cpp`, the grammar in `src/app/console.hpp`, and the store in `doc/preset_store.md`.
 
 Every command is `Stc` and a code byte, then its payload. Multi-byte numbers are little-endian. Replies are lines ending in `\r\n`.
 

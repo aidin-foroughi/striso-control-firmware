@@ -2,8 +2,8 @@
 // description. The one source of:
 //   - default_config, the firmware's default records (config_table.hpp builds them at compile time;
 //     tests/golden/firmware_bytes.txt has their bytes),
-//   - tools/striso.py's record and key checks (tools/config_schema.py reads this file).
-// tools/config_schema.py parses it, so keep its form: one entry per line, designated initializers,
+//   - the user guide's tables of the voice keys and tunings (doc/guide/build.py reads this file).
+// doc/guide/build.py parses it, so keep its form: one entry per line, designated initializers,
 // string literals without escapes, the tables in this order.
 //
 // The records (src/app/config_store.h): 16 bytes, an 8-character key and an 8-character value,

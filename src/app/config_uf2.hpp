@@ -1,8 +1,8 @@
 // The user's settings page as a CONFIG UF2, built by the firmware: "Save to Striso" (console Stcc,
-// Striso Live; tools/striso.py save-touch) copies it to the bootloader drive's NEWCFG.UF2.
+// Striso Live; the board tool's save-touch, tools/striso) copies it to the bootloader drive's NEWCFG.UF2.
 //
 // The page's records in order, with a save's updates applied: an updated or removed key leaves its
-// place and an updated one goes at the end (as the config editor and striso.py's update did), between
+// place and an updated one goes at the end (as the config editor and the Python tool's update did), between
 // the header (MConfig v1.0) and the end record (MCfgEnd), padded to whole 256-byte payloads; every
 // block a UF2 block of the Striso family inside the config area. Streamed a block at a time: the
 // console runs on the main thread, whose stack has no room for a page.

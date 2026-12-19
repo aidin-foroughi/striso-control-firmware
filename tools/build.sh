@@ -13,7 +13,7 @@
 # Every run configures from these arguments (an option left out goes back to its default), as
 # make did. The guards (no soft-float, synth stack, load address) run in the build: if one fails
 # the build fails and no .uf2 is written. Output: <checkout>/build/<preset>/striso_control.uf2
-# (and .elf .bin .hex .map); `tools/striso.py flash <that .uf2>` flashes it.
+# (and .elf .bin .hex .map); `striso flash <that .uf2>` (the board tool, tools/striso) flashes it.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 source "$HERE/docker_env.sh"

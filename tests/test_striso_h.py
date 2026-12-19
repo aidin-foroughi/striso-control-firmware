@@ -1,7 +1,7 @@
 """Source checks of src/app/striso.h, the binary stream's ids (sources and the numbers within each):
 
 - B16: within each group (the sources ID_*, the controls IDC_*, the internal requests IDI_*, the
-  system numbers ID_SYS_*) no two names share a number, so a host (Striso Live, record_keys.py)
+  system numbers ID_SYS_*) no two names share a number, so a host (Striso Live, striso record-keys)
   and synth_control can tell every message apart. ID_ACCEL_STREAM is ID_ACCEL's wire id on
   purpose (defined from it, not a number of its own).
 """

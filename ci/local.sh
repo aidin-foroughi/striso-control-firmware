@@ -86,7 +86,7 @@ mac_job() { # the macOS job: here on a Mac, else on ci.mac over ssh
   # shellcheck disable=SC2087 # expanded here on purpose (the names), the rest quoted for the Mac
   "$ssh_cmd" -o BatchMode=yes "$mac" bash -s << EOF
 set -euo pipefail
-export PATH="/opt/homebrew/bin:/usr/local/bin:\$PATH" JOBS=4
+export PATH="\$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:\$PATH" JOBS=4
 c="ci-work/$name/virtual-macos"
 [ "$fresh" = 0 ] || rm -rf "\$c"
 mkdir -p "ci-work/$name"

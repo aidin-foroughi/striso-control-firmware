@@ -1,0 +1,34 @@
+# striso: the board tool (USB console, flashing and backups, the engine modules' install, the board
+# checks and recordings). The board's protocol and its USB console are Striso Live's crates
+# (striso-proto, striso-usb, striso-virtual), pinned to one commit of its repository: a bump is its
+# own change, with ci/local.sh on every OS.
+[package]
+name = "striso"
+version = "1.0.0"
+edition = "2024"
+publish = false
+description = "The Striso board tool: its USB console, flashing with backups, engine modules, board checks"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "striso"
+path = "src/main.rs"
+
+[dependencies]
+striso-proto = { git = "https://github.com/aidin-foroughi/striso-live", rev = "1f2e338f62f1c8e97c7c5b5e3a05eb3a19bd1093" }
+striso-usb = { git = "https://github.com/aidin-foroughi/striso-live", rev = "1f2e338f62f1c8e97c7c5b5e3a05eb3a19bd1093" }
+striso-virtual = { git = "https://github.com/aidin-foroughi/striso-live", rev = "1f2e338f62f1c8e97c7c5b5e3a05eb3a19bd1093" }
+nusb = "0.2"
+futures = "0.3"
+futures-timer = "3"
+crc32fast = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+regex = "1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 16
+strip = "symbols"

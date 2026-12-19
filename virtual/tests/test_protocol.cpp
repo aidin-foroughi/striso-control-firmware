@@ -8,7 +8,7 @@
 // With SV_UPDATE_TRANSCRIPTS=1 the test writes them instead (then read the diff before committing).
 //
 // virtual/tests/transcripts/board/<cmd>.bin: the real board's replies to the read-only commands
-// (V L p f g k N U I), recorded with tools/striso.py from a Striso on USB. The virtual board's
+// (V L p f g k N U I), recorded with the board tool (then tools/striso.py) from a Striso on USB. The virtual board's
 // replies must match them field for field, except what is the hardware's own: the UID, serial and
 // calibration date, CPU and USB audio numbers, thread addresses and stack use, and the live values
 // (touch, key factors, parameters) that were changed or saved on that board.
@@ -490,7 +490,7 @@ TEST_CASE("protocol: the read-only replies are the real board's, field for field
 		CHECK(std::regex_match(b[0], v1));
 		CHECK(std::regex_match(a[1], v2));
 		CHECK(std::regex_match(b[1], v2));
-		// the tools find the version with this (tools/striso.py version(), Striso Live's
+		// the tools find the version with this (the board tool's board::version, Striso Live's
 		// protocol.dart), also in a build without git (R28)
 		const std::regex tools_version(R"(\S*_v[\w.\-]+)");
 		CHECK(std::regex_search(a[0], tools_version));

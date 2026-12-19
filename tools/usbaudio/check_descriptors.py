@@ -1,18 +1,19 @@
 """Decode and check the Striso's USB descriptors (composite MIDI + vendor bulk + USB audio).
 
   check_descriptors.py --elf build/firmware/striso_control.elf   descriptors as built (no board needed)
-  check_descriptors.py --live                           descriptors as the board reports them
+  check_descriptors.py --dump <file.json>              descriptors as the board reports them
+                                                       (striso descriptors <file.json> reads them)
 
 Checks the configuration descriptor's lengths and totals, interface and endpoint numbering, the
 IADs, the MIDI and vendor functions (unchanged: interface 2 is the WinUSB console the app and
-tools/striso.py claim), the MS OS compat-ID descriptor, and the audio function, USB Audio Class
+the striso tool claim), the MS OS compat-ID descriptor, and the audio function, USB Audio Class
 2.0 (bcdDevice 2.02): ADC-2 4.6 IAD, 4.7.2 AC header, 4.7.2.1 clock source, 4.7.2.4/5 terminals
 and their clock links, 4.9.2 AS general, 4.10.1.1/2 endpoints; FMT-2 2.3.1.6 Type I format; plus
 what Windows' usbaudio2.sys requires (one clock
   source with GET CUR and GET RANGE, the same terminal link in every alt setting, alt settings in
   ascending order, one bmFormats bit, packets within +-1 frame of nominal) and what the firmware
   answers to the clock source's GET CUR / GET RANGE / validity requests (from the ELF, or with
-  --live asked of the board, where the OS allows it).
+  --dump as the board answered the striso tool, where the OS allows it).
 Exit code 1 if a check fails.
 """
 import argparse, struct, sys
@@ -69,34 +70,14 @@ def from_elf(path):
             s.get("mscompatid"), clock, s.get("midi2_gtb_data"))
 
 
-def from_live():
-    import libusb_package, usb.core, usb.util
-    d = usb.core.find(idVendor=0xF055, idProduct=0x57C0, backend=libusb_package.get_libusb1_backend())
-    if d is None:
-        raise SystemExit("Striso board not found on USB")
-    dev = bytes(d.ctrl_transfer(0x80, 6, 0x0100, 0, 18))
-    head = bytes(d.ctrl_transfer(0x80, 6, 0x0200, 0, 9))
-    cfg = bytes(d.ctrl_transfer(0x80, 6, 0x0200, 0, struct.unpack_from("<H", head, 2)[0]))
-    strings = {}
-    for i in range(1, 6):
-        try:
-            strings[i] = usb.util.get_string(d, i)
-        except Exception as e:  # noqa: BLE001
-            strings[i] = f"<{e}>"
-    try:
-        compat = bytes(d.ctrl_transfer(0xC0, 0x14, 0, 4, 64))
-    except Exception:  # noqa: BLE001
-        compat = None
-    # UAC2 clock source requests (interface 3, entity 3): the OS's audio driver owns interface 3,
-    # so some systems refuse them from user space (Windows: not a WinUSB interface)
-    clock = {}
-    for k, req, cs, n in [("cur", 0x01, 0x01, 4), ("range", 0x02, 0x01, 14), ("valid", 0x01, 0x02, 1)]:
-        try:
-            clock[k] = bytes(d.ctrl_transfer(0xA1, req, cs << 8, (3 << 8) | 3, n))
-        except Exception as e:  # noqa: BLE001
-            clock[k] = None
-            clock.setdefault("error", str(e))
-    return dev, cfg, strings, compat, clock, None  # (the Group Terminal Block: from the ELF only)
+def from_dump(path):
+    """The board's descriptors as `striso descriptors <file.json>` read them (hex strings)."""
+    import json
+    d = json.load(open(path))
+    h = lambda x: None if x is None else bytes.fromhex(x)  # noqa: E731
+    clock = {k: h(v) if k != "error" else v for k, v in d.get("clock", {}).items()}
+    strings = {int(k): v for k, v in d.get("strings", {}).items()}
+    return h(d["device"]), h(d["config"]), strings, h(d.get("compat")), clock, None  # (the Group Terminal Block: from the ELF only)
 
 
 # --- decoding ---------------------------------------------------------------------------------
@@ -117,9 +98,9 @@ def main():
     ap = argparse.ArgumentParser()
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--elf")
-    g.add_argument("--live", action="store_true")
+    g.add_argument("--dump", help="the board's descriptors as `striso descriptors <file.json>` read them")
     a = ap.parse_args()
-    dev, cfg, strings, compat, clock, gtb = from_elf(a.elf) if a.elf else from_live()
+    dev, cfg, strings, compat, clock, gtb = from_elf(a.elf) if a.elf else from_dump(a.dump)
 
     print("device descriptor")
     (bl, bt, bcdusb, cls, sub, proto, mps0, vid, pid, bcddev, im, ip, isn, ncfg) = struct.unpack("<BBHBBBBHHHBBBB", dev)

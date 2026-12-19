@@ -1,6 +1,6 @@
 /*
  * The binary stream's frame of an event: what the control thread writes to the USB bulk console
- * (and the UART), and what the host parses (Striso Live protocol.dart StreamParser, tools/striso.py,
+ * (and the UART), and what the host parses (Striso Live protocol.dart StreamParser, the board tool tools/striso,
  * tests/console_sim/host_parser.h):
  *
  *   byte 0       1 ssss nnn   s: the source (its low 4 bits: accel_stream goes out as accel),

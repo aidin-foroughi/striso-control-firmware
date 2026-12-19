@@ -1,6 +1,6 @@
 /*
  * The USB console's grammar: "Stc", a command byte, then the command's payload if it has one.
- * The protocol is the one Striso Live (protocol.dart) and tools/striso.py speak; the reply lines are
+ * The protocol is the one Striso Live (striso-proto) and the board tool (tools/striso) speak; the reply lines are
  * the handlers' (console.cpp) and are byte for byte what pconnection.c printed.
  *
  * HAL free, so the grammar is tested and fuzzed on the PC (tests/test_console.cpp): the board's

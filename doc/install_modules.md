@@ -1,15 +1,15 @@
-# Installing the engine modules (`striso.py install-modules`)
+# Installing the engine modules (`striso install-modules`)
 
 The board's firmware has one engine built in, strisy. Every awva engine reaches it as a module: an engine package (`.awvapkg`) installed into one of the 15 slots in flash bank 2 (sectors 2-6). The modules run from the next boot, after the built-in strisy in the voice list.
 
-`tools/striso.py install-modules <dir>` installs a directory of packages (`<dir>/<engine>.awvapkg`) in one guarded run:
+`striso install-modules <dir>` (the board tool, `tools/striso`: see the README's Tools) installs a directory of packages (`<dir>/<engine>.awvapkg`) in one guarded run:
 
 ```
-striso.py install-modules <dir> --dry-run                     # the packages checked, the plan; no board
-striso.py install-modules <dir>                               # every check against the board, the plan; writes nothing
-striso.py install-modules <dir> --yes --backup <CURRENT.UF2>  # the install
+striso install-modules <dir> --dry-run                     # the packages checked, the plan; no board
+striso install-modules <dir>                               # every check against the board, the plan; writes nothing
+striso install-modules <dir> --yes --backup <CURRENT.UF2>  # the install
 # power-cycle the board (unplug and replug USB), then
-striso.py install-modules <dir> --verify                      # read only: installed, loaded, in the voice list
+striso install-modules <dir> --verify                      # read only: installed, loaded, in the voice list
 ```
 
 - **The order** is `--order` (engine ids, comma separated). The default, `va,modal,bowed,wind,ep,brass,accordion,clarinet,reed,sine`, gives an empty board's slots 0-9. The voice list then numbers its entries as the old image with every engine built in did: strisy 0, va 1-8, ..., clarinet 65-66, then reed and sine.
@@ -23,7 +23,7 @@ striso.py install-modules <dir> --verify                      # read only: insta
   - It runs the strisy image: no engine but strisy is in its voice list (`Stcv`) without a slot that gives it (`Stce`).
   - Every package fits its limits: the ABI, the image's size, the hot, stream and bulk regions, the stack, and the voices.
   - There is a slot for every package.
-- **`--yes`,** and a backup of the board's firmware: `--backup <file>` (`striso.py backup`'s copy of `CURRENT.UF2`, whose version must be the board's) or `--backup-done`.
+- **`--yes`,** and a backup of the board's firmware: `--backup <file>` (`striso backup`'s copy of `CURRENT.UF2`, whose version must be the board's) or `--backup-done`.
 
 ## While it writes
 
@@ -32,15 +32,20 @@ Each package goes in through `Stci`, one at a time. The board reports a crc32 of
 The first failure stops the run, with a line saying what to do:
 - A slot whose install stopped lists as `partial` (or `disabled: ...`) and is never run. The board keeps playing what it had.
 - Running the same command again replaces what is there and fills the partial slots first.
-- `m err erase failed` on the first package means the firmware doesn't write bank 2 (built without `STRISO_BANK2_WRITES`), or that the flash driver refused or failed the erase. Nothing has changed: `striso.py bank2` (read only) says which.
+- `m err erase failed` on the first package means the firmware doesn't write bank 2 (built without `STRISO_BANK2_WRITES`), or that the flash driver refused or failed the erase. Nothing has changed: `striso bank2` (read only) says which.
 - `m err timeout: no byte for <ms> ms at <bytes> of <length>`: the board had no byte for longer than its stale interval (100 ms). The tool stops sending the package then (the board would read the rest as commands). Before the fix of 2026-12-19 every install on the board stopped this way at its slot's erase (1.1 to 2.2 s, counted as the host's silence), with nothing written.
+- A write waits up to 20 s for the board to take its bytes: the erase holds the console while its USB queue (512 bytes) is full.
 - After any stop the tool prints `Stcb`'s three lines: bank 2's controller (lock, status, bank swap, write protection), then the erases and the flash words written since boot, the last of each, how long it took and how it ended.
 
 The run writes only the module slots, bank 2's sectors 2-6. A slot's sector holds three slots, so its neighbours are staged in RAM and written back. The preset store (sectors 0-1) and `devspec` (sector 7: the serial and calibration) are never touched.
 
+## A module that faulted
+
+When a module faults while it runs, the firmware marks its slot (a word at the slot's end) and never runs it again: `Stco` lists it as `disabled: faulted (pc <hex>, cfsr <hex>)`. `striso slots` (read only) flags it, `--verify` names it, and the plan of an install shows it. Installing the same engine again replaces it in its slot (the slot is erased, the mark with it).
+
 ## Reading the board's flash state
 
-`striso.py bank2` sends `Stcb`, which writes nothing:
+`striso bank2` sends `Stcb`, which writes nothing:
 ```
 bank2 writes on|off cr2 <hex> sr2 <hex> optsr <hex> wpsn2 <hex> prar2 <hex> scar2 <hex>
 bank2 erase <n> failed <n>[ last sector <k> <why> <ms> ms ended sr2 <hex>]
@@ -53,4 +58,4 @@ bank2 program <n> failed <n>[ last sector <k> offset <hex> <why> <ms> ms ended s
 
 ## Without the board
 
-`--virtual <striso_virtual library> --store <file>` runs the same install on the virtual board, with its slots in the store file. It reboots the virtual board and verifies at the end. The packages need the PC's image (e.g. `x86_64-windows`); the virtual board refuses the board's. `tests/test_striso_py.py` checks the guards and the stops on a console that answers as the firmware does.
+`--virtual <striso_virtual library> --store <file>` runs the same install on the virtual board, with its slots in the store file. It reboots the virtual board and verifies at the end. The packages need the PC's image (e.g. `x86_64-windows`); the virtual board refuses the board's. The tool's tests (`tools/striso`, ctest `striso_cli`) check the guards and the stops on a console that answers as the firmware does, and run installs, their verify and a faulted module on the virtual board.

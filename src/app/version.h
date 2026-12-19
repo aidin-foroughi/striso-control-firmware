@@ -10,7 +10,7 @@
 #endif
 
 // without fwversion.h (the host tests): the form StrisoVersion.cmake gives a build without git, which
-// the tools recognise (tools/striso.py version(): _v<version>, R28)
+// the tools recognise (tools/striso: board::version, _v<version>, R28)
 #ifndef FWVERSION
   #define FWVERSION "nogit_v0.0.0"
 #endif

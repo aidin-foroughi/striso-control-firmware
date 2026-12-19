@@ -247,7 +247,19 @@ add_test(NAME usb_string_sizes
 add_test(NAME firmware_bytes
   COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/firmware_goldens.py"
           --elf "$<TARGET_FILE:striso_control>")
-# tools/striso.py flash accepts the UF2 (app region only) and expects the version the build embedded
-add_test(NAME striso_py_firmware
-  COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_striso_py.py"
-          "${_out}.uf2" "${_gen}/fwversion.h")
+# the board tool (tools/striso) flashes the UF2: its checks accept it (every block in the app region)
+# and it carries the version the build embedded, which the tool expects the board to report after
+find_program(STRISO_CLI_CARGO cargo HINTS "$ENV{CARGO_HOME}/bin" "$ENV{HOME}/.cargo/bin" "$ENV{USERPROFILE}/.cargo/bin")
+if(NOT STRISO_CLI_CARGO)
+  message(FATAL_ERROR "no cargo: the board tool's check of the UF2 (tools/striso) needs it (the build image has it)")
+endif()
+set(_cli_env "")
+if(DEFINED ENV{STRISO_IN_IMAGE})
+  set(_cli_env "CARGO_HOME=${CMAKE_BINARY_DIR}/cargo-home") # (a container's user may not write the image's)
+endif()
+add_test(NAME striso_check_uf2
+  COMMAND "${CMAKE_COMMAND}" -E env ${_cli_env}
+          "${STRISO_CLI_CARGO}" run --quiet --locked --target-dir "${CMAKE_BINARY_DIR}/striso-cli" --
+          check-uf2 "${_out}.uf2" --version-header "${_gen}/fwversion.h"
+  WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/tools/striso")
+set_tests_properties(striso_check_uf2 PROPERTIES TIMEOUT 1200)

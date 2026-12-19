@@ -85,7 +85,7 @@ inline std::vector<std::string> lines(const std::string& s) {
 	return out;
 }
 
-// a config UF2 (tools/striso.py config_uf2): records between "MConfig v1.0" and "MCfgEnd"
+// a config UF2 (the board tool's config check, tools/striso): records between "MConfig v1.0" and "MCfgEnd"
 inline std::vector<uint8_t> config_uf2(const std::vector<std::pair<std::string, std::string>>& recs) {
 	std::string data;
 	auto field = [&](std::string s) {

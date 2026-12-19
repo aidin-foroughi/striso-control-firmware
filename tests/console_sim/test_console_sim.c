@@ -174,7 +174,7 @@ static void desync_case(const char* name, const void* pre, size_t npre, int reco
 	host_cmd(pre, npre);
 	PExReceive();
 	sim_host_drain();
-	sim_time += 2000; /* 1 s later: e.g. the next striso.py invocation */
+	sim_time += 2000; /* 1 s later: e.g. the board tool's next run */
 	if (reconnect) sim_usb_configure();
 	host_in_len[2] = 0;
 	sim_log_clear();

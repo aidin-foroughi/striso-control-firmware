@@ -21,7 +21,7 @@
 //
 // Every engine is an engine component (awva's nsc/nsc.h): the one built into the image, strisy,
 // through the component shim (nsc/shim.h), and the engine-module slots' (module_loader.hpp: every
-// awva engine, tools/striso.py install-modules), loaded at boot. This file is
+// awva engine, striso install-modules), loaded at boot. This file is
 // their host on the board, one path for all: it places the running engine's regions in the
 // board's arenas, maps the keys' signals (synth_interface) to the engines' controls in one place
 // (controls_vc, controls_g) and plays the engine through its `const nsc_component*`

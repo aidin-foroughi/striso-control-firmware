@@ -1,6 +1,6 @@
 // scan_replay <recording.ksr> [<stream.csv>] [--quiet]
 //
-// Replays a raw scan recording from the board (StcR, tools/record_raw.py) through the KeyScanner
+// Replays a raw scan recording from the board (StcR, striso record-raw) through the KeyScanner
 // and checks that it gives exactly what the board did:
 //   - per scan, the number of messages the scanner tried to send and their hash (the board
 //     records both), and

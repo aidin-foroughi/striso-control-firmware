@@ -12,7 +12,7 @@
 //   test_synth_control settings <presets|keys|leds> [--trace FILE] [--expect HASH] [--golden-name N]
 //       every settings preset in every tuning, every settings key: the state after each step;
 //       leds: every led call of those and of the controls (octave, Settings, glissando, StcK, MIDI in)
-//       a key stream (tools/harness/keys, or one tools/record_keys.py wrote) through synth_message, as
+//       a key stream (tools/harness/keys, or one striso record-keys wrote) through synth_message, as
 //       the board's key thread gets it, with synth_tick every 2 ms. The trace is every MIDI message
 //       sent and every change of the internal synth's voice controls, per key message. Checks that
 //       no MIDI note and no internal voice is left on at the end; prints "hash <FNV-1a 64 of the
@@ -355,7 +355,7 @@ static int last_pb(size_t from) {
 // ------------------------------------------------------------------------------------- scenarios
 // B1: a preset's tuning (iP<n>tunin) must not overwrite the MIDI message interval
 static void t_b1_message_interval() {
-	load_preset(1); // the default preset: Mint 1, tuning 0 (iGpreset 1, striso.py save-touch)
+	load_preset(1); // the default preset: Mint 1, tuning 0 (iGpreset 1, striso save-touch)
 	EXPECT(config.message_interval == 1, "preset 1: message_interval %d", config.message_interval);
 	set_cfg("iP3Mint", "4");
 	set_cfg("iP3tunin", "5");
@@ -1452,7 +1452,7 @@ static int replay(int argc, char** argv) {
 		h = fnv(h, line);
 		if (tr) std::fputs(line, tr);
 	};
-	// the board as the user has it: settings preset 1 at boot (iGpreset 1, striso.py save-touch)
+	// the board as the user has it: settings preset 1 at boot (iGpreset 1, striso save-touch)
 	set_cfg("iGpreset", "1");
 	synth_control_init();
 	midi_config();
