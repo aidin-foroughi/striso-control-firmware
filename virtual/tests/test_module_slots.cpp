@@ -561,8 +561,9 @@ TEST_CASE("module slots: a refused upload's bytes are taken and dropped, never r
 }
 
 // (the console takes about 64 KB/s: two 256-byte USB buffers, 256 bytes a pass of the main loop;
-// this PC's image is cut to 64 KB, whatever its library weighs: 80 KB on Windows, 400 KB on Linux;
-// the package's other sections, another slice's image and the preset files, come with it)
+// this PC's image is cut to 64 KB, whatever its library weighs; the package's other sections,
+// another slice's image (on macOS the other architecture's Rust library: about 1.6 MB) and the
+// preset files, come with it)
 TEST_CASE("module slots: a package installs at 48 KB/s of board time or more, within 4 s of the PC's") {
 	Store s;
 	Board a(s);
@@ -577,7 +578,7 @@ TEST_CASE("module slots: a package installs at 48 KB/s of board time or more, wi
 	std::string out;
 	int ms = 0;
 	const auto t0 = std::chrono::steady_clock::now();
-	for (; ms < 20000 && !has(out, "m ok ") && !has(out, "m err "); ms += 10) {
+	for (; ms < 120000 && !has(out, "m ok ") && !has(out, "m err "); ms += 10) {
 		sv_advance_ms(a.b, 10);
 		out += drain(a.b);
 	}

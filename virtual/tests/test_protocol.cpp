@@ -186,13 +186,14 @@ TEST_CASE("protocol: StcW and two bytes, the voice selection of any entry, as th
 	for (int n : {0, 15, 47, 55, 56, last - 1, last, 127, 128, 300, 0xffff}) s.send(voice_w(n));
 	s.cmd("p");
 	check_transcript("voices_w", s.text);
-	// the same replies as the one-byte select, for every entry it reaches
+	// the same replies as the one-byte select, for every entry it reaches (two boards, each
+	// stepping through them all)
+	vt::Board a, b;
 	for (int n = 0; n < 128; n++) {
-		Session a, b;
-		a.send(voice(n));
-		b.send(voice_w(n));
+		const std::string ra = a.send(voice(n), 60), rb = b.send(voice_w(n), 60);
 		CAPTURE(n);
-		CHECK(a.text.substr(a.text.find('\n') + 1) == b.text.substr(b.text.find('\n') + 1));
+		CHECK(!ra.empty());
+		CHECK(ra == rb);
 	}
 }
 
