@@ -18,7 +18,7 @@ FILES='dsp/include/striso_dsp/strisy.h dsp/include/striso_dsp/ump_out.h dsp/incl
   src/drivers/scan_sequencer.hpp src/drivers/scan_thread.cpp
   src/app/config_table.hpp src/app/config_uf2.hpp src/app/config_schema.hpp src/app/config_store.cpp src/app/config_flash.cpp
   src/app/preset_store.hpp src/app/bank2_flash.h src/app/bank2_flash.cpp src/app/presets.cpp src/synth/synth_presets.hpp
-  virtual/board/bank2_flash_host.cpp virtual/tests/test_presets.cpp virtual/tests/test_presets_loaded.cpp virtual/tests/loaded/modal2.cpp virtual/board/module_image_host.cpp
+  virtual/board/bank2_flash_host.cpp virtual/tests/test_presets.cpp virtual/tests/test_presets_loaded.cpp virtual/tests/fixtures/nsc_renamed.cpp virtual/board/module_image_host.cpp
   src/usb/usb_audio.c src/usb/usb_audio.h src/usb/usb_audio_core.h
   tools/harness/fx_test.cpp tools/harness/key_stream.h tools/harness/key_player.h tools/harness/keys_ctl.cpp
   tools/target_render/render_target.cpp tools/target_render/startup.c tools/target_render/render_module.cpp
