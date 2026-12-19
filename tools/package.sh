@@ -10,7 +10,12 @@
 #       the virtual board built by tools/virtual.sh (Windows: build/host-virtual, macOS:
 #       UNIVERSAL=1, build/host-virtual-universal) to
 #       <dist>/striso_virtual-<version>-<platform>.zip   platform: windows-x64 | macos-universal
-#       with the library, include/striso_virtual.h, COPYING and manifest.json: the release version,
+#       with the library, include/striso_virtual.h, COPYING, the factory store and manifest.json:
+#       the factory store is the board's install (every awva engine a module, slots 0..9:
+#       virtual/tests/stores/factory.store; macOS one per architecture, factory.store.arm64 and
+#       .x86_64), for a host to start a board on (sv_options.module_store, a copy of it), as the
+#       board itself has its modules installed; the manifest names it (factory_store: architecture
+#       -> file) and its sha256s (factory_store_sha256). The release version,
 #       the firmware version and the C API version the library reports (sv_firmware_version,
 #       sv_api_version, read by loading it: on macOS each architecture), its sha256, the commit,
 #       the libraries it links, the minimum OS version. Checks: macOS, both arm64 and x86_64 load
@@ -48,6 +53,11 @@ virtual() {
   *) die "releases are for Windows and macOS" ;;
   esac
   [ -f "$lib" ] || die "no $lib (tools/virtual.sh build)"
+  local stores="$bdir/virtual/tests/stores"
+  case "$platform" in
+  windows-x64) [ -f "$stores/factory.store" ] || die "no $stores/factory.store (tools/virtual.sh build)" ;;
+  *) for a in arm64 x86_64; do [ -f "$stores/factory.store.$a" ] || die "no $stores/factory.store.$a (UNIVERSAL=1 tools/virtual.sh build)"; done ;;
+  esac
   if [ "$platform" = windows-x64 ]; then
     deps="" # read from the DLL's import directory below
     minos="windows=10"
@@ -67,10 +77,10 @@ virtual() {
   mkdir -p "$dist"
   # the values go in the environment (a python found as a Windows .bat shim mangles arguments)
   PKG_FW="$FW" PKG_LIB="$lib" PKG_OUT="$dist/$name.zip" PKG_NAME="$name" PKG_VERSION="$version" \
-    PKG_PLATFORM="$platform" PKG_COMMIT="$commit" PKG_DEPS="$deps" PKG_MINOS="$minos" "$py" - <<'EOF'
+    PKG_PLATFORM="$platform" PKG_COMMIT="$commit" PKG_DEPS="$deps" PKG_MINOS="$minos" PKG_STORES="$stores" "$py" - <<'EOF'
 import hashlib, json, os, struct, subprocess, sys, zipfile
-fw, lib, out, name, version, plat, commit, deps, minos = (os.environ["PKG_" + k] for k in
-    ("FW", "LIB", "OUT", "NAME", "VERSION", "PLATFORM", "COMMIT", "DEPS", "MINOS"))
+fw, lib, out, name, version, plat, commit, deps, minos, stores = (os.environ["PKG_" + k] for k in
+    ("FW", "LIB", "OUT", "NAME", "VERSION", "PLATFORM", "COMMIT", "DEPS", "MINOS", "STORES"))
 lib = os.path.abspath(lib)
 
 def query(prefix):
@@ -145,6 +155,11 @@ manifest = {
     "links": deps.split(),
     "minimum_os": dict(kv.split("=") for kv in minos.split()),
 }
+# the factory store: the board's install, one per architecture (a store holds its machine's images)
+store_files = {"x86_64": "factory.store"} if plat.startswith("windows") else {a: f"factory.store.{a}" for a in ("arm64", "x86_64")}
+store_data = {f: open(os.path.join(stores, f), "rb").read() for f in store_files.values()}
+manifest["factory_store"] = store_files
+manifest["factory_store_sha256"] = {f: hashlib.sha256(b).hexdigest() for f, b in store_data.items()}
 if any(d.upper().startswith(("MSVCP", "VCRUNTIME")) for d in manifest["links"]):
     # MSVCP140_ATOMIC_WAIT.dll: Visual Studio 2019 16.8 (14.28) or later
     manifest["runtime"] = "Microsoft Visual C++ Redistributable 2015-2022 (x64), 14.28 or later"
@@ -152,6 +167,8 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr(f"{name}/{manifest['library']}", data)
     z.write(os.path.join(fw, "virtual/include/striso_virtual.h"), f"{name}/striso_virtual.h")
     z.write(os.path.join(fw, "COPYING"), f"{name}/COPYING")
+    for f, b in store_data.items():
+        z.writestr(f"{name}/{f}", b)
     z.writestr(f"{name}/manifest.json", json.dumps(manifest, indent=2) + "\n")
 print(out)
 print(json.dumps(manifest, indent=2))
@@ -233,9 +250,16 @@ for f in files:
             except KeyError:
                 err(f"{f}: no {top}/manifest.json"); continue
             lib = f"{top}/{man.get('library')}"
-            want = {lib, f"{top}/striso_virtual.h", f"{top}/COPYING", f"{top}/manifest.json"}
+            stores = man.get("factory_store") or {}
+            want = {lib, f"{top}/striso_virtual.h", f"{top}/COPYING", f"{top}/manifest.json"} | {f"{top}/{s}" for s in stores.values()}
             if names != want:
                 err(f"{f}: files {sorted(names)}, want {sorted(want)}"); continue
+            want_store_archs = ["arm64", "x86_64"] if plat == "macos-universal" else ["x86_64"]
+            if sorted(stores) != want_store_archs:
+                err(f"{f}: factory_store for {sorted(stores)}, want {want_store_archs}")
+            for s in stores.values():
+                if hashlib.sha256(z.read(f"{top}/{s}")).hexdigest() != (man.get("factory_store_sha256") or {}).get(s):
+                    err(f"{f}: {s}'s sha256 is not the manifest's")
             if hashlib.sha256(z.read(lib)).hexdigest() != man.get("sha256"):
                 err(f"{f}: the library's sha256 is not the manifest's")
             if man.get("version") != version or man.get("platform") != plat:

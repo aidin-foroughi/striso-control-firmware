@@ -7,7 +7,7 @@
 # A tag v* publishes a GitHub release (tools/release_dryrun.sh makes the Windows parts on a PC):
 #   striso_control_<fw version>.uf2
 #   striso_virtual-<tag>-windows-x64.zip, striso_virtual-<tag>-macos-universal.zip
-#     (the library, striso_virtual.h, COPYING, manifest.json: tools/package.sh)
+#     (the library, striso_virtual.h, COPYING, the factory store, manifest.json: tools/package.sh)
 #   SHA256SUMS
 # Striso Live loads striso_virtual at run time; it does not ship it.
 #
