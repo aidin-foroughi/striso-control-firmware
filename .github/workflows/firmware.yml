@@ -22,18 +22,21 @@
 # commit SHAs, the lint images to digests.
 name: firmware
 
+# Runs on a push to main, a tag v*, and a pull request: a branch's own pushes run nothing (work in
+# progress mails no failed or cancelled runs; ci/local.sh runs the same jobs on a PC first).
 on:
   push:
-    branches: ['**']
+    branches: [main]
     tags: ['v*']
   pull_request:
 
 permissions:
   contents: read
 
+# a newer push to a pull request cancels the run it supersedes; main's and a tag's runs all finish
 concurrency:
   group: firmware-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   IMAGE_TAR: /tmp/striso-build-image.tar
