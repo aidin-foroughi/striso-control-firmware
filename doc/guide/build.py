@@ -727,7 +727,7 @@ flash drive and the indicator LED blinks red.</li>
 <p>The version on the board is in <span class="mono">INFO_FW.TXT</span>. An update doesn&rsquo;t touch the bootloader
 or your saved settings. To go back, copy an official release from <span class="mono">github.com/striso/striso-control-firmware</span>
 or your backup the same way.</p>
-<p>Fork firmware releases: <b>%s</b>. Build it yourself with <span class="mono">tools/build.sh uf2 VOICE=all</span>;
+<p>Fork firmware releases: <b>%s</b>. Build it yourself with <span class="mono">tools/build.sh</span> and install the engines with <span class="mono">tools/striso.py install-modules</span>;
 the README explains the toolchain.</p>
 ''' % (LIVE_URL, FORK_URL)
 

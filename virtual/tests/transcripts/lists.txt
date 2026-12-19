@@ -71,6 +71,8 @@ synth blocks 810 avg 0 peak 0 budget 266666 cycles
   64 accordion:harmonium
   65 clarinet:clarinet
   66 clarinet:bass clarinet
+  67 reed
+  68 sine
 > Stcp
 params 0 va:classic 56
 0 gain level 3F000000 40A00000 40133333 0

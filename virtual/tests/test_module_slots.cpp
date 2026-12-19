@@ -1,7 +1,7 @@
 // The engine-module slots on the virtual board (M3 of research/board_engine_modules.md): a package
 // (.awvapkg) installed over the console (Stci, its raw bytes), listed (Stco), erased (Stcz), kept in the
-// slot file across boards (sv_options.module_store), loaded at boot after the compiled-in engines
-// and rendering bit for bit as the same engine compiled in; and every refusal, with the firmware's
+// slot file across boards (sv_options.module_store), loaded at boot after the compiled-in strisy
+// and rendering bit for bit as the same engine from another slot (the factory store's); and every refusal, with the firmware's
 // own words, before anything is erased. The packages are the components' libraries as this PC's
 // image (virtual/tests/CMakeLists.txt, awva's component/tools/nsc_pack.py); the refusals use them re-signed
 // with one field changed (the checks would see nothing else).
@@ -157,9 +157,20 @@ struct Store {
 		path = fs::temp_directory_path(ec) / ("striso_slots_test_" + std::to_string(t) + "_" + std::to_string(++n) + ".bin");
 		fs::remove(path, ec);
 	}
+	Store(const Store&) = delete;
+	Store& operator=(const Store&) = delete;
 	~Store() {
 		std::error_code ec;
 		fs::remove(path, ec);
+	}
+};
+
+// a copy of the factory store: every awva engine, as the board's install leaves its slots
+struct FactoryStore : Store {
+	FactoryStore() {
+		std::error_code ec;
+		fs::copy_file(STRISO_FACTORY_STORE, path, fs::copy_options::overwrite_existing, ec);
+		REQUIRE(!ec);
 	}
 };
 
@@ -258,7 +269,7 @@ TEST_CASE("module slots: an empty store lists fifteen empty slots, and erase nam
 	CHECK(has(console(a.b, std::string("it\x10\0\0\0", 6)), "m err dest t: only 's' (a slot)"));
 }
 
-TEST_CASE("module slots: install, list, persist, load at boot, render bit for bit as compiled in, erase") {
+TEST_CASE("module slots: install, list, persist, load at boot, render bit for bit as from another slot, erase") {
 	Store s;
 	const std::vector<uint8_t> pkg = read_file(pkg_path("accordion"));
 	{
@@ -273,17 +284,19 @@ TEST_CASE("module slots: install, list, persist, load at boot, render bit for bi
 		CHECK(has(l, "slot 0 accordion "));
 		CHECK(has(l, " ok\r\nslot 1 empty\r\n"));
 	}
-	// a new board with the same store: the module's entries after the compiled-in engine's
-	Board a(s), plain(s);
-	const std::vector<int> e = entries_of(a.b, "accordion");
+	// a new board with the same store: the module's entries after strisy's; the factory store's
+	// accordion (slot 6) plays the same
+	const FactoryStore fs_;
+	Board a(s), factory(fs_);
+	const std::vector<int> e = entries_of(a.b, "accordion"), f = entries_of(factory.b, "accordion");
 	REQUIRE(!e.empty());
-	REQUIRE(e.size() % 2 == 0);
-	const size_t presets = e.size() / 2;
-	for (size_t p = 0; p < presets; p++) {
+	REQUIRE(f.size() == e.size());
+	CHECK(e[0] == static_cast<int>(entries_of(a.b, "strisy").size()));
+	for (size_t p = 0; p < e.size(); p++) {
 		std::string err;
 		auto pl = sdk::scripted_player("default", NV, SR, &err);
 		REQUIRE(pl != nullptr);
-		render_pair(a, e[p], plain, e[presets + p], *pl, 3.0, "accordion preset " + std::to_string(p) + ": compiled in vs slot 0");
+		render_pair(a, e[p], factory, f[p], *pl, 3.0, "accordion preset " + std::to_string(p) + ": slot 0 vs the factory store's slot 6");
 	}
 	CHECK(console(a.b, "z00") == "m erased 0\r\n");
 	CHECK(console(a.b, "o") == kEmpty);
@@ -316,18 +329,18 @@ TEST_CASE("module slots: a loaded module's slot erased under it: its entries are
 	}
 	Board a(s);
 	const std::vector<int> e = entries_of(a.b, "accordion");
-	REQUIRE(e.size() % 2 == 0);
-	const size_t presets = e.size() / 2;
-	CHECK(energy(a, e[presets], 0.5) > 0.0); // (the module's first entry, playing)
+	REQUIRE(!e.empty());
+	const size_t presets = e.size();
+	CHECK(energy(a, e[0], 0.5) > 0.0); // (the module's first entry, playing)
 	CHECK(console(a.b, "z00") == "m erased 0\r\n");
-	CHECK(entries_of(a.b, "accordion").size() == presets); // (the compiled-in engine's)
+	CHECK(entries_of(a.b, "accordion").empty());
 	CHECK(entries_of(a.b, "erased").size() == presets);
 	CHECK(has(console(a.b, "e"), " erased slot0\r\n"));
-	CHECK(energy(a, e[presets], 0.5) == 0.0);
-	CHECK(energy(a, e[0], 0.5) > 0.0); // (another engine plays on)
+	CHECK(energy(a, e[0], 0.5) == 0.0);
+	CHECK(energy(a, 0, 0.5) > 0.0); // (another engine, strisy, plays on)
 	// the next start: gone
 	Board b(s);
-	CHECK(entries_of(b.b, "accordion").size() == presets);
+	CHECK(entries_of(b.b, "accordion").empty());
 	CHECK(entries_of(b.b, "erased").empty());
 }
 
@@ -494,10 +507,7 @@ TEST_CASE("module slots: a module that faulted is listed disabled with the fault
 		CHECK(has(console(a.b, "o"), " disabled: faulted (pc 0x00001234, cfsr 0x00005678)\r\n"));
 	}
 	Board a(s);
-	const std::vector<int> e = entries_of(a.b, "accordion");
-	Store empty;
-	Board plain(empty);
-	CHECK(e.size() == entries_of(plain.b, "accordion").size()); // (the compiled-in engine's only)
+	CHECK(entries_of(a.b, "accordion").empty()); // (not loaded)
 	// reinstalled: it runs again
 	CHECK(has(install(a.b, Package(pkg_path("accordion")).resize(4096).b), "m ok 0 accordion "));
 	CHECK(has(console(a.b, "o"), " ok\r\n"));
@@ -513,9 +523,7 @@ TEST_CASE("module slots: a module whose header doesn't describe its library is n
 		REQUIRE(has(install(a.b, p.b), "m ok 0 accordion "));
 	}
 	Board a(s);
-	Store empty;
-	Board plain(empty);
-	CHECK(entries_of(a.b, "accordion").size() == entries_of(plain.b, "accordion").size());
+	CHECK(entries_of(a.b, "accordion").empty()); // (not loaded)
 }
 
 TEST_CASE("module slots: a refused upload's bytes are taken and dropped, never run as commands") {
@@ -590,11 +598,10 @@ TEST_CASE("module slots: one package for every target: this PC's image installed
 		CHECK(has(r, std::string("m begin ok ") + NSC_PACKAGE_TAG));
 		CHECK(has(r, "m ok 0 accordion "));
 	}
-	// it plays as the accordion's own package does: its entries after the compiled-in ones
-	Board a(s);
-	Store empty;
-	Board plain(empty);
-	CHECK(entries_of(a.b, "accordion").size() == 2 * entries_of(plain.b, "accordion").size());
+	// it lists as the accordion's own package does (the factory store's)
+	const FactoryStore fs_;
+	Board a(s), factory(fs_);
+	CHECK(entries_of(a.b, "accordion").size() == entries_of(factory.b, "accordion").size());
 }
 
 TEST_CASE("module slots: a presets-only package has nothing for a slot, and is refused before an erase") {

@@ -1,11 +1,11 @@
-# Firmware CI: lints the workflows and scripts, builds the firmware (VOICE=all and the default
-# strisy) and runs every test in the project's Docker image (tools/build-env/Dockerfile: Arm GNU
+# Firmware CI: lints the workflows and scripts, builds the firmware (strisy built in, every awva
+# engine a module) and runs every test in the project's Docker image (tools/build-env/Dockerfile: Arm GNU
 # Toolchain 14.2.rel1, CMake, QEMU), with the same scripts as on a PC (inside the image they run
 # their commands directly), and builds and tests the virtual board (striso_virtual) natively on
 # Windows and macOS (universal: arm64 + x86_64, the x86_64 slice's tests under Rosetta).
 #
 # A tag v* publishes a GitHub release (tools/release_dryrun.sh makes the Windows parts on a PC):
-#   striso_control_<fw version>.uf2, striso_control_<fw version>_all.uf2
+#   striso_control_<fw version>.uf2
 #   striso_virtual-<tag>-windows-x64.zip, striso_virtual-<tag>-macos-universal.zip
 #     (the library, striso_virtual.h, COPYING, manifest.json: tools/package.sh)
 #   SHA256SUMS
@@ -77,14 +77,10 @@ jobs:
           key: build-image-${{ hashFiles('tools/build-env/Dockerfile') }}
 
   firmware:
-    name: firmware (VOICE=${{ matrix.voice }})
+    name: firmware
     needs: image
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        voice: [all, strisy]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -103,15 +99,15 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
-          key: ccache-fw-${{ matrix.voice }}-${{ hashFiles('tools/build-env/Dockerfile') }}-${{ github.sha }}
-          restore-keys: ccache-fw-${{ matrix.voice }}-${{ hashFiles('tools/build-env/Dockerfile') }}-
+          key: ccache-fw-${{ hashFiles('tools/build-env/Dockerfile') }}-${{ github.sha }}
+          restore-keys: ccache-fw-${{ hashFiles('tools/build-env/Dockerfile') }}-
       - name: "build (guards: soft-float, synth stack, load address), test, the UF2 (ci/firmware.sh)"
         env:
           IMAGE: ${{ needs.image.outputs.image }}
-        run: ci/firmware.sh "${{ matrix.voice }}"
+        run: ci/firmware.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: uf2-${{ matrix.voice }}
+          name: uf2
           path: dist/*.uf2
           if-no-files-found: error
 
@@ -219,7 +215,7 @@ jobs:
             tools
             ci
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: # every artifact: uf2-all, uf2-strisy, virtual-windows-x64, virtual-macos-universal
+        with: # every artifact: uf2, virtual-windows-x64, virtual-macos-universal
           path: dist
           merge-multiple: true
       - name: SHA256SUMS, the checks, the GitHub release (ci/release.sh)

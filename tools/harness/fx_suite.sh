@@ -11,19 +11,6 @@ A=tools/harness/fx_analyze.py
 O=tools/harness/out
 q() { grep "out/\|NON-FINITE" | sed 's|.*/out/||'; }
 
-echo "### demos: VA 'keys' preset, musical performance (perf_fx.h): dry vs default vs each stage"
-VOICE=va PERF=perf_fx.h $T fx_va_default preset=5 ';;' fx_va_off preset=5 bypass=1 \
-  ';;' fx_va_drive preset=5 drive=0.6 tilt=0.3 \
-  ';;' fx_va_phaser preset=5 phmix=1 phrate=0.4 phfb=0.5 \
-  ';;' fx_va_chorus preset=5 chmix=0.8 chdepth=0.6 chens=0.4 \
-  ';;' fx_va_trem preset=5 trdepth=0.8 trrate=5 \
-  ';;' fx_va_delay preset=5 dlmix=0.45 dltime=333 dlfb=0.45 \
-  ';;' fx_va_reverb preset=5 rvmix=0.45 rvdecay=4 rvpre=30 \
-  ';;' fx_va_all preset=5 drive=0.3 phmix=0.6 chmix=0.5 trdepth=0.5 dlmix=0.3 rvmix=0.3 2>&1 | q
-for f in default off drive phaser chorus trem delay reverb all; do
-  echo -n "$f: "; $P $A level $O/fx_va_$f.f32 $O/fx_va_${f}_in.f32 | head -1
-done
-
 echo "### strisy, default performance: dry vs default fx"
 $T fx_strisy_default ';;' fx_strisy_all drive=0.3 phmix=0.6 chmix=0.5 trdepth=0.5 dlmix=0.3 rvmix=0.3 2>&1 | q
 $P $A level $O/fx_strisy_default.f32 $O/fx_strisy_default_in.f32
@@ -65,15 +52,10 @@ mapfile -t ARGS < <($P tools/harness/fx_clicks.py args | tr -d '\r')
 $T "${ARGS[@]}" > /dev/null 2>&1
 $P tools/harness/fx_clicks.py | head -8
 
-echo "### demo with live parameter moves: delay time glide + jumps, reverb and chorus ramps (VA keys)"
-VOICE=va PERF=perf_fx.h $T fx_va_moves preset=5 dlmix=0.4 dlfb=0.5 dltime=300 @6.5:dltime=450 ramp:dltime=450:200:9.6:12.4 \
-  ramp:rvmix=0.1:0.5:0:12 ramp:chdepth=0.2:0.9:6:12 ramp:phmix=0:0.8:9.6:12 2>&1 | q
-$P $A level $O/fx_va_moves.f32 $O/fx_va_moves_in.f32
-
 echo "### stereo: L/R correlation (1 = mono)"
 $P -c "
 import numpy as np
-for f in ['fx_va_off', 'fx_va_default', 'fx_va_chorus', 'fx_va_reverb', 'fx_va_delay', 'fx_va_all', 'fx_strisy_default']:
+for f in ['fx_strisy_default', 'fx_strisy_all']:
     x = np.fromfile('$O/' + f + '.f32', dtype=np.float32).astype(float).reshape(-1, 2)
     c = np.sum(x[:, 0] * x[:, 1]) / np.sqrt(np.sum(x[:, 0] ** 2) * np.sum(x[:, 1] ** 2))
     print(f'{f}: {c:.3f}')

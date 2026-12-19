@@ -1,8 +1,10 @@
 // The virtual board in the tests: a board, console commands with their replies, renders.
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <utility>
 #include <vector>
@@ -11,10 +13,35 @@
 
 namespace vt {
 
+// A board on a slot store: the options' (o->module_store), else a copy of the factory store (the
+// board's install: every awva engine a module, STRISO_FACTORY_STORE, virtual/tests/CMakeLists.txt),
+// removed with the board
 struct Board {
 	sv_board* b = nullptr;
-	explicit Board(const sv_options* o = nullptr) : b(sv_create(o)) {}
-	~Board() { sv_destroy(b); }
+	std::string store;
+	explicit Board(const sv_options* o = nullptr) {
+		sv_options d{};
+		if (o) d = *o;
+		d.size = sizeof d;
+#ifdef STRISO_FACTORY_STORE
+		if (!d.module_store) {
+			static int n = 0;
+			std::error_code ec;
+			const auto t = std::chrono::steady_clock::now().time_since_epoch().count();
+			store = (std::filesystem::temp_directory_path(ec) / ("striso_board_" + std::to_string(t) + "_" + std::to_string(++n) + ".store")).string();
+			std::filesystem::copy_file(STRISO_FACTORY_STORE, store, std::filesystem::copy_options::overwrite_existing, ec);
+			d.module_store = store.c_str();
+		}
+#endif
+		b = sv_create(&d);
+	}
+	~Board() {
+		sv_destroy(b);
+		if (!store.empty()) {
+			std::error_code ec;
+			std::filesystem::remove(store, ec);
+		}
+	}
 	Board(const Board&) = delete;
 	Board& operator=(const Board&) = delete;
 

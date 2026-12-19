@@ -1,7 +1,7 @@
 # Host tests (ctest --preset host, or host-asan under ASan + UBSan).
 #
 #   unit.*      doctest cases (striso_tests): the tuning math of the StcN command (every key's
-#               pitch matches its name), the bowed engine's seed bounds, the config record format
+#               pitch matches its name), the config record format
 #               and its schema (config_store.cpp, config_schema.hpp), the DSP headers compiling on
 #               their own. The engines' and the
 #               effects' contract suites (parameters, fuzz, ...) are the SDK's: contract.<name>.*
@@ -18,9 +18,9 @@
 include("${PROJECT_SOURCE_DIR}/third_party/doctest/cmake/doctest.cmake")
 
 # --- the SDK's tests of what stays in the firmware (the engines repo has the rest) ---------------------
-# the board's VOICE=all engine set in its memory, the board's MIDI 2.0 output edge (ump_out.h);
-# named sdk.* as when they were in sdk/
-add_executable(striso_board_sdk_tests "${AWVA_DIR}/sdk/tests/main.cpp" test_engine_memory.cpp test_ump_out.cpp)
+# the board's MIDI 2.0 output edge (ump_out.h); named sdk.* as when it was in sdk/ (the engines'
+# memory, init_writes_memory: each awva crate's own test)
+add_executable(striso_board_sdk_tests "${AWVA_DIR}/sdk/tests/main.cpp" test_ump_out.cpp)
 target_include_directories(striso_board_sdk_tests PRIVATE "${PROJECT_SOURCE_DIR}/third_party/doctest")
 target_link_libraries(striso_board_sdk_tests PRIVATE awva_sdk awva_engines awva_performances)
 doctest_discover_tests(striso_board_sdk_tests TEST_PREFIX "sdk." PROPERTIES LABELS unit)
@@ -29,8 +29,6 @@ doctest_discover_tests(striso_board_sdk_tests TEST_PREFIX "sdk." PROPERTIES LABE
 find_package(Threads REQUIRED)
 add_executable(striso_tests
   main.cpp
-  test_bowed_bounds.cpp
-  test_modal_tremrate.cpp
   test_config_store.cpp
   test_preset_loader.cpp
   test_settings_keys.cpp

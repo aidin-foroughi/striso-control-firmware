@@ -14,7 +14,7 @@
 # are not in the run (it says so).
 #
 # Usage: ci/local.sh [--fresh] [<job>...]
-#   jobs: lint firmware-all firmware-strisy host host-asan virtual-windows virtual-macos
+#   jobs: lint firmware host host-asan virtual-windows virtual-macos
 #         (default: all of them; the release job runs only for a tag on GitHub)
 # Exit status: 0 when every job passed.
 set -euo pipefail
@@ -24,7 +24,7 @@ name="$(basename "$root")"
 commit="$(git rev-parse HEAD)"
 fresh=0
 if [ "${1:-}" = --fresh ]; then fresh=1; shift; fi
-all=(lint firmware-all firmware-strisy host host-asan virtual-windows virtual-macos)
+all=(lint firmware host host-asan virtual-windows virtual-macos)
 want=("$@")
 [ ${#want[@]} -gt 0 ] || want=("${all[@]}")
 for j in "${want[@]}"; do
@@ -104,12 +104,12 @@ EOF
 
 echo "ci/local.sh: ${commit:0:12}, clones in $work/$name"
 t_start=$(date +%s)
-linux=(lint firmware-all firmware-strisy host host-asan)
+linux=(lint firmware host host-asan)
 for j in "${linux[@]}" virtual-windows; do
   if wants "$j" && { [ "$j" != virtual-windows ] || [ "$os" = windows ]; }; then sync_clone "$work/$name/$j"; fi
 done
 # the build image once, before the jobs that use it start
-for j in firmware-all firmware-strisy host host-asan; do
+for j in firmware host host-asan; do
   if wants "$j"; then (cd "$work/$name/$j" && ci/image.sh > /dev/null); break; fi
 done
 cpu=0
@@ -117,7 +117,7 @@ for j in "${linux[@]}"; do
   if wants "$j"; then
     case "$j" in
     lint) cmd=(ci/lint.sh) ;;
-    firmware-*) cmd=(ci/firmware.sh "${j#firmware-}") ;;
+    firmware) cmd=(ci/firmware.sh) ;;
     *) cmd=(ci/host.sh "$j") ;;
     esac
     CI_DOCKER_ARGS="--cpuset-cpus=$cpu-$((cpu + 3))" job "$j" "${cmd[@]}" &

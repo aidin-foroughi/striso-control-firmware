@@ -1,8 +1,11 @@
-// A fixture engine component for the voice keys' tests (test_voice_keys.cpp): the va component
-// (NSC_FIXTURE_BASE, a library of the engines repository's) under another id, short name and
-// colour, so the virtual board has an engine with presets that is only loaded, not linked in.
-// Everything but the descriptor's id, uid, title, short name and colour is the va component's own.
+// A fixture engine component: an engine component of the engines repository's (NSC_FIXTURE_BASE, a
+// library) under another id (NSC_FIXTURE_ID), title (NSC_FIXTURE_NAME), short name
+// (NSC_FIXTURE_SHORT) and colour (NSC_FIXTURE_COLOUR), so the virtual board has an engine that no
+// other one of the same id shadows: loadedva (va, the voice keys' tests) and modal2 (modal, the
+// preset tests). Everything but the descriptor's id, uid, title, short name and colour, and the
+// engine id in the preset texts it saves, is the base component's own.
 #include <cstring>
+#include <string>
 
 #include "nsc/nsc.h"
 
@@ -11,6 +14,24 @@
 #else
 #include <dlfcn.h>
 #endif
+
+namespace {
+const nsc_component* base = nullptr;
+std::string base_id_field;
+
+// the base's text with its engine id ("id": "<base>") as the fixture's
+uint32_t save_preset(const void* state, const char* title, char* out, uint32_t capacity) {
+	std::string t(capacity + 64, '\0');
+	const uint32_t n = base->save_preset(state, title, t.data(), static_cast<uint32_t>(t.size()));
+	if (n == 0) return 0;
+	t.resize(n);
+	const size_t at = t.find(base_id_field);
+	if (at != std::string::npos) t.replace(at, base_id_field.size(), "\"id\": \"" NSC_FIXTURE_ID "\"");
+	if (t.size() + 1 > capacity) return 0;
+	std::memcpy(out, t.c_str(), t.size() + 1);
+	return static_cast<uint32_t>(t.size());
+}
+} // namespace
 
 extern "C" NSC_EXPORT const nsc_component* nsc_entry(void) {
 	static nsc_component c;
@@ -25,15 +46,17 @@ extern "C" NSC_EXPORT const nsc_component* nsc_entry(void) {
 	void* h = dlopen(NSC_FIXTURE_BASE, RTLD_NOW | RTLD_LOCAL);
 	const auto f = h ? reinterpret_cast<nsc_entry_fn>(dlsym(h, "nsc_entry")) : nullptr;
 #endif
-	const nsc_component* base = f ? f() : nullptr;
+	base = f ? f() : nullptr;
 	if (!base) return nullptr;
 	c = *base;
 	d = *base->desc;
-	d.id = "loadedva";
-	d.uid = "test.fixture.loadedva";
-	d.name = "Loaded VA";
-	d.short_name = "ldva";
-	d.colour = 0x103040;
+	base_id_field = std::string("\"id\": \"") + base->desc->id + "\"";
+	if (base->save_preset) c.save_preset = save_preset;
+	d.id = NSC_FIXTURE_ID;
+	d.uid = "test.fixture." NSC_FIXTURE_ID;
+	d.name = NSC_FIXTURE_NAME;
+	d.short_name = NSC_FIXTURE_SHORT;
+	d.colour = NSC_FIXTURE_COLOUR;
 	c.desc = &d;
 	return &c;
 }

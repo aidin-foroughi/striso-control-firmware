@@ -78,6 +78,8 @@ no voice 127
   64 accordion:harmonium
   65 clarinet:clarinet
   66 clarinet:bass clarinet
+  67 reed
+  68 sine
 > Stcp
 params 0 accordion:clarinet 43
 0 level register 00000000 40800000 3F733333 0

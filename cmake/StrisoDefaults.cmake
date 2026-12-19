@@ -1,16 +1,15 @@
 # The engines' declared defaults (nsc/shim.h): their parameters' values after init(), which a
 # component's descriptor states, measured on the host by awva_defaults (awva's component/tools),
-# one header per engine of AWVA_ENGINES (strisy's and every awva engine's):
+# one header per engine compiled in through the C++ shim (STRISO_BUILT_IN_ENGINES: strisy's):
 #   <build>/generated/defaults/defaults_<engine>.h   (STRISO_DEFAULTS_DIR)
 #   striso_engine_defaults                           the target that makes them
-# The firmware's built-in engines (synth_strisy.cpp), its modules (tools/target_render/modules.cmake)
-# and the host's tests compile them in.
+# The firmware's built-in engine (synth_strisy.cpp) and the host's tests compile them in.
 #   striso_engine_defaults(<the awva_defaults program> <what it depends on>...)
 function(striso_engine_defaults tool)
   set(dir "${CMAKE_BINARY_DIR}/generated/defaults")
   file(MAKE_DIRECTORY "${dir}")
   set(headers "")
-  foreach(v IN LISTS AWVA_ENGINES)
+  foreach(v IN LISTS STRISO_BUILT_IN_ENGINES)
     add_custom_command(OUTPUT "${dir}/defaults_${v}.h" COMMAND "${tool}" ${v} "${dir}/defaults_${v}.h"
       DEPENDS ${ARGN} VERBATIM)
     list(APPEND headers "${dir}/defaults_${v}.h")

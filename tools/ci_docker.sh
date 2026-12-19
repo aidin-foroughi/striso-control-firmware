@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CI: runs a command in the build image ($IMAGE) with the checkout at /src, passing VOICE and
+# CI: runs a command in the build image ($IMAGE) with the checkout at /src, passing
 # PRESET through. With ccache installed by tools/ci_ccache.sh in $RUNNER_TEMP/ccache (CI skips that
 # on a tag) the compiles go through it, its cache in .ccache of the checkout; its stats at the end.
 # CI_DOCKER_ARGS: more docker run arguments, e.g. --cpuset-cpus=0-3 (ci/local.sh: nproc in the
@@ -8,7 +8,7 @@
 set -euo pipefail
 : "${IMAGE:?IMAGE: the build image}"
 here="$(pwd -W 2> /dev/null || pwd)" # D:/... in Git Bash
-args=(--rm -v "$here:/src" -w /src -e VOICE -e PRESET)
+args=(--rm -v "$here:/src" -w /src -e PRESET)
 # shellcheck disable=SC2206 # split on purpose: separate arguments
 [ -z "${CI_DOCKER_ARGS:-}" ] || args+=($CI_DOCKER_ARGS)
 cc="${RUNNER_TEMP:-/nonexistent}/ccache"

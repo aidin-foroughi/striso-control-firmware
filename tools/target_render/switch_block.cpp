@@ -1,8 +1,10 @@
-// The board's voice-switch block on its CPU, as the synth thread runs it (synth_strisy.cpp): every
-// engine an engine component (nsc/shim.h for the ones of VOICE=all) in the board's arenas
+// The board's voice-switch block on its CPU, as the synth thread runs it (synth_strisy.cpp): the
+// engine built in (strisy) as an engine component (nsc/shim.h) in the board's arenas
 // (module_host.hpp), and for each engine the block the synth thread runs when it switches to it:
 // its regions' share zeroed, its init() (and the board's floating-point mode), then its first
 // process_voices(). The engine before it played a chord for a while, so the arenas hold its data.
+// (The modules' switch is the same block on a module's component: render_module.cpp opens and plays
+// each one.)
 // Compiled with the synth DSP's flags and counted on QEMU (-icount shift=0, SysTick /40), as
 // profile.sh: instructions, not cycles (caches and wait states are not modelled).
 // Usage (QEMU semihosting arguments): switch_block
@@ -13,24 +15,8 @@
 #include <cstring>
 
 #include "nsc/shim.h"
-#include "awva/engines/accordion.h"
-#include "awva/engines/bowed.h"
-#include "awva/engines/brass.h"
-#include "awva/engines/clarinet.h"
-#include "awva/engines/ep.h"
-#include "awva/engines/modal.h"
 #include "striso_dsp/engines/strisy.h"
-#include "awva/engines/va.h"
-#include "awva/engines/wind.h"
-#include "defaults_accordion.h"
-#include "defaults_bowed.h"
-#include "defaults_brass.h"
-#include "defaults_clarinet.h"
-#include "defaults_ep.h"
-#include "defaults_modal.h"
 #include "defaults_strisy.h"
-#include "defaults_va.h"
-#include "defaults_wind.h"
 #include "module_host.hpp"
 
 #define SYST_CSR (*reinterpret_cast<volatile uint32_t*>(0xE000E010u))
@@ -42,10 +28,8 @@ namespace {
 namespace E = awva::engines;
 constexpr int NV = 10, SR = 48000;
 
-// synth_strisy.cpp's SYNTH_ENGINES_ALL
-const nsc_component* const engines[] = {nsc::Shim<E::strisy>::get(), nsc::Shim<E::va>::get(), nsc::Shim<E::modal>::get(),
-    nsc::Shim<E::bowed>::get(), nsc::Shim<E::wind>::get(), nsc::Shim<E::ep>::get(), nsc::Shim<E::brass>::get(),
-    nsc::Shim<E::accordion>::get(), nsc::Shim<E::clarinet>::get()};
+// synth_strisy.cpp's SYNTH_BUILT_IN
+const nsc_component* const engines[] = {nsc::Shim<E::strisy>::get()};
 constexpr int COUNT = sizeof engines / sizeof engines[0];
 
 template <uint32_t N> struct alignas(64) Arena {

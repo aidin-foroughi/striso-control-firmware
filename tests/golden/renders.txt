@@ -205,6 +205,10 @@ render.reed.keys_chords f38797a7e7d34c70
 render.reed.keys_legato 7969580360f08355
 render.reed.keys_staccato 311b5ddffa73c09f
 render.reed.perf a379a25fcd23fd58
+render.sine.default 4be67babb559c48d
+render.sine.keys_chords 4bc1be63250d0f8b
+render.sine.keys_legato 00275c3751785293
+render.sine.keys_staccato 77130abcf154f7ce
 render.strisy.default 4086ac11358a21ac
 render.strisy.fx 8beb4cc2937c0aee
 render.strisy.keys_chords a6b4c2f4c7ea41d6

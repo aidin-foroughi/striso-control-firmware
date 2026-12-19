@@ -195,11 +195,11 @@ for f in sums:
     if f not in files:
         err(f"SHA256SUMS lists {f}, which is not there")
 
-# the UF2s: the default firmware and VOICE=all, every block well formed, for the board's family,
-# above the bootloader (0x08040000)
+# the UF2: the firmware (strisy built in, every awva engine a module), every block well formed, for
+# the board's family, above the bootloader (0x08040000)
 uf2s = [f for f in files if f.endswith(".uf2")]
-if len([f for f in uf2s if f.endswith("_all.uf2")]) != 1 or len(uf2s) != 2:
-    err(f"want two UF2s (strisy, _all): {uf2s}")
+if len(uf2s) != 1:
+    err(f"want one UF2: {uf2s}")
 for f in uf2s:
     b = open(os.path.join(d, f), "rb").read()
     n = len(b) // 512

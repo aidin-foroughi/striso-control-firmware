@@ -1,8 +1,9 @@
 // Engines loaded on the virtual board from engine packages installed into its slots (the one way
-// a loaded engine reaches it: test_packages.h), next to the compiled-in ones: they are listed after
-// them, and the accordion and the bowed loaded render as compiled in (in 24-bit PCM), through the
+// an awva engine reaches it: test_packages.h; only strisy is compiled in): they are listed after
+// strisy, and the accordion and the bowed render the same from any slot (bit for bit), through the
 // board's synth thread (its voice controls, their gates), over every preset and the scripted
-// performances, and the key streams (tools/harness/keys).
+// performances, and the key streams (tools/harness/keys). (That a module plays as its engine does
+// on the PC, bit for bit: test_message_path.cpp.)
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -80,12 +81,6 @@ struct Board {
 	}
 };
 
-// a sample as a 24-bit PCM file or DAC gets it (as awva's FTZ contract case compares)
-int32_t pcm24(float s) {
-	const double c = std::clamp(static_cast<double>(s), -1.0, 1.0 - 1.0 / 8388608.0);
-	return static_cast<int32_t>(std::lrint(c * 8388608.0));
-}
-
 void render_pair(Board& a, int ea, Board& x, int ex, sdk::Player& player, double seconds, const std::string& what) {
 	a.to_block();
 	x.to_block();
@@ -109,12 +104,8 @@ void render_pair(Board& a, int ea, Board& x, int ex, sdk::Player& player, double
 		REQUIRE(sv_render_taps(x.b, BLK, nullptr, &ox[static_cast<size_t>(k) * BLK], nullptr) == BLK);
 	}
 	INFO(what);
-	// the same in 24-bit PCM, not bit for bit: a loaded component's process() runs under the FTZ
-	// guard (nsc/no_denormals.h) and the compiled-in engine doesn't (the board, real or virtual,
-	// keeps IEEE subnormals), so their tails differ below about 1e-35
-	size_t differ = 0;
-	for (size_t i = 0; i < oa.size(); i++) differ += pcm24(oa[i]) != pcm24(ox[i]) ? 1 : 0;
-	CHECK(differ == 0);
+	// bit for bit: the same library, loaded at another place
+	CHECK(std::memcmp(oa.data(), ox.data(), oa.size() * sizeof(float)) == 0);
 	double e2 = 0;
 	for (float s : oa) e2 += static_cast<double>(s) * s;
 	CHECK(e2 > 0.0);
@@ -122,54 +113,52 @@ void render_pair(Board& a, int ea, Board& x, int ex, sdk::Player& player, double
 
 } // namespace
 
-TEST_CASE("external engines: the engines installed in slots are listed after the compiled-in engines") {
+TEST_CASE("external engines: the engines installed in slots are listed after the compiled-in strisy") {
 	const test_packages::Store st{"accordion", "bowed"};
 	Board none(nullptr), with(&st);
-	const std::vector<int> a = entries_of(none.b, "accordion"), b = entries_of(with.b, "accordion");
-	REQUIRE(!a.empty());
-	REQUIRE(b.size() == 2 * a.size()); // compiled in, then loaded
-	for (size_t i = 0; i < a.size(); i++) CHECK(b[i] == a[i]);
+	CHECK(entries_of(none.b, "accordion").empty()); // (only strisy is compiled in)
+	const std::vector<int> b = entries_of(with.b, "accordion");
+	REQUIRE(!b.empty());
 	sv_state s0{}, s1{};
 	s0.size = s1.size = sizeof s0;
 	sv_get_state(none.b, &s0);
 	sv_get_state(with.b, &s1);
-	CHECK(b[a.size()] >= s0.voices); // (the loaded ones after every compiled-in entry)
+	CHECK(b[0] >= s0.voices); // (the loaded ones after every compiled-in entry)
 	CHECK(s1.voices > s0.voices);
 	CHECK(console(with.b, "H").find("H ") != std::string::npos);
 }
 
-TEST_CASE("external engines: a module's parameter words (Stcw), installed then loaded at boot, are its compiled-in engine's") {
-	const test_packages::Store st{"accordion"};
-	Board b(&st); // (the store installed, the board booted again from it)
-	const std::vector<int> e = entries_of(b.b, "accordion");
-	REQUIRE(!e.empty());
-	REQUIRE(e.size() % 2 == 0); // compiled in, then loaded
-	const auto words = [&](int entry) {
-		REQUIRE(sv_select_voice(b.b, entry) == 0);
-		sv_advance_ms(b.b, 30);
-		const std::string w = console(b.b, "w");
+TEST_CASE("external engines: a module's parameter words (Stcw), installed then loaded at boot, are the same from any slot") {
+	const test_packages::Store st{"accordion"}, other{"bowed", "accordion"};
+	Board b(&st), c(&other); // (the store installed, the board booted again from it)
+	const auto words = [&](Board& x) {
+		const std::vector<int> e = entries_of(x.b, "accordion");
+		REQUIRE(!e.empty());
+		REQUIRE(sv_select_voice(x.b, e[0]) == 0);
+		sv_advance_ms(x.b, 30);
+		const std::string w = console(x.b, "w");
 		return w.substr(w.find('\n') + 1); // (after "words 0 <voice> <count>")
 	};
-	const std::string builtin = words(e[0]), loaded = words(e[e.size() / 2]);
-	CHECK(builtin.rfind("0 level Level|", 0) == 0);
-	CHECK(builtin.find(" - |") == std::string::npos);
-	CHECK(loaded == builtin);
+	const std::string slot0 = words(b), slot1 = words(c);
+	CHECK(slot0.rfind("0 level Level|", 0) == 0);
+	CHECK(slot0.find(" - |") == std::string::npos);
+	CHECK(slot1 == slot0);
 }
 
-TEST_CASE("external engines: accordion and bowed loaded render as compiled in, in 24-bit PCM, through the board") {
-	const test_packages::Store st{"accordion", "bowed"};
-	Board a(&st), x(&st);
+TEST_CASE("external engines: accordion and bowed loaded render the same from any slot, bit for bit, through the board") {
+	const test_packages::Store st{"accordion", "bowed"}, rev{"bowed", "accordion"};
+	Board a(&st), x(&rev);
 	for (const char* id : {"accordion", "bowed"}) {
-		const std::vector<int> e = entries_of(a.b, id);
+		const std::vector<int> e = entries_of(a.b, id), ex = entries_of(x.b, id);
 		REQUIRE(!e.empty());
-		REQUIRE(e.size() % 2 == 0);
-		const size_t presets = e.size() / 2;
+		REQUIRE(ex.size() == e.size());
+		const size_t presets = e.size();
 		for (size_t p = 0; p < presets; p++) {
 			for (const char* perf : {"default", id}) {
 				std::string err;
 				auto pl = sdk::scripted_player(perf, NV, SR, &err);
 				if (!pl) continue;
-				render_pair(a, e[p], x, e[presets + p], *pl, 4.0, std::string(id) + " preset " + std::to_string(p) + " " + perf);
+				render_pair(a, e[p], x, ex[p], *pl, 4.0, std::string(id) + " preset " + std::to_string(p) + " " + perf);
 			}
 		}
 		const std::vector<std::string> streams = striso::keys::stream_files(STRISO_KEYS_DIR);
@@ -178,7 +167,7 @@ TEST_CASE("external engines: accordion and bowed loaded render as compiled in, i
 			std::string err;
 			auto pl = striso::keys::player(f.c_str(), NV, SR, &err);
 			REQUIRE(pl != nullptr);
-			render_pair(a, e[0], x, e[presets], *pl, 6.0, std::string(id) + " " + std::filesystem::path(f).filename().string());
+			render_pair(a, e[0], x, ex[0], *pl, 6.0, std::string(id) + " " + std::filesystem::path(f).filename().string());
 		}
 	}
 }
@@ -226,10 +215,10 @@ TEST_CASE("external engines: Stce reports every slot's module, loaded or refused
 	{
 		Board b(&st);
 		const std::vector<int> acc = entries_of(b.b, "accordion");
-		REQUIRE(acc.size() % 2 == 0);
+		REQUIRE(!acc.empty());
 		text = normalised(console(b.b, "e"));
 		// the loaded accordion's entries are where Stcv lists them
-		CHECK(text.find("e ok " + std::to_string(acc[acc.size() / 2]) + " " + std::to_string(acc.size() / 2) + " ") != std::string::npos);
+		CHECK(text.find("e ok " + std::to_string(acc[0]) + " " + std::to_string(acc.size()) + " ") != std::string::npos);
 		CHECK(normalised(console(b.b, "e")) == text); // (read only)
 	}
 	Board none(nullptr);

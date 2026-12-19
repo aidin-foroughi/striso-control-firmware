@@ -19,9 +19,9 @@
 // The synth thread with C++ voice engines (the other synth: the Faust generated synth.cpp).
 // Select with SYNTH_ENGINE=strisy (default) or SYNTH_ENGINE=faust.
 //
-// Every engine is an engine component (awva's nsc/nsc.h): the ones built into the image
-// (VOICE=<name>: strisy (default), an awva engine, or `all`), each through the component shim
-// (nsc/shim.h), and the engine-module slots' (module_loader.hpp), loaded at boot. This file is
+// Every engine is an engine component (awva's nsc/nsc.h): the one built into the image, strisy,
+// through the component shim (nsc/shim.h), and the engine-module slots' (module_loader.hpp: every
+// awva engine, tools/striso.py install-modules), loaded at boot. This file is
 // their host on the board, one path for all: it places the running engine's regions in the
 // board's arenas, maps the keys' signals (synth_interface) to the engines' controls in one place
 // (controls_vc, controls_g) and plays the engine through its `const nsc_component*`
@@ -49,40 +49,15 @@ static volatile uint32_t prof_blocks;
 
 #include "awva/effects/fx.h"
 #include "nsc/shim.h"
-// the engines built into this firmware image, each as an engine component (nsc/shim.h) with its
-// parameters' declared defaults (defaults_<id>.h, measured at build time: awva_defaults)
-#if defined(SYNTH_VOICE_ALL)
-#include "striso_dsp/engines/strisy.h"
-#include "awva/engines/va.h"
-#include "awva/engines/modal.h"
-#include "awva/engines/bowed.h"
-#include "awva/engines/wind.h"
-#include "awva/engines/ep.h"
-#include "awva/engines/brass.h"
-#include "awva/engines/accordion.h"
-#include "awva/engines/clarinet.h"
-#include "defaults_strisy.h"
-#include "defaults_va.h"
-#include "defaults_modal.h"
-#include "defaults_bowed.h"
-#include "defaults_wind.h"
-#include "defaults_ep.h"
-#include "defaults_brass.h"
-#include "defaults_accordion.h"
-#include "defaults_clarinet.h"
-// the engines of the VOICE=all firmware, in the order of the voice list ('v', the settings keys)
-#define SYNTH_ENGINES_ALL E::strisy, E::va, E::modal, E::bowed, E::wind, E::ep, E::brass, E::accordion, E::clarinet
-#define SYNTH_BUILT_IN SYNTH_ENGINES_ALL
-#define SYNTH_DEFAULT_ENGINE "va" // at power on: its first entry (another image: its first engine's)
-#elif defined(SYNTH_ENGINE_HEADER)
-#include SYNTH_ENGINE_HEADER
-#include SYNTH_DEFAULTS_HEADER
-#define SYNTH_BUILT_IN E::SYNTH_VOICE_NS
-#else
+// the engine built into this firmware image, strisy, as an engine component (nsc/shim.h) with its
+// parameters' declared defaults (defaults_strisy.h, measured at build time: awva_defaults). Every
+// other engine is a module in a slot (awva's engines, Rust: module_loader.hpp), listed after it.
 #include "striso_dsp/engines/strisy.h"
 #include "defaults_strisy.h"
 #define SYNTH_BUILT_IN E::strisy
-#endif
+// at power on: the va's first entry (its classic preset) when its module is installed, else the
+// first entry (strisy's)
+#define SYNTH_DEFAULT_ENGINE "va"
 #include "chprintf.h"
 #include "module_host.hpp"
 #include "module_loader.hpp"

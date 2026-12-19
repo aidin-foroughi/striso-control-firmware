@@ -27,7 +27,7 @@ Bank 2 is shared by two users of one driver (`src/app/bank2_flash.h`), behind on
 | 0x08140000 .. 0x081dffff | engine-module slots, bank 2 sectors 2-6 (research/board_engine_modules.md) | the application, with `STRISO_BANK2_WRITES` (the module installer) |
 | 0x081e0000, 128 KB | devspec: serial, factory calibration | the factory / bootloader |
 
-**The application is now linked into bank 1 only.** In `ld/STM32H743xI_uf2.ld`, `flash0` ends at 0x08100000 (764 KB; VOICE=all uses 442 KB today). Before this change, `flash0` ran on into bank 2 up to the devspec sector.
+**The application is now linked into bank 1 only.** In `ld/STM32H743xI_uf2.ld`, `flash0` ends at 0x08100000 (764 KB; the image, strisy built in, uses about 270 KB today). Before this change, `flash0` ran on into bank 2 up to the devspec sector.
 
 Keeping the app in bank 1 has two effects:
 
@@ -143,7 +143,7 @@ Nothing else is written: not the bootloader, the config sector, the app, the dev
 
 ### Steps
 
-Build `tools/build.sh VOICE=all -DSTRISO_BANK2_WRITES=ON` and flash it with `striso.py flash` (guarded, app region only).
+Build `tools/build.sh -DSTRISO_BANK2_WRITES=ON` and flash it with `striso.py flash` (guarded, app region only).
 
 1. **Boot.** `StcV` answers, and `StcJ` lists the factory presets and `J end` with no user presets. Compare the devspec to the backup's (`StcV`'s serial and calibration date).
 2. **First save.** `StcF 2 {"title":"hw test 1"}` gives `F ok 1` within 5 s. `StcJ` shows it, and `Stcj 1` gives its text.

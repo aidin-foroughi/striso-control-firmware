@@ -4,7 +4,7 @@
 // contraction, instruction selection), not the host's. Used to compare toolchains (the host
 // renders don't change with the arm compiler). Output: float32 mono, 48000 Hz, through
 // semihosting. The engine through its contract (awva::VoiceEngine: SYNTH_ENGINE_HEADER,
-// SYNTH_VOICE_NS, as the firmware's VOICE=<name>), the performance PERF_HEADER.
+// SYNTH_VOICE_NS: strisy, the engine built into the firmware), the performance PERF_HEADER.
 // Usage (QEMU semihosting arguments): render_target <out.f32> [preset] [voices] [seconds] [fx]
 // Prints "hash <FNV-1a 64 of the float bits> peak <p> nonfinite <n>".
 // With -DTARGET_FX the master effects (fx.h) run after the engine, as in the firmware: fx 0 off,

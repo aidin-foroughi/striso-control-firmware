@@ -5,7 +5,7 @@ The engines, the effects, the engine contract and the SDK are in the engines rep
 Every sound engine of the Striso (strisy, va, modal, bowed, wind, ep, brass, accordion, clarinet, reed, sine) and the master effects keep one contract. The firmware is one host of it, a program on the PC another. An engine can be built, tested, rendered and played without the firmware.
 
 - **The contract:** `dsp/include/awva/engine.h`. It has the `awva::VoiceEngine` and `awva::Effect` concepts, `VoiceControls`, `EngineInfo` and the memory placements.
-- **Each engine as a VoiceEngine:** `dsp/include/awva/engines/<name>.h` is `awva::engines::<name>`. The master effects are `effects/fx.h`, `awva::effects::fx`.
+- **The engines:** strisy is C++ (`dsp/include/striso_dsp/engines/strisy.h`, `awva::engines::strisy`), built into the firmware. awva's engines are Rust (`awva/rust/engines/<name>`, awva/docs/rust.md): on the board each is a module in a slot (below: Engine modules; `tools/striso.py install-modules` installs them), on the PC a component. Writing an engine is awva's (its docs/rust.md); the C++ shape below is strisy's. The master effects are `effects/fx.h`, `awva::effects::fx`.
 - **The board's host:** `src/synth/synth_strisy.cpp`.
 - **The PC's host:** `sdk/`. It has the engine libraries, the contract test suite, the renderer and the host shell.
 
@@ -71,7 +71,7 @@ The host places three kinds of memory:
 
 | | what | the board |
 |---|---|---|
-| `Placement::tcm` | The engine object: the hot state, small. | DTCM (`.ram5_clear`, 128 KB for every engine of VOICE=all, the effects and the stacks) |
+| `Placement::tcm` | The engine object: the hot state, small. | DTCM (`.ram5_clear`, 128 KB for the engine running, the effects and the stacks) |
 | `Placement::fast` | `FastMemory`: large, touched every sample. | AHB SRAM1/2 (`.ram1_clear`, 256 KB) |
 | `Placement::large` | `LargeMemory`: large, any RAM. | AXI SRAM (`.bss`, 512 KB) |
 

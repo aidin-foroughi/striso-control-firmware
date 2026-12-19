@@ -8,9 +8,7 @@
 #                           against transcripts (tests/transcripts), the API
 #   ctest -L virtual        runs them
 
-# STRISO_VIRTUAL_STRISY: the strisy-only image (the firmware's VOICE=strisy, every other engine a
-# module installed into a slot); off: VOICE=all, the image the board runs
-option(STRISO_VIRTUAL_STRISY "virtual board: the strisy-only image (every other engine from a package in a slot)" OFF)
+# The image the board runs: strisy built in, every other engine a module installed into a slot.
 set(_fw "${PROJECT_SOURCE_DIR}/src")
 set(_gen "${CMAKE_CURRENT_BINARY_DIR}/generated")
 # ChibiOS' HAL code the board's USB stack runs on (buffer queues, the USB driver, memory streams)
@@ -21,10 +19,7 @@ if(NOT EXISTS "${_hal}/src/hal_buffers.c")
 endif()
 
 # the version string the board reports: the firmware's of the same image (cmake/StrisoVersion.cmake)
-set(_voice_suffix "_all")
-if(STRISO_VIRTUAL_STRISY)
-  set(_voice_suffix "")
-endif()
+set(_voice_suffix "")
 include(StrisoVersion)
 add_custom_target(striso_virtual_fwversion
   COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}" "-DOUT=${_gen}/fwversion.h" "-DSUFFIX=${_voice_suffix}"
@@ -91,10 +86,6 @@ target_include_directories(striso_virtual
     "${AWVA_DIR}/sdk/include"
     "${STRISO_DEFAULTS_DIR}"
     "${_gen}")
-# as the firmware build (cmake/StrisoFirmware.cmake) for VOICE=all with the C++ engines
-if(NOT STRISO_VIRTUAL_STRISY)
-  target_compile_definitions(striso_virtual PRIVATE SYNTH_VOICE_ALL)
-endif()
 target_compile_definitions(striso_virtual PRIVATE STRISO_VIRTUAL_BUILD SYNTH_ENGINE_STRISY
   STRISO_BANK2_WRITES=1 CORTEX_USE_FPU=TRUE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS
   ${STRISO_BOARD_COMPONENT}) # (the built-in engines as the board's: embedded components)

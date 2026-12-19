@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # A release dry run on this PC: builds what CI publishes for a tag v* (.github/workflows/firmware.yml),
 # with the same scripts and tests, into dist/ (or DIST), the parts a Windows PC makes:
-#   striso_control_<fw version>.uf2        VOICE=strisy (the default firmware)
-#   striso_control_<fw version>_all.uf2    VOICE=all
+#   striso_control_<fw version>.uf2        the firmware (strisy built in, every awva engine a module)
 #   striso_virtual-<version>-windows-x64.zip
 #   SHA256SUMS
 # (CI adds striso_virtual-<version>-macos-universal.zip, from UNIVERSAL=1 tools/virtual.sh and
@@ -67,15 +66,13 @@ if [ -n "$shallow" ]; then
 fi
 echo "  every checkout with submodules has fetch-depth: 0"
 
-for voice in all strisy; do
-  step "firmware VOICE=$voice"
-  "$HERE/build.sh" VOICE="$voice"
-  if [ "$tests" = 1 ]; then
-    # shellcheck disable=SC2016 # expanded in the container
-    in_docker bash -c 'cmake --build --preset firmware --target target_renders && ctest --preset firmware -j"$(nproc)"'
-  fi
-  "$HERE/package.sh" uf2 "$dist"
-done
+step "firmware"
+"$HERE/build.sh"
+if [ "$tests" = 1 ]; then
+  # shellcheck disable=SC2016 # expanded in the container
+  in_docker bash -c 'cmake --build --preset firmware --target target_renders && ctest --preset firmware -j"$(nproc)"'
+fi
+"$HERE/package.sh" uf2 "$dist"
 
 step "virtual board"
 if [ "$tests" = 1 ]; then "$HERE/virtual.sh" all; else "$HERE/virtual.sh" build; fi

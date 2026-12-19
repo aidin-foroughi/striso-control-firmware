@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <regex>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -141,15 +142,15 @@ TEST_CASE("presets: StcJ lists every voice as a factory preset, then the store's
 	CHECK(l.back() == "J end " + std::to_string(v.size()));
 	CHECK(id_of(b, "va", "pad") == 0x8000 + 256 * 1 + 1); // (va is engine 1, pad its preset 1)
 	CHECK(lines(b.cmd("j" + le16(1))) == std::vector<std::string>{"j err no preset 1"});
-	// a factory preset's text: its file, as compiled in
+	// a factory preset's text: its file, as the module has it (with the module's version)
 	const std::vector<std::string> pad = lines(b.cmd("j" + le16(0x8101), 60));
 	const std::string want = file("va/01-pad.preset.json");
 	REQUIRE(pad.size() > 2);
-	CHECK(pad.front() == "j 33025 " + std::to_string(want.size()));
 	CHECK(pad.back() == "j end");
 	std::string joined;
 	for (size_t i = 1; i + 1 < pad.size(); i++) joined += pad[i] + "\n";
-	CHECK(joined == want);
+	CHECK(pad.front() == "j 33025 " + std::to_string(joined.size()));
+	CHECK(std::regex_replace(joined, std::regex("\"version\": \"[^\"]*\", "), "") == want);
 	CHECK(lines(b.cmd("j" + le16(0x8000))) == std::vector<std::string>{"j err no text 32768"}); // (strisy: no presets)
 	CHECK(lines(b.cmd("j" + le16(0xfff0))) == std::vector<std::string>{"j err no preset 65520"});
 	for (const Listed& e : listed(b)) CHECK(e.description.empty());

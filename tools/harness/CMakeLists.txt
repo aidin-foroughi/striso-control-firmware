@@ -2,8 +2,7 @@
 # and a performance compiled in, with the renderers' flags (-O2 -ffp-contract=off). The engine
 # renders themselves are the SDK's (sdk/: awva_render, render_custom; tools/harness/render_strisy.sh).
 #   fx_test        strisy, performance.h
-#   fx_test_va     va, perf_fx.h
-#   fx_custom      AWVA_RENDER_VOICE / _PERF / _PERF_DIR / _FLAGS (sdk/CMakeLists.txt; fx_test.sh)
+#   fx_custom      AWVA_RENDER_VOICE (an engine built in: strisy) / _PERF / _PERF_DIR / _FLAGS (sdk/CMakeLists.txt; fx_test.sh)
 #   render_wavs    a WAV of every engine's default performance: build/<preset>/renders/<engine>.wav
 #   keys_ctl       a key stream as an awva_render controls file; key_ctls: every one of keys/
 
@@ -19,8 +18,7 @@ function(striso_add_fx_test target)
 endfunction()
 
 striso_add_fx_test(fx_test VOICE strisy PERF performance.h)
-striso_add_fx_test(fx_test_va VOICE va PERF perf_fx.h)
-if(AWVA_RENDER_VOICE IN_LIST AWVA_ENGINES)
+if(AWVA_RENDER_VOICE IN_LIST STRISO_BUILT_IN_ENGINES)
   separate_arguments(_custom_flags UNIX_COMMAND "${AWVA_RENDER_FLAGS}")
   striso_add_fx_test(fx_custom VOICE ${AWVA_RENDER_VOICE} PERF ${AWVA_RENDER_PERF}
     PERF_DIR ${AWVA_RENDER_PERF_DIR} OPTIONS ${_custom_flags})

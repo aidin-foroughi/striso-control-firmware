@@ -1,7 +1,7 @@
 // The sound presets of a loaded engine (a package's, installed into a slot): the same commands,
 // the same store, the engine reached through its component (load_preset, save_preset; a factory
-// preset's text from a fresh instance of it). modal2 (loaded/modal2.cpp) is the modal engine as a
-// component under its own id, so a loaded engine's results compare with the compiled-in modal's.
+// preset's text from a fresh instance of it). modal2 (fixtures/nsc_renamed.cpp) is the modal engine's
+// component under its own id, installed next to modal's own package, so the two compare.
 // With STRISO_SAX_PACKAGE set (the sax's engine package, a .awvapkg file), the same for the sax.
 #include <cstdint>
 #include <cstdlib>
@@ -105,25 +105,24 @@ std::string replace(std::string s, const std::string& a, const std::string& b) {
 } // namespace
 
 TEST_CASE("presets of a loaded engine: listed from its descriptor, its texts from the component") {
-	const test_packages::Store st{"modal2"};
+	const test_packages::Store st{"modal", "modal2"};
 	vt::Board b = loaded(st);
-	vt::Board plain;
-	// modal2's factory presets after the compiled-in ones, as modal's
+	// modal2's factory presets after modal's (its slot after modal's), as modal's
 	for (const char* t : {"vibraphone", "marimba", "glockenspiel", "bell", "kalimba", "wine glass"}) {
 		CAPTURE(t);
-		CHECK(id_of(b, "modal2", t) != 0);
-		CHECK(id_of(b, "modal", t) == id_of(plain, "modal", t));
+		CHECK(id_of(b, "modal", t) != 0);
+		CHECK(id_of(b, "modal2", t) == id_of(b, "modal", t) + 256);
 	}
-	// a factory text: the component's own at that preset, the compiled-in one's values
+	// a factory text: the component's own at that preset, modal's values
 	const std::string m2 = text_of(b, id_of(b, "modal2", "marimba"));
-	const std::string m = text_of(plain, id_of(plain, "modal", "marimba"));
+	const std::string m = text_of(b, id_of(b, "modal", "marimba"));
 	CHECK(m2.find("\"id\": \"modal2\"") != std::string::npos);
 	CHECK(m2.find("\"title\": \"marimba\"") != std::string::npos);
 	CHECK(m2.substr(m2.find("\"params\"")) == m.substr(m.find("\"params\"")));
 }
 
 TEST_CASE("presets of a loaded engine: opened, saved, loaded back, bit for bit as through the component") {
-	const test_packages::Store st{"modal2"};
+	const test_packages::Store st{"modal", "modal2"};
 	vt::Board b = loaded(st);
 	const uint16_t fid = id_of(b, "modal2", "kalimba");
 	REQUIRE(fid != 0);
@@ -158,7 +157,7 @@ TEST_CASE("presets of a loaded engine: opened, saved, loaded back, bit for bit a
 }
 
 TEST_CASE("presets of a loaded engine: another version's preset by name, the report as for a compiled-in one") {
-	const test_packages::Store st{"modal2"};
+	const test_packages::Store st{"modal", "modal2"};
 	vt::Board b = loaded(st);
 	std::string t = text_of(b, id_of(b, "modal2", "bell"));
 	t = replace(t, "\"level\": ", "\"retired\": 1,\n    \"level\": ");
@@ -171,8 +170,8 @@ TEST_CASE("presets of a loaded engine: another version's preset by name, the rep
 	CHECK(o[2] == "O skipped retired");
 }
 
-TEST_CASE("presets keep their heroes: a preset's own heroes on StcH and in a save, compiled-in and loaded") {
-	const test_packages::Store st{"modal2"};
+TEST_CASE("presets keep their heroes: a preset's own heroes on StcH and in a save, from two slots") {
+	const test_packages::Store st{"modal", "modal2"};
 	vt::Board b = loaded(st);
 	for (const char* engine : {"modal", "modal2"}) {
 		CAPTURE(engine);

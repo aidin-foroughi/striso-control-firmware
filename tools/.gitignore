@@ -3,7 +3,7 @@
 __pycache__/
 *.pyc
 
-# build and review logs (build.sh, review_voice.sh, bench_opt.sh)
+# build logs (build.sh, bench_opt.sh)
 .last_*.log
 .review_*.log
 *.log

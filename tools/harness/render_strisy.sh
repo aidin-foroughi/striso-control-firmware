@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# Render a scripted performance through a C++ voice engine on the host, with extra compiler flags
+# Render a scripted performance through strisy (the firmware's C++ engine) on the host, with extra compiler flags
 # (CMake target render_custom: sdk/tools/awva_render.cpp with one engine and the performance
 # compiled into the same file; built and run in Docker). For renders without extra flags the plain
 # renderer is simpler: build/host/sdk/awva_render --engine <name> --perf <name> --wav <file>.
-# Usage: [FW_DIR=<checkout>] [VOICE=<name>] [PERF=<header>] tools/harness/render_strisy.sh <out-name> [compiler flags] [renderer options...]
+# Usage: [FW_DIR=<checkout>] [PERF=<header>] tools/harness/render_strisy.sh <out-name> [compiler flags] [renderer options...]
 #   FW_DIR: firmware checkout, relative to the current directory or absolute (default: this
 #     repository; e.g. FW_DIR=../worktrees/fw-bowed from the repository root)
-#   VOICE: voice engine voice_<name>.h (default: strisy.h)
 #   PERF: performance header (default performance.h), looked up in this tools/harness directory
 #     first, so a perf_<voice>.h next to this script works for any FW_DIR
 #   compiler flags: e.g. "-DNV=10" (one argument, as before)
@@ -23,12 +22,12 @@ FLAGS="${1:-}"; [ $# -gt 0 ] && shift
 mkdir -p "$HERE/out"
 MOUNTS+=(-v "$(_winpath "$HERE"):/perf:ro" -v "$(_winpath "$HERE/out"):/out")
 # one build directory per configuration, so renders of different engines can run in parallel
-KEY="$(printf '%s|%s|%s' "${VOICE:-strisy}" "${PERF:-performance.h}" "$FLAGS" | (sha256sum 2>/dev/null || shasum -a 256) | cut -c1-10)"
+KEY="$(printf '%s|%s|%s' "strisy" "${PERF:-performance.h}" "$FLAGS" | (sha256sum 2>/dev/null || shasum -a 256) | cut -c1-10)"
 q() { [ $# -eq 0 ] || printf "'%s' " "${@//\'/\'\\\'\'}"; }
 in_docker bash -c "set -e
 B=build/render-$KEY
-cmake --preset host -B \$B -DAWVA_RENDER_VOICE=${VOICE:-strisy} -DAWVA_RENDER_PERF=${PERF:-performance.h} \
+cmake --preset host -B \$B -DAWVA_RENDER_VOICE=strisy -DAWVA_RENDER_PERF=${PERF:-performance.h} \
   -DAWVA_RENDER_PERF_DIR=/perf $(q "-DAWVA_RENDER_FLAGS=$FLAGS") > /tmp/configure.log 2>&1 || { cat /tmp/configure.log; exit 1; }
 cmake --build \$B --target render_custom > /tmp/build.log 2>&1 || { cat /tmp/build.log; exit 1; }
-\$B/sdk/render_custom --engine ${VOICE:-strisy} --perf custom --out /out/$NAME.f32 $(q "$@") > /dev/null
+\$B/sdk/render_custom --engine strisy --perf custom --out /out/$NAME.f32 $(q "$@") > /dev/null
 "

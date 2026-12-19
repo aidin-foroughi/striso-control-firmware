@@ -4,13 +4,13 @@
 #                        for bit against the host goldens (tests/golden/renders.txt)
 #   virtual.protocol.*   console sessions against transcripts (tests/transcripts)
 #   virtual.midi in: *   MIDI note input through sv_midi_write (sounds, falls silent, no echo)
-# With STRISO_VIRTUAL_STRISY (the strisy-only image, virtual/CMakeLists.txt) only the renders:
-# every engine but strisy installed from its package into a slot store the board boots on
-# (stores/<engine>.store), every preset bit for bit against its host golden, and the switches;
-# the doctest suite is the VOICE=all board's.
+# The board is the image the board runs: strisy built in, every other engine a module installed
+# from its package into a slot. Every board of the tests boots on a slot store: by default a copy of
+# stores/factory.store, the board's own install (the awva engines in STRISO_VIRTUAL_MODULES' order,
+# slots 0..9: the voice list strisy, va, ... as the board lists it); a test that wants another one
+# makes its own (test_packages.h). The renders boot on a store of their engine alone.
 include("${PROJECT_SOURCE_DIR}/third_party/doctest/cmake/doctest.cmake")
 
-if(NOT STRISO_VIRTUAL_STRISY)
 add_executable(striso_virtual_tests main.cpp test_api.cpp test_message_path.cpp test_protocol.cpp test_midi_in.cpp test_midi_shell.cpp test_state.cpp test_ump_in.cpp test_usb_midi2.cpp test_external_engines.cpp test_presets.cpp test_presets_loaded.cpp test_voice_keys.cpp test_module_slots.cpp)
 target_include_directories(striso_virtual_tests PRIVATE
   "${PROJECT_SOURCE_DIR}/third_party/doctest"
@@ -24,7 +24,7 @@ target_compile_definitions(striso_virtual_tests PRIVATE
   "NSC_COMPONENT_DIR=\"${AWVA_COMPONENT_DIR}\""
   "AWVA_PRESETS_DIR=\"${AWVA_DIR}/presets\"")
 add_dependencies(striso_virtual_tests nsc_components)
-target_link_libraries(striso_virtual_tests PRIVATE striso_virtual awva::dsp awva_sdk awva_performances awva_engine_strisy awva_host_options)
+target_link_libraries(striso_virtual_tests PRIVATE striso_virtual awva::dsp awva_sdk awva_performances awva_engines awva_host_options)
 target_compile_options(striso_virtual_tests PRIVATE -O2 -ffp-contract=off)
 target_compile_definitions(striso_virtual_tests PRIVATE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
 if(APPLE)
@@ -33,7 +33,6 @@ endif()
 # next to the library (Windows finds DLLs there)
 set_target_properties(striso_virtual_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")
 doctest_discover_tests(striso_virtual_tests TEST_PREFIX "virtual." PROPERTIES LABELS virtual)
-endif()
 
 # the renderer of virtual.render.* and virtual.switch.* (below, after the packages)
 add_executable(virtual_render virtual_render.cpp perf_default.cpp)
@@ -106,12 +105,12 @@ function(_test_package name target)
     DEPENDS ${target} nsc_manifest "${_pack}" ${A_MANIFEST} VERBATIM)
   set(_pkgs ${_pkgs} "${_pkgdir}/${name}.awvapkg" PARENT_SCOPE)
 endfunction()
-# the engines the board has as modules (every awva engine but these two, a test's own, is
-# rendered through the board: virtual.render.*), and the reed, only loaded in the voice-key tests:
-# each from awva's package library (awva_add_package_library: the MIDI sizes packages are built
-# with, the board's)
-set(STRISO_VIRTUAL_MODULES va modal bowed wind ep brass accordion clarinet)
-foreach(v IN LISTS STRISO_VIRTUAL_MODULES ITEMS reed)
+# the engines the board has as modules, in the order the board's install puts them into its slots
+# (tools/striso.py install-modules): every one rendered through the board (virtual.render.*), each
+# from awva's package library (awva_add_package_library: the MIDI sizes packages are built with, the
+# board's)
+set(STRISO_VIRTUAL_MODULES va modal bowed wind ep brass accordion clarinet reed sine)
+foreach(v IN LISTS STRISO_VIRTUAL_MODULES)
   if(EXISTS "${AWVA_DIR}/presets/${v}")
     _test_package(${v} package_lib_${v} PRESETS "${AWVA_DIR}/presets/${v}") # (its preset files, into the slot)
   else()
@@ -139,22 +138,20 @@ add_custom_command(OUTPUT "${_pkgdir}/bowed_presets.awvapkg"
           --label "bowed presets" --presets "${AWVA_DIR}/presets/bowed"
   DEPENDS "${_pack}" VERBATIM)
 list(APPEND _pkgs "${_pkgdir}/bowed_presets.awvapkg")
-# a loaded engine no compiled-in one shadows, for the preset tests: modal as a component named
-# modal2 (its declared defaults are modal's, measured by awva_defaults as for every component)
-set(_modal2_gen "${CMAKE_CURRENT_BINARY_DIR}/modal2_generated")
-file(MAKE_DIRECTORY "${_modal2_gen}")
-add_custom_command(OUTPUT "${_modal2_gen}/defaults_modal.h" COMMAND awva_defaults modal "${_modal2_gen}/defaults_modal.h"
-  DEPENDS awva_defaults VERBATIM)
-add_library(modal2 SHARED loaded/modal2.cpp "${_modal2_gen}/defaults_modal.h")
-target_link_libraries(modal2 PRIVATE nsc_options)
-target_include_directories(modal2 PRIVATE "${_modal2_gen}")
-target_compile_definitions(modal2 PRIVATE ${_board_midi})
-set_target_properties(modal2 PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON
-  LIBRARY_OUTPUT_DIRECTORY "${_pkgdir}/lib" RUNTIME_OUTPUT_DIRECTORY "${_pkgdir}/lib")
-if(APPLE)
-  target_link_options(modal2 PRIVATE -Wl,-exported_symbol,_nsc_entry)
-endif()
-_test_package(modal2 modal2)
+# the fixtures under another id (fixtures/nsc_renamed.cpp: the base library's own code): modal2, a
+# modal no other engine shadows, for the preset tests; loadedva, the va's, for the voice-key tests
+function(_renamed name base id title short colour)
+  add_library(${name} SHARED fixtures/nsc_renamed.cpp)
+  target_include_directories(${name} PRIVATE "${AWVA_DIR}/component/include")
+  target_compile_definitions(${name} PRIVATE "NSC_FIXTURE_BASE=\"$<TARGET_FILE:${base}>\"" "NSC_FIXTURE_ID=\"${id}\""
+    "NSC_FIXTURE_NAME=\"${title}\"" "NSC_FIXTURE_SHORT=\"${short}\"" NSC_FIXTURE_COLOUR=${colour})
+  target_link_libraries(${name} PRIVATE ${CMAKE_DL_LIBS})
+  add_dependencies(${name} ${base})
+  set_target_properties(${name} PROPERTIES PREFIX "" OUTPUT_NAME ${id}
+    LIBRARY_OUTPUT_DIRECTORY "${_pkgdir}/lib" RUNTIME_OUTPUT_DIRECTORY "${_pkgdir}/lib")
+endfunction()
+_renamed(nsc_fixture_modal2 package_lib_modal modal2 "Modal (loaded)" mdl2 0x001840)
+_test_package(modal2 nsc_fixture_modal2)
 # Stce's fixtures (test_external_engines.cpp): a library of another engine ABI, one without
 # nsc_entry; their packages say the host's ABI (nsc.h's NSC_ABI: they install), the libraries
 # refuse at the load
@@ -186,30 +183,19 @@ add_custom_command(OUTPUT "${_pkgdir}/junk.awvapkg"
           --manifest "${CMAKE_CURRENT_BINARY_DIR}/fixture_junk.json"
   DEPENDS "${_pack}" "${CMAKE_CURRENT_BINARY_DIR}/fixture_junk.json" VERBATIM) # (written when it changes: its ABI is nsc.h's)
 list(APPEND _pkgs "${_pkgdir}/junk.awvapkg")
-# the voice keys' engines (test_voice_keys.cpp): two that are only loaded, the reed and a fixture
-# of the va under another id (fixtures/nsc_renamed.cpp: the board-sized va library's own code)
-add_library(nsc_fixture_renamed SHARED fixtures/nsc_renamed.cpp)
-target_include_directories(nsc_fixture_renamed PRIVATE "${AWVA_DIR}/component/include")
-target_compile_definitions(nsc_fixture_renamed PRIVATE "NSC_FIXTURE_BASE=\"$<TARGET_FILE:package_lib_va>\"")
-target_link_libraries(nsc_fixture_renamed PRIVATE ${CMAKE_DL_LIBS})
-add_dependencies(nsc_fixture_renamed package_lib_va)
-set_target_properties(nsc_fixture_renamed PROPERTIES PREFIX "" OUTPUT_NAME loadedva
-  LIBRARY_OUTPUT_DIRECTORY "${_pkgdir}/lib" RUNTIME_OUTPUT_DIRECTORY "${_pkgdir}/lib")
+_renamed(nsc_fixture_renamed package_lib_va loadedva "Loaded VA" ldva 0x103040)
 _test_package(loadedva nsc_fixture_renamed)
 add_custom_target(virtual_test_packages ALL DEPENDS ${_pkgs})
-if(NOT STRISO_VIRTUAL_STRISY)
-  add_dependencies(striso_virtual_tests virtual_test_packages)
-  target_compile_definitions(striso_virtual_tests PRIVATE "NSC_PACKAGE_DIR=\"${_pkgdir}\"") # (the tag: test_packages.h)
-  target_include_directories(striso_virtual_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/synth" "${AWVA_DIR}/component/include")
-endif()
+add_dependencies(striso_virtual_tests virtual_test_packages)
+target_compile_definitions(striso_virtual_tests PRIVATE "NSC_PACKAGE_DIR=\"${_pkgdir}\"") # (the tag: test_packages.h)
+target_include_directories(striso_virtual_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/synth" "${AWVA_DIR}/component/include")
 
 # --- every engine and preset rendered through the board ----------------------------------------
 # virtual.render.<golden name>: the default performance and the key streams (and the two effects
-# renders) through the firmware's synth thread, each bit for bit against its host golden. On the
-# VOICE=all board the engines are compiled in; on the strisy-only one (STRISO_VIRTUAL_STRISY)
-# every engine but strisy is a module: its package installed into a slot store
-# (stores/<engine>.store, virtual_store: as Striso Live installs it) the board boots on
-# (virtual_render --store), so it plays as the board plays it.
+# renders) through the firmware's synth thread, each bit for bit against its host golden. Every
+# engine but strisy is a module: its package installed into a slot store (stores/<engine>.store,
+# virtual_store: as Striso Live installs it) the board boots on (virtual_render --store), so it
+# plays as the board plays it.
 add_executable(virtual_store virtual_store.cpp)
 target_link_libraries(virtual_store PRIVATE striso_virtual awva_host_options)
 set_target_properties(virtual_store PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")
@@ -252,7 +238,7 @@ endfunction()
 set(_entries 0) # the voice entries of the engines rendered: an engine without presets, or one preset
 foreach(v strisy ${STRISO_VIRTUAL_MODULES})
   set(st "")
-  if(STRISO_VIRTUAL_STRISY AND NOT v STREQUAL "strisy")
+  if(NOT v STREQUAL "strisy")
     _virtual_store(${v} ${v})
     set(st --store "${_stores}/${v}.store")
   endif()
@@ -284,13 +270,8 @@ foreach(v strisy ${STRISO_VIRTUAL_MODULES})
   endforeach()
 endforeach()
 _virtual_render(render.strisy.fx --voice strisy --perf default --fx)
-if(STRISO_VIRTUAL_STRISY)
-  _virtual_render(render.va.p5.fx --voice va --preset 5 --perf default --fx --store "${_stores}/va.store")
-  message(STATUS "virtual board: strisy built in, modules ${STRISO_VIRTUAL_MODULES}: ${_entries} voice entries rendered")
-else()
-  _virtual_render(render.va.p5.fx --voice va --preset 5 --perf default --fx)
-  message(STATUS "virtual board: VOICE=all (strisy ${STRISO_VIRTUAL_MODULES}): ${_entries} voice entries")
-endif()
+_virtual_render(render.va.p5.fx --voice va --preset 5 --perf default --fx --store "${_stores}/va.store")
+message(STATUS "virtual board: strisy built in, modules ${STRISO_VIRTUAL_MODULES}: ${_entries} voice entries rendered")
 
 # voice switching: an engine renders its golden after the board ran another preset or engine in
 # the same arenas (engine_init must leave nothing of what ran before), a module after a module
@@ -318,13 +299,10 @@ foreach(sw "strisy;-1;va;0" "va;0;va;1" "va;3;va;0" "modal;0;modal;1" "modal;2;e
     endif()
   endforeach()
   string(REPLACE ";" "_" sname "${es}")
-  set(st "")
-  if(STRISO_VIRTUAL_STRISY)
-    if(NOT "${_stores}/${sname}.store" IN_LIST _store_files)
-      _virtual_store(${sname} ${es})
-    endif()
-    set(st --store "${_stores}/${sname}.store")
+  if(NOT "${_stores}/${sname}.store" IN_LIST _store_files)
+    _virtual_store(${sname} ${es})
   endif()
+  set(st --store "${_stores}/${sname}.store")
   string(REPLACE ":" "_p" fname "${from}")
   if(DEFINED "_vgolden_${g}")
     add_test(NAME virtual.switch.${v}.p${p}.from_${fname} COMMAND virtual_render --voice ${v} ${parg} --perf default
@@ -332,11 +310,12 @@ foreach(sw "strisy;-1;va;0" "va;0;va;1" "va;3;va;0" "modal;0;modal;1" "modal;2;e
     set_tests_properties(virtual.switch.${v}.p${p}.from_${fname} PROPERTIES LABELS "virtual;virtual_render")
   endif()
 endforeach()
-if(STRISO_VIRTUAL_STRISY)
-  add_custom_target(virtual_stores ALL DEPENDS ${_store_files})
-else()
-  # the VOICE=all board's voice list (test_api, test_state)
-  list(LENGTH STRISO_VIRTUAL_MODULES _engines)
-  math(EXPR _engines "${_engines} + 1")
-  target_compile_definitions(striso_virtual_tests PRIVATE AWVA_ENGINE_ENTRIES=${_entries} AWVA_ENGINE_ENGINES=${_engines})
-endif()
+# the factory store: the board's install, every module in STRISO_VIRTUAL_MODULES' order (slots 0..9)
+_virtual_store(factory ${STRISO_VIRTUAL_MODULES})
+add_custom_target(virtual_stores ALL DEPENDS ${_store_files})
+add_dependencies(striso_virtual_tests virtual_stores)
+# the board's voice list with the factory store (test_api, test_state): strisy, then every module's
+list(LENGTH STRISO_VIRTUAL_MODULES _engines)
+math(EXPR _engines "${_engines} + 1")
+target_compile_definitions(striso_virtual_tests PRIVATE AWVA_ENGINE_ENTRIES=${_entries} AWVA_ENGINE_ENGINES=${_engines}
+  "STRISO_FACTORY_STORE=\"${_stores}/factory.store\"")

@@ -1,5 +1,5 @@
-# Target renders (preset firmware; added by src/CMakeLists.txt): every engine compiled for the
-# board's CPU with the synth DSP's flags (STRISO_SYNTH_OPT, FPU, LTO: the flags of
+# Target renders (preset firmware; added by src/CMakeLists.txt): the engine built in (strisy) compiled
+# for the board's CPU with the synth DSP's flags (STRISO_SYNTH_OPT, FPU, LTO: the flags of
 # synth_strisy.cpp) and run on QEMU's mps2-an500 (Cortex-M7 + FPv5-D16). The host renders use the
 # host compiler, so they can't show what an arm toolchain change does to the board's arithmetic;
 # these can. ctest -L target_render: finite, peak <= 8, and the golden checksum
@@ -13,7 +13,7 @@ set(_tr_flags ${_mcflags} ${_opt_synth}
   "$<$<COMPILE_LANGUAGE:CXX>:-std=gnu++20;-fno-exceptions;-fno-rtti>" "$<$<COMPILE_LANGUAGE:C>:-std=gnu17>")
 set(_targets "")
 
-foreach(v IN LISTS AWVA_ENGINES)
+foreach(v IN LISTS STRISO_BUILT_IN_ENGINES)
   add_executable(target_render_${v} "${_dir}/render_target.cpp" "${_dir}/startup.c")
   awva_engine_defines(defs ${v})
   target_compile_definitions(target_render_${v} PRIVATE ${defs})
@@ -92,7 +92,7 @@ add_custom_target(target_renders DEPENDS ${_targets})
 # instruction counts per block of the engine and the master effects (tools/target_render/profile.sh):
 # target_profile_<voice>, the same renderer with -DTARGET_PROFILE -DTARGET_FX
 set(_ptargets "")
-foreach(v IN LISTS AWVA_ENGINES)
+foreach(v IN LISTS STRISO_BUILT_IN_ENGINES)
   add_executable(target_profile_${v} "${_dir}/render_target.cpp" "${_dir}/startup.c")
   awva_engine_defines(defs ${v})
   target_compile_definitions(target_profile_${v} PRIVATE ${defs} TARGET_PROFILE TARGET_FX)
@@ -129,7 +129,7 @@ set_tests_properties(target.key_path PROPERTIES LABELS target_render TIMEOUT 900
 add_test(NAME target.switch_block COMMAND "${QEMU_SYSTEM_ARM}" -M mps2-an500 -nographic -monitor none -serial none
   -icount shift=0 -semihosting-config "enable=on,target=native,arg=switch_block" -kernel "$<TARGET_FILE:target_switch_block>")
 set_tests_properties(target.switch_block PROPERTIES LABELS target_render TIMEOUT 900
-  PASS_REGULAR_EXPRESSION "switch clarinet start [0-9]+ process [0-9]+ block [0-9]+")
+  PASS_REGULAR_EXPRESSION "switch strisy start [0-9]+ process [0-9]+ block [0-9]+")
 
 set(_golden_file "${PROJECT_SOURCE_DIR}/tests/golden/target_renders.txt")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_golden_file}")
@@ -142,7 +142,7 @@ if(EXISTS "${_golden_file}")
   endforeach()
 endif()
 
-foreach(v IN LISTS AWVA_ENGINES)
+foreach(v IN LISTS STRISO_BUILT_IN_ENGINES)
   set(np "${AWVA_ENGINE_${v}_PRESETS}")
   set(presets -1)
   if(np)

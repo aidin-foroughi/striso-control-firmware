@@ -1,9 +1,9 @@
 // The firmware's message path: the key streams (tools/harness/keys) injected where the key
 // scanner sends them (sv_inject_key: event_send, the control thread, synth_message, synth_control's
 // voice allocation, pitch, sensitivities), rendered by the board's synth thread. The controls the
-// engine got each block (the board's controls tap) are then replayed on the same engine compiled
-// here, straight through its contract (awva::VoiceEngine), as the host renderers drive it:
-// its output must be the board's, bit for bit.
+// engine got each block (the board's controls tap) are then replayed on the same engine here,
+// straight, as the host renderers drive it (the SDK's registry: strisy compiled in, an awva engine
+// its component; on the board a module in a slot): its output must be the board's, bit for bit.
 // So the DSP on the board's path is exactly the DSP the goldens check; what differs from the
 // goldens' key-stream renders is only how controls come from keys (the renderers' stand-in for
 // synth_control, key_stream.h, against synth_control itself), shown as a message.
@@ -16,13 +16,7 @@
 
 #include "board.h"
 #include "doctest/doctest.h"
-#include "awva/engines/bowed.h"
-#include "awva/engines/brass.h"
-#include "awva/engines/ep.h"
-#include "awva/engines/modal.h"
-#include "striso_dsp/engines/strisy.h"
-#include "awva/engines/va.h"
-#include "awva/engines/wind.h"
+#include "awva_sdk/engines.h"
 #include "key_stream.h"
 
 namespace {
@@ -77,11 +71,12 @@ BoardRender render_keys(const std::string& engine, const std::vector<Row>& rows,
 }
 
 // the same engine, straight, on the board's controls (its first preset, as the board's entry)
-template <class E> std::vector<float> replay(const BoardRender& br) {
-	static E e;
-	static awva::Memory<E> mem;
-	e.init(mem.stream, mem.bulk, SR, NV);
-	if (E::num_presets() > 0) e.set_preset(0);
+std::vector<float> replay(const std::string& engine, const BoardRender& br) {
+	const awva::sdk::EngineEntry* entry = awva::sdk::find_engine(engine);
+	REQUIRE(entry != nullptr);
+	awva::sdk::Engine e(*entry);
+	e.init(SR, NV);
+	if (e.num_presets() > 0) e.set_preset(0);
 	const size_t nblocks = br.engine.size() / BLOCK;
 	std::vector<float> out(br.engine.size());
 	awva::NoteControls vc[NV];
@@ -148,12 +143,12 @@ std::string compare_harness(const std::string& rec, const BoardRender& br) {
 	return s;
 }
 
-template <class E> void check_engine(const std::string& engine, const std::string& rec) {
+void check_engine(const std::string& engine, const std::string& rec) {
 	const std::vector<Row> rows = striso::keys::read_rows(rec.c_str());
 	REQUIRE(!rows.empty());
 	const double seconds = std::fmin(rows.back().t - rows.front().t + 2.0, 20.0);
 	const BoardRender br = render_keys(engine, rows, seconds);
-	const std::vector<float> ref = replay<E>(br);
+	const std::vector<float> ref = replay(engine, br);
 	size_t diff = 0;
 	float peak = 0;
 	for (size_t i = 0; i < ref.size(); i++) {
@@ -175,7 +170,7 @@ const std::string legato = std::string(STRISO_KEYS_DIR) + "/legato.csv";
 
 #define ENGINE_CASE(ns) \
 	TEST_CASE("message path: key streams through the firmware, " #ns " is the straight engine bit for bit") { \
-		for (const std::string& rec : {staccato, legato}) check_engine<awva::engines::ns>(#ns, rec); \
+		for (const std::string& rec : {staccato, legato}) check_engine(#ns, rec); \
 	}
 
 ENGINE_CASE(strisy)
@@ -185,3 +180,7 @@ ENGINE_CASE(bowed)
 ENGINE_CASE(wind)
 ENGINE_CASE(ep)
 ENGINE_CASE(brass)
+ENGINE_CASE(accordion)
+ENGINE_CASE(clarinet)
+ENGINE_CASE(reed)
+ENGINE_CASE(sine)

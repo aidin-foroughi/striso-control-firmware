@@ -120,7 +120,7 @@ The firmware is a CMake project (CMake 3.25 or newer, presets in `CMakePresets.j
 
 ```sh
 git submodule update --init
-tools/build.sh VOICE=all          # all voices; VOICE=strisy (default) or VOICE=<name> builds one
+tools/build.sh                    # strisy built in; awva's engines are modules (tools/striso.py install-modules)
 tools/striso.py flash build/firmware/striso_control.uf2
 ```
 
@@ -132,16 +132,16 @@ The build checks the firmware. If a check fails, the build fails and no `.uf2` i
 - the synth thread's stack is large enough (a call-graph check);
 - the load address is right.
 
-The version string the board reports is `<commit date>_<git describe>[_<voice>]`, e.g. `2026-10-23_v2.2.4-80-gf36b997_all`. `tools/striso.py flash` checks it after flashing.
+The version string the board reports is `<commit date>_<git describe>`, e.g. `2026-12-19_v2.2.4-120-gabc1234`. `tools/striso.py flash` checks it after flashing.
 
 Without Docker you need cmake, ninja, the arm-none-eabi toolchain, python3 and git, plus faust for the Faust engine:
 
 ```sh
-cmake --preset firmware -DSTRISO_VOICE=all && cmake --build --preset firmware
-make VOICE=all                    # the same, through the thin Makefile wrapper (also prog_*, gdb)
+cmake --preset firmware && cmake --build --preset firmware
+make                              # the same, through the thin Makefile wrapper (also prog_*, gdb)
 ```
 
-CMake options: `STRISO_VOICE` (strisy, all, or a name), `STRISO_SYNTH_ENGINE` (strisy, faust), `STRISO_SYNTH_OPT`/`STRISO_SYNTH_LTO` (flags of the synth DSP file), `STRISO_FAUST_REGENERATE`, `STRISO_USB_AUDIO_PRE_VOLUME`, `STRISO_KERNEL_STATS` (ChibiOS lock-section statistics for `StcU`, on by default), `STRISO_LISTING`. Every build exports `compile_commands.json` for clangd and IDEs.
+CMake options: `STRISO_SYNTH_ENGINE` (strisy, faust), `STRISO_SYNTH_OPT`/`STRISO_SYNTH_LTO` (flags of the synth DSP file), `STRISO_FAUST_REGENERATE`, `STRISO_USB_AUDIO_PRE_VOLUME`, `STRISO_KERNEL_STATS` (ChibiOS lock-section statistics for `StcU`, on by default), `STRISO_LISTING`. Every build exports `compile_commands.json` for clangd and IDEs.
 
 ### Tests
 
@@ -150,9 +150,9 @@ tools/test.sh                     # host tests (ctest --preset host), in Docker
 tools/test.sh host-asan           # the same under AddressSanitizer and UndefinedBehaviorSanitizer
 ```
 
-The host tests render every engine and preset on the PC: the default and stale-input performances and the firmware's scripted key streams (`tools/harness/keys`). They check that the output is finite, the peak is bounded and released voices fall silent. Each render is compared with a golden checksum (`tests/golden/renders.txt`), so any change to a voice's sound shows up. Unit tests (doctest) cover the live-parameter fuzz, the bowed engine's bounds, the config record format, the tuning math and `tools/striso.py`. The USB audio core has a simulation test.
+The host tests render every engine and preset on the PC: the default and stale-input performances and the firmware's scripted key streams (`tools/harness/keys`). They check that the output is finite, the peak is bounded and released voices fall silent. Each render is compared with a golden checksum (`tests/golden/renders.txt`), so any change to a voice's sound shows up. Unit tests (doctest) cover the live-parameter fuzz, the config record format, the tuning math and `tools/striso.py`. The USB audio core has a simulation test.
 
-`ctest --preset firmware` (after building the firmware and `--target target_renders`) checks the USB descriptors and the UF2. It also runs every engine compiled for the board's CPU under QEMU, as a Cortex-M7 with the board's FPU settings, and compares the output with `tests/golden/target_renders.txt`. That shows what a compiler change does to the board's arithmetic. The motion filter runs there too, against the old motion math, bit for bit (`target.motion`). After an intended change to the sound, `tools/update_goldens.sh` rewrites both golden files.
+`ctest --preset firmware` (after building the firmware and `--target target_renders`) checks the USB descriptors and the UF2. It also runs strisy compiled for the board's CPU, and every awva engine as the board's module (installed into a slot, relocated, opened in place), under QEMU, as a Cortex-M7 with the board's FPU settings, and compares the output with `tests/golden/target_renders.txt`. That shows what a compiler change does to the board's arithmetic. The motion filter runs there too, against the old motion math, bit for bit (`target.motion`). After an intended change to the sound, `tools/update_goldens.sh` rewrites both golden files.
 
 `tools/format.sh` (clang-format) and `tools/tidy.sh` (clang-tidy) cover our C++. CI (`.github/workflows/firmware.yml`) runs all of it on every push, with the virtual board's tests on Windows and macOS, and publishes a release for every `v*` tag (see Releases).
 
@@ -160,7 +160,7 @@ The host tests render every engine and preset on the PC: the default and stale-i
 
 ### Testing without the hardware: the virtual board
 
-`virtual/` builds the firmware's logic as a library for the PC, **striso_virtual** (`.dll`, `.dylib`, `.so`), from the board's own source files: `synth_control.cpp`, `synth_strisy.cpp` with every engine (as `VOICE=all`), the USB console and its protocol (`console.cpp`), the message path (`messaging.cpp`, `control_thread.cpp`), `config_store.cpp`, the LEDs (`led.cpp`) and the motion math (`motion_filter.cpp`). They run on a small ChibiOS/HAL stand-in (`virtual/hal`): the firmware's threads run one at a time by priority, in virtual time (the 2 kHz tick, the codec's 32-frame block interrupt, the 1 ms USB frame), so a run is deterministic. What only the hardware has is replaced (`virtual/board`): key and control messages are injected where the key scanner sends them, so the firmware's own `synth_message` path runs; motion where the sensor thread reads it; the USB bulk console is a pair of byte queues with exactly the board's protocol (`Stc` commands, Q writes, the S/s binary stream). StcB opens the bootloader's drive as a directory, and a UF2 written there is flashed into the virtual board's config. No firmware file is changed for it; the board build is the same.
+`virtual/` builds the firmware's logic as a library for the PC, **striso_virtual** (`.dll`, `.dylib`, `.so`), from the board's own source files: `synth_control.cpp`, `synth_strisy.cpp` as the board has it (strisy built in; every awva engine a module, from its package in a slot: the tests boot on a store of all of them, as the board's install leaves its slots), the USB console and its protocol (`console.cpp`), the message path (`messaging.cpp`, `control_thread.cpp`), `config_store.cpp`, the LEDs (`led.cpp`) and the motion math (`motion_filter.cpp`). They run on a small ChibiOS/HAL stand-in (`virtual/hal`): the firmware's threads run one at a time by priority, in virtual time (the 2 kHz tick, the codec's 32-frame block interrupt, the 1 ms USB frame), so a run is deterministic. What only the hardware has is replaced (`virtual/board`): key and control messages are injected where the key scanner sends them, so the firmware's own `synth_message` path runs; motion where the sensor thread reads it; the USB bulk console is a pair of byte queues with exactly the board's protocol (`Stc` commands, Q writes, the S/s binary stream). StcB opens the bootloader's drive as a directory, and a UF2 written there is flashed into the virtual board's config. No firmware file is changed for it; the board build is the same.
 
 ```sh
 tools/virtual.sh            # build and test natively (Windows: clang with Visual Studio's libraries; macOS: Xcode's clang)
@@ -185,15 +185,14 @@ A `v*` tag publishes a GitHub release (CI's `release` job, after every test has 
 
 | File | What |
 |---|---|
-| `striso_control_<version>.uf2` | the default firmware (strisy); `<version>` is what the board reports, e.g. `2026-10-24_v2.3.0-0-gabc1234` |
-| `striso_control_<version>_all.uf2` | the firmware with every voice engine (`VOICE=all`) |
+| `striso_control_<version>.uf2` | the firmware: strisy built in, every awva engine a module (`tools/striso.py install-modules`); `<version>` is what the board reports, e.g. `2026-12-19_v2.3.0-0-gabc1234` |
 | `striso_virtual-<tag>-windows-x64.zip` | the virtual board for Windows x64 (`striso_virtual.dll`); needs the Microsoft Visual C++ 2015-2022 runtime, 14.28 or later |
 | `striso_virtual-<tag>-macos-universal.zip` | the virtual board for macOS 11 and later, Apple silicon and Intel (`libstriso_virtual.dylib`, arm64 + x86_64) |
 | `SHA256SUMS` | `sha256sum -c SHA256SUMS` |
 
 Each zip holds the library, `striso_virtual.h`, `COPYING` and `manifest.json`: the release version, the firmware version and the C API version the library itself reports (`sv_firmware_version`, `sv_api_version`), its sha256, the commit, what it links and the minimum OS. Striso Live loads the virtual board at run time and does not ship it. The macOS library is built with `UNIVERSAL=1 tools/virtual.sh` and its tests run on both slices; `tools/package.sh` loads each slice and refuses a library that links anything outside the system.
 
-`tools/release_dryrun.sh` makes the Windows parts on a PC into `dist/`, with the same scripts and tests (`--no-tests` to skip them): both UF2s, the Windows zip and `SHA256SUMS`, then checks them (`tools/package.sh check`: the sums, every UF2 block, each zip against its manifest). Nothing is pushed or tagged.
+`tools/release_dryrun.sh` makes the Windows parts on a PC into `dist/`, with the same scripts and tests (`--no-tests` to skip them): the UF2, the Windows zip and `SHA256SUMS`, then checks them (`tools/package.sh check`: the sums, every UF2 block, each zip against its manifest). Nothing is pushed or tagged.
 
 ### Layout
 
@@ -203,7 +202,7 @@ Each zip holds the library, `striso_virtual.h`, `COPYING` and `manifest.json`: t
 | `src/drivers` | codec, key scanning (ADC), motion sensor and its filter, LEDs (the presenter over the PWM), aux jack (the JackDetector), serial MIDI |
 | `src/usb` | USB descriptors, bulk console, USB MIDI, USB audio |
 | `src/synth` | the synth thread and controls (`synth_strisy.cpp`, `synth_control.cpp`), the tuning math; `faust/` the Faust synth |
-| `dsp/include/striso_dsp` | the DSP library: strisy, the voice engines (`voice_<name>.h`), the master effects, and the engine contract every one of them keeps (`engine.h`, `engines/<name>.h`; [doc/engines.md](doc/engines.md)). Header only, C++20, no HAL |
+| `dsp/include/striso_dsp` | strisy (the engine built in) and its traits (`engines/strisy.h`, awva's contract: `engine.h`), header only, C++20, no HAL; the other engines are awva's, in Rust, board modules ([doc/engines.md](doc/engines.md)) |
 | `sdk` | the engines on the PC without the firmware: a library per engine, the contract test suite, `awva_render` (any engine and preset from a scripted performance, a key recording or a MIDI file to WAV), the MIDI/MPE host shell a plugin would wrap. Builds on its own: `cmake -S sdk -B build/sdk` |
 | `board`, `cfg`, `ld` | board definition, ChibiOS configuration, linker script |
 | `cmake` | toolchain file, ChibiOS integration (from its own make fragments), version, post-build checks |
@@ -223,13 +222,12 @@ In a checkout from before this layout, `git submodule update --init` puts the su
   - list and set live parameters (`params`, `set`) and select voices (`voice`);
   - save touch settings (`save-touch`);
   - flash safely (`flash`). It backs up first, refuses blocks outside the app region and health-checks the board after the reboot.
-- `tools/harness/`: the key streams the engines are rendered with (`keys/<name>.csv`, scripted by `make_keys.py`; `key_stream.h` makes a voice's controls of them, `keys_ctl` writes them as awva_render controls files); the scripted performances (`performance.h`, `perf_<name>.h`) are awva's. `build/host/sdk/awva_render --engine <name> --preset 2 --nv 10 --ctl build/host/keys/<name>.ctl --wav x.wav` renders one (its log names the engine, preset and input file), `VOICE=<name> tools/harness/render_strisy.sh <name> "<flags>"` with extra compiler flags. A test of the master effects (`fx_test.sh`, `fx_suite.sh`). `cmake --build --preset host --target render_wavs` writes a WAV of every engine.
+- `tools/harness/`: the key streams the engines are rendered with (`keys/<name>.csv`, scripted by `make_keys.py`; `key_stream.h` makes a voice's controls of them, `keys_ctl` writes them as awva_render controls files); the scripted performances (`performance.h`, `perf_<name>.h`) are awva's. `build/host/sdk/awva_render --engine <name> --preset 2 --nv 10 --ctl build/host/keys/<name>.ctl --wav x.wav` renders one (its log names the engine, preset and input file), `tools/harness/render_strisy.sh <name> "<flags>"` strisy with extra compiler flags. A test of the master effects (`fx_test.sh`, `fx_suite.sh`). `cmake --build --preset host --target render_wavs` writes a WAV of every engine.
 - `tools/target_render/`: the engines compiled for the board's CPU and run under QEMU (see Tests).
 - `tools/virtual.sh`: builds and tests the virtual board natively (see Testing without the hardware).
 - `tools/package.sh`, `tools/release_dryrun.sh`: the release files and a dry run of a release (see Releases). `tools/ctest_arch.py` runs a build's tests under a launcher (`arch -x86_64`). `tools/ci_ccache.sh`, `tools/ci_docker.sh`: CI's ccache and its runs in the build image.
 - `tools/build.sh`, `tools/test.sh`, `tools/update_goldens.sh`, `tools/format.sh`, `tools/tidy.sh`: run in Docker (see Building).
 - `tools/record_keys.py`: records the key stream from the board to CSV.
-- `tools/review_voice.sh`: builds and checks a voice engine before it may be flashed.
 - `tools/usbaudio/`: USB audio descriptor checks (UAC2), a simulation of the audio buffer and clock-rate matching (servo, latency per ring target), and a test-tone analyzer. On the board: `striso.py cmd U` prints the stream statistics, `cmd u` toggles a test tone, `cmd t096` sets the ring target (see [doc/usb_audio.md](doc/usb_audio.md)).
 
 ## Credits and licence

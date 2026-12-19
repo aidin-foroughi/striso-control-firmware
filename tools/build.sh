@@ -2,11 +2,10 @@
 # Build the Striso firmware in Docker: a thin wrapper around `cmake --preset <preset>` and
 # `cmake --build --preset <preset>` (see CMakePresets.json and README "Building").
 #
-# Usage: [FW_DIR=<checkout>] tools/build.sh [VOICE=<v>] [SYNTH_ENGINE=strisy|faust] [PRESET=<p>]
+# Usage: [FW_DIR=<checkout>] tools/build.sh [SYNTH_ENGINE=strisy|faust] [PRESET=<p>]
 #                                           [SYNTH_OPT="<flags>"] [SYNTH_LTO=yes|no]
 #                                           [-D<CMAKE_OPTION>=<value>...] [clean] [verbose]
-#   VOICE         strisy (default), all, or <name> for awva/dsp/include/awva/voice_<name>.h
-#   SYNTH_ENGINE  strisy (default: the C++ engines) or faust (synth.dsp)
+#   SYNTH_ENGINE  strisy (default: strisy built in, every awva engine a module) or faust (synth.dsp)
 #   PRESET        firmware (default, Release) or firmware-debug
 #   FW_DIR        firmware checkout, relative to the current directory or absolute (default: the
 #                 checkout these tools are in), e.g. FW_DIR=../worktrees/fw-bowed
@@ -19,11 +18,10 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 source "$HERE/docker_env.sh"
 
-PRESET=firmware VOICE=strisy ENGINE=strisy CLEAN=0 VERBOSE=""
+PRESET=firmware ENGINE=strisy CLEAN=0 VERBOSE=""
 DEFS=(-USTRISO_SYNTH_OPT -USTRISO_SYNTH_LTO)
 for a in "$@"; do
   case "$a" in
-    VOICE=*) VOICE="${a#VOICE=}" ;;
     SYNTH_ENGINE=*) ENGINE="${a#SYNTH_ENGINE=}" ;;
     PRESET=*) PRESET="${a#PRESET=}" ;;
     SYNTH_OPT=*) DEFS+=("-DSTRISO_SYNTH_OPT=${a#SYNTH_OPT=}") ;;
@@ -48,10 +46,9 @@ GITV="$(striso_git_version 2>/dev/null || true)"
 GITDEF=""; [ -z "$GITV" ] || GITDEF="-DSTRISO_GIT_VERSION=$GITV"
 # quote each argument for the shell in the container
 q() { printf "'%s' " "${@//\'/\'\\\'\'}"; }
-SUFFIX=""; [ "$VOICE" = strisy ] || SUFFIX="_$VOICE"
-echo "firmware version: ${GITV:-(from git at build time)}$SUFFIX"
+echo "firmware version: ${GITV:-(from git at build time)}"
 image_build_dir "build/$PRESET"
-in_docker bash -c "cmake --preset $PRESET -DSTRISO_VOICE=$VOICE -DSTRISO_SYNTH_ENGINE=$ENGINE \
+in_docker bash -c "cmake --preset $PRESET -DSTRISO_SYNTH_ENGINE=$ENGINE \
   $GITDEF $(q "${DEFS[@]}") > build/configure-$PRESET.log 2>&1 \
   || { cat build/configure-$PRESET.log; exit 1; }
   cmake --build --preset $PRESET $VERBOSE"
