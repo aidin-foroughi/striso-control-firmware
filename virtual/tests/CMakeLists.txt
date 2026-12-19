@@ -204,17 +204,36 @@ if(APPLE)
 endif()
 set(_stores "${CMAKE_CURRENT_BINARY_DIR}/stores")
 set(_store_files "")
+set(_store_names "")
+# a universal macOS build: a slot holds a library of one architecture, so each store is made once
+# per slice (<name>.store.arm64, <name>.store.x86_64, each by that slice of virtual_store: its own
+# image installed), and the tests take their own (store_arch.h)
+set(_stores_per_arch OFF)
+if(APPLE AND "arm64" IN_LIST CMAKE_OSX_ARCHITECTURES AND "x86_64" IN_LIST CMAKE_OSX_ARCHITECTURES)
+  set(_stores_per_arch ON)
+endif()
 # stores/<name>.store with these engines' packages installed, in order
 function(_virtual_store name)
   set(pkgs "")
   foreach(e IN LISTS ARGN)
     list(APPEND pkgs "${_pkgdir}/${e}.awvapkg")
   endforeach()
-  add_custom_command(OUTPUT "${_stores}/${name}.store"
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "${_stores}"
-    COMMAND virtual_store "${_stores}/${name}.store" ${pkgs}
-    DEPENDS virtual_store striso_virtual ${pkgs} VERBATIM)
-  set(_store_files ${_store_files} "${_stores}/${name}.store" PARENT_SCOPE)
+  set(out "${_stores}/${name}.store")
+  if(_stores_per_arch)
+    add_custom_command(OUTPUT "${out}.arm64" "${out}.x86_64"
+      COMMAND "${CMAKE_COMMAND}" -E make_directory "${_stores}"
+      COMMAND arch -arm64 "$<TARGET_FILE:virtual_store>" "${out}.arm64" ${pkgs}
+      COMMAND arch -x86_64 "$<TARGET_FILE:virtual_store>" "${out}.x86_64" ${pkgs}
+      DEPENDS virtual_store striso_virtual ${pkgs} VERBATIM)
+    set(_store_files ${_store_files} "${out}.arm64" "${out}.x86_64" PARENT_SCOPE)
+  else()
+    add_custom_command(OUTPUT "${out}"
+      COMMAND "${CMAKE_COMMAND}" -E make_directory "${_stores}"
+      COMMAND virtual_store "${out}" ${pkgs}
+      DEPENDS virtual_store striso_virtual ${pkgs} VERBATIM)
+    set(_store_files ${_store_files} "${out}" PARENT_SCOPE)
+  endif()
+  set(_store_names ${_store_names} ${name} PARENT_SCOPE)
 endfunction()
 
 set(_golden_file "${PROJECT_SOURCE_DIR}/tests/golden/renders.txt")
@@ -299,7 +318,7 @@ foreach(sw "strisy;-1;va;0" "va;0;va;1" "va;3;va;0" "modal;0;modal;1" "modal;2;e
     endif()
   endforeach()
   string(REPLACE ";" "_" sname "${es}")
-  if(NOT "${_stores}/${sname}.store" IN_LIST _store_files)
+  if(NOT sname IN_LIST _store_names)
     _virtual_store(${sname} ${es})
   endif()
   set(st --store "${_stores}/${sname}.store")
@@ -314,6 +333,10 @@ endforeach()
 _virtual_store(factory ${STRISO_VIRTUAL_MODULES})
 add_custom_target(virtual_stores ALL DEPENDS ${_store_files})
 add_dependencies(striso_virtual_tests virtual_stores)
+if(_stores_per_arch)
+  target_compile_definitions(striso_virtual_tests PRIVATE STRISO_STORES_PER_ARCH)
+  target_compile_definitions(virtual_render PRIVATE STRISO_STORES_PER_ARCH)
+endif()
 # the board's voice list with the factory store (test_api, test_state): strisy, then every module's
 list(LENGTH STRISO_VIRTUAL_MODULES _engines)
 math(EXPR _engines "${_engines} + 1")

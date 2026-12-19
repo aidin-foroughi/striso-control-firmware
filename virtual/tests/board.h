@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "store_arch.h"
 #include "striso_virtual.h"
 
 namespace vt {
@@ -29,7 +30,7 @@ struct Board {
 			std::error_code ec;
 			const auto t = std::chrono::steady_clock::now().time_since_epoch().count();
 			store = (std::filesystem::temp_directory_path(ec) / ("striso_board_" + std::to_string(t) + "_" + std::to_string(++n) + ".store")).string();
-			std::filesystem::copy_file(STRISO_FACTORY_STORE, store, std::filesystem::copy_options::overwrite_existing, ec);
+			std::filesystem::copy_file(store_for_arch(STRISO_FACTORY_STORE), store, std::filesystem::copy_options::overwrite_existing, ec);
 			d.module_store = store.c_str();
 		}
 #endif

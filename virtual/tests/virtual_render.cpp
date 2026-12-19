@@ -26,6 +26,7 @@
 #include "harness_util.h"
 #include "key_stream.h"
 #include "perfs.h"
+#include "store_arch.h"
 #include "striso_virtual.h"
 
 namespace {
@@ -112,6 +113,7 @@ int main(int argc, char** argv) {
 	o.size = sizeof o;
 	if (!store.empty()) {
 		std::error_code ec;
+		if (!std::filesystem::exists(store, ec)) store = store_for_arch(store); // (a universal build's, per slice)
 		copy = (std::filesystem::temp_directory_path(ec) / ("virtual_render_" + std::to_string(std::random_device{}()) + "_" +
 		                                                   std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + "_" +
 		                                                   std::filesystem::path(store).filename().string()))

@@ -16,6 +16,7 @@
 #include "awva_sdk/performance.h"
 #include "doctest/doctest.h"
 #include "nsc/package.h"
+#include "store_arch.h"
 #include "striso_virtual.h"
 #include "test_packages.h"
 
@@ -169,7 +170,7 @@ struct Store {
 struct FactoryStore : Store {
 	FactoryStore() {
 		std::error_code ec;
-		fs::copy_file(STRISO_FACTORY_STORE, path, fs::copy_options::overwrite_existing, ec);
+		fs::copy_file(store_for_arch(STRISO_FACTORY_STORE), path, fs::copy_options::overwrite_existing, ec);
 		REQUIRE(!ec);
 	}
 };
