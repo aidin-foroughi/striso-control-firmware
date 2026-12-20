@@ -20,7 +20,9 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <mutex>
+#include <semaphore>
 #include <string>
 #include <thread>
 #include <vector>
@@ -238,7 +240,23 @@ struct sv_board {
 	std::vector<float> fifo;
 	uint64_t fifo_w = 0, fifo_r = 0;
 	size_t fifo_frames = 0;
-	// sv_audio_source at another rate: rendered frames not yet used, the read position in them
+	// The output's ring (sv_audio_source): the board's thread (rt_loop) writes it at the output's
+	// rate, the output's thread reads it; single producer, single consumer, positions counted in
+	// frames (they wrap). The output's thread takes no lock and allocates nothing: what it needs is
+	// made here, at sv_create. tag: the rate the ring is written at (high 32 bits) and the frame it
+	// starts from (low 32: frames before it are of the rate before); want_rate: the rate the output
+	// asked for; block: its largest buffer; reads: its calls (the board's thread sees it play); wake:
+	// the output took frames (the board's thread fills the ring again at once).
+	static constexpr uint32_t kRing = 1u << 15; // frames: 0.68 s at 48 kHz, 0.17 s at 192 kHz
+	std::unique_ptr<float[]> ring = std::make_unique<float[]>(2 * size_t{kRing});
+	std::atomic<uint32_t> ring_w{0}, ring_r{0};
+	std::atomic<uint64_t> ring_tag{0};
+	std::atomic<int32_t> want_rate{0}, block{0};
+	std::atomic<uint32_t> reads{0};
+	std::counting_semaphore<> wake{0};
+	// (the board's thread's) the ring's rate, and the resampling to it: rendered frames not yet
+	// used, the read position in them
+	int32_t ring_rate = 0;
 	std::vector<float> rs;
 	double rs_pos = 0;
 };
@@ -380,14 +398,96 @@ int32_t advance_locked(sv_board* b, int32_t frames, float* usb, float* engine, f
 	return done;
 }
 
+// rendered frames into the FIFO of sv_read_audio (full: the oldest go)
+void to_fifo(sv_board* b, const float* stereo, int32_t n) {
+	for (int32_t k = 0; k < n; k++) {
+		if (b->fifo_w - b->fifo_r >= b->fifo_frames) b->fifo_r++;
+		const size_t i = static_cast<size_t>(b->fifo_w % b->fifo_frames);
+		b->fifo[2 * i] = stereo[2 * static_cast<size_t>(k)];
+		b->fifo[2 * i + 1] = stereo[2 * static_cast<size_t>(k) + 1];
+		b->fifo_w++;
+	}
+}
+
+// n frames of the output's ring rendered, at its rate (linear interpolation when it is not 48 kHz:
+// output frame k is at rs_pos + k * step in the rendered frames); false: the board couldn't run
+bool fill_ring(sv_board* b, uint32_t n) {
+	const double step = static_cast<double>(SV_SAMPLE_RATE) / b->ring_rate;
+	const double last = b->rs_pos + (n - 1) * step;
+	const size_t need = static_cast<size_t>(last) + 2, have = b->rs.size() / 2;
+	if (need > have) {
+		b->rs.resize(need * 2);
+		float* fresh = b->rs.data() + have * 2;
+		const int32_t got = advance_locked(b, static_cast<int32_t>(need - have), fresh, nullptr, nullptr);
+		if (got < 0) return false;
+		to_fifo(b, fresh, got);
+	}
+	uint32_t w = b->ring_w.load(std::memory_order_relaxed);
+	for (uint32_t k = 0; k < n; k++, w++) {
+		const double t = b->rs_pos + k * step;
+		const size_t i = static_cast<size_t>(t);
+		const float f = static_cast<float>(t - static_cast<double>(i));
+		float* o = &b->ring[2 * size_t{w & (sv_board::kRing - 1)}];
+		for (int c = 0; c < 2; c++) o[c] = b->rs[2 * i + c] + f * (b->rs[2 * (i + 1) + c] - b->rs[2 * i + c]);
+	}
+	b->ring_w.store(w, std::memory_order_release);
+	const double end = b->rs_pos + n * step;
+	const size_t used = static_cast<size_t>(end);
+	b->rs.erase(b->rs.begin(), b->rs.begin() + static_cast<std::ptrdiff_t>(std::min(used, b->rs.size() / 2) * 2));
+	b->rs_pos = end - static_cast<double>(used);
+	return true;
+}
+
+// The board's own thread (sv_realtime_start). While an output plays it (sv_audio_source has been
+// called in the last 100 ms), the output's clock paces the board: the ring is kept a buffer and
+// 2 ms ahead of what the output took, refilled each time it takes some. Otherwise the wall clock
+// paces it. Either way what it renders goes to the FIFO too (sv_read_audio).
 void rt_loop(sv_board* b) {
 	using clk = std::chrono::steady_clock;
-	const auto t0 = clk::now();
+	auto t0 = clk::now();
 	uint64_t ran = 0;
+	uint32_t reads_seen = b->reads.load();
+	auto last_read = t0 - std::chrono::seconds(1);
 	std::vector<float> buf;
+	{
+		// (an output that played before this start: the ring goes on from here)
+		std::lock_guard<std::mutex> lk(b->m);
+		b->rs.clear();
+		b->rs_pos = 0;
+		if (b->ring_rate > 0)
+			b->ring_tag.store(static_cast<uint64_t>(b->ring_rate) << 32 | b->ring_w.load(std::memory_order_relaxed), std::memory_order_release);
+	}
 	while (b->rt_run.load()) {
-		std::this_thread::sleep_for(std::chrono::milliseconds(1));
-		const uint64_t due = static_cast<uint64_t>(std::chrono::duration<double>(clk::now() - t0).count() * SV_SAMPLE_RATE);
+		(void)b->wake.try_acquire_for(std::chrono::milliseconds(1));
+		while (b->wake.try_acquire()) {
+		}
+		const auto now = clk::now();
+		if (const uint32_t r = b->reads.load(); r != reads_seen) {
+			reads_seen = r;
+			last_read = now;
+		}
+		std::lock_guard<std::mutex> lk(b->m);
+		if (now - last_read < std::chrono::milliseconds(100)) {
+			const int32_t rate = b->want_rate.load();
+			if (rate > 0 && rate != b->ring_rate) {
+				// a new rate: the ring goes on from here at it (the output drops what came before)
+				b->ring_rate = rate;
+				b->rs.clear();
+				b->rs_pos = 0;
+				b->ring_tag.store(static_cast<uint64_t>(rate) << 32 | b->ring_w.load(std::memory_order_relaxed), std::memory_order_release);
+			}
+			if (b->ring_rate > 0) {
+				const uint32_t lead = std::min<uint32_t>(static_cast<uint32_t>(b->block.load()) + static_cast<uint32_t>(b->ring_rate) / 500,
+				    sv_board::kRing / 2);
+				const uint32_t fill = b->ring_w.load(std::memory_order_relaxed) - b->ring_r.load(std::memory_order_acquire);
+				if (fill < lead && !fill_ring(b, lead - fill)) continue;
+			}
+			// (the wall clock starts again from now when the output stops)
+			t0 = now;
+			ran = 0;
+			continue;
+		}
+		const uint64_t due = static_cast<uint64_t>(std::chrono::duration<double>(now - t0).count() * SV_SAMPLE_RATE);
 		if (due <= ran) continue;
 		uint64_t n = due - ran;
 		if (n > 4800) { // more than 100 ms behind (a debugger, a sleep): skip ahead
@@ -395,16 +495,9 @@ void rt_loop(sv_board* b) {
 			n = 4800;
 		}
 		buf.resize(static_cast<size_t>(n) * 2);
-		std::lock_guard<std::mutex> lk(b->m);
 		const int32_t got = advance_locked(b, static_cast<int32_t>(n), buf.data(), nullptr, nullptr);
 		ran += n;
-		for (int32_t k = 0; k < got; k++) {
-			if (b->fifo_w - b->fifo_r >= b->fifo_frames) b->fifo_r++; // full: the oldest goes
-			const size_t i = static_cast<size_t>(b->fifo_w % b->fifo_frames);
-			b->fifo[2 * i] = buf[2 * static_cast<size_t>(k)];
-			b->fifo[2 * i + 1] = buf[2 * static_cast<size_t>(k) + 1];
-			b->fifo_w++;
-		}
+		if (got > 0) to_fifo(b, buf.data(), got);
 	}
 }
 
@@ -520,34 +613,31 @@ SV_API uint64_t sv_time_frames(sv_board* b) {
 	return b->time;
 }
 
+// the output's thread: no lock, no allocation, no call into the firmware (rt_loop renders)
 SV_API int32_t sv_audio_source(void* board, float* stereo, int32_t frames, int32_t rate) {
 	auto* b = static_cast<sv_board*>(board);
-	if (!b || !stereo || frames <= 0) return 0;
-	if (b->rt_run.load()) return 0;
-	std::lock_guard<std::mutex> lk(b->m);
-	if (rate <= 0 || rate == SV_SAMPLE_RATE) {
-		const int32_t n = advance_locked(b, frames, stereo, nullptr, nullptr);
-		return n < 0 ? 0 : n;
+	if (!b || !stereo || frames <= 0 || rate <= 0) return 0;
+	b->reads.fetch_add(1, std::memory_order_relaxed);
+	if (frames > b->block.load(std::memory_order_relaxed)) b->block.store(frames, std::memory_order_relaxed);
+	const uint64_t tag = b->ring_tag.load(std::memory_order_acquire);
+	if (static_cast<int32_t>(tag >> 32) != rate) {
+		b->want_rate.store(rate, std::memory_order_relaxed);
+		b->wake.release();
+		return 0;
 	}
-	// linear interpolation: output frame k is at rs_pos + k * step in the rendered frames
-	const double step = static_cast<double>(SV_SAMPLE_RATE) / rate;
-	const double last = b->rs_pos + (frames - 1) * step;
-	const size_t need = static_cast<size_t>(last) + 2, have = b->rs.size() / 2;
-	if (need > have) {
-		b->rs.resize(need * 2);
-		if (advance_locked(b, static_cast<int32_t>(need - have), b->rs.data() + have * 2, nullptr, nullptr) < 0) return 0;
+	uint32_t r = b->ring_r.load(std::memory_order_relaxed);
+	const uint32_t from = static_cast<uint32_t>(tag);
+	if (static_cast<int32_t>(from - r) > 0) r = from; // (frames of the rate before)
+	const uint32_t w = b->ring_w.load(std::memory_order_acquire);
+	const uint32_t n = std::min(static_cast<uint32_t>(frames), w - r);
+	for (uint32_t k = 0; k < n; k++) {
+		const float* in = &b->ring[2 * size_t{(r + k) & (sv_board::kRing - 1)}];
+		stereo[2 * k] = in[0];
+		stereo[2 * k + 1] = in[1];
 	}
-	for (int32_t k = 0; k < frames; k++) {
-		const double t = b->rs_pos + k * step;
-		const size_t i = static_cast<size_t>(t);
-		const float f = static_cast<float>(t - static_cast<double>(i));
-		for (int c = 0; c < 2; c++) stereo[2 * k + c] = b->rs[2 * i + c] + f * (b->rs[2 * (i + 1) + c] - b->rs[2 * i + c]);
-	}
-	const double end = b->rs_pos + frames * step;
-	const size_t used = static_cast<size_t>(end);
-	b->rs.erase(b->rs.begin(), b->rs.begin() + static_cast<std::ptrdiff_t>(std::min(used, b->rs.size() / 2) * 2));
-	b->rs_pos = end - static_cast<double>(used);
-	return frames;
+	b->ring_r.store(r + n, std::memory_order_release);
+	b->wake.release();
+	return static_cast<int32_t>(n);
 }
 
 SV_API int32_t sv_realtime_start(sv_board* b, int32_t fifo_frames) {

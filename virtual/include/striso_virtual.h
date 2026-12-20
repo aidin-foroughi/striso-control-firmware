@@ -16,8 +16,9 @@
  * the firmware from its power-on state while the config flash and the RTC backup register survive.
  *
  * Thread safety: every call on a board is serialised by the board's lock; calls may come from any
- * thread. With sv_realtime_start() a library thread runs the board in real time and the audio goes
- * to a FIFO (sv_read_audio); without it the board only runs inside sv_render/sv_advance.
+ * thread (but sv_audio_source, which takes none). With sv_realtime_start() a library thread runs the
+ * board in real time and the audio goes to a FIFO (sv_read_audio) and to sv_audio_source; without
+ * it the board only runs inside sv_render/sv_advance.
  *
  * All functions return >= 0 on success and SV_E* (< 0) on failure unless documented otherwise.
  */
@@ -100,17 +101,20 @@ SV_API int32_t sv_advance_ms(sv_board* b, int32_t ms);
 /* virtual time since sv_create, in frames */
 SV_API uint64_t sv_time_frames(sv_board* b);
 
-/* Real time: a library thread runs the board with the wall clock and keeps the latest
+/* Real time: the board's own library thread runs it, paced by the output that plays it
+ * (sv_audio_source, called in the last 100 ms) or else by the wall clock, and keeps the latest
  * fifo_frames of USB audio (0: 1 s) for sv_read_audio. sv_render/sv_advance return SV_EBUSY. */
 SV_API int32_t sv_realtime_start(sv_board* b, int32_t fifo_frames);
 SV_API int32_t sv_realtime_stop(sv_board* b);
 /* Takes up to max_frames of the real-time audio (interleaved stereo). Returns the frames taken. */
 SV_API int32_t sv_read_audio(sv_board* b, float* stereo, int32_t max_frames);
 
-/* An audio callback that renders the board, for an output device's own thread (Striso Live's
- * audition: striso_audio's sa_set_source(sv_audio_source, board)): runs the board for the
- * buffer's time and writes its USB audio, resampled (linear) when the device is not at 48 kHz.
- * Returns frames written (0 while real time runs: one of the two drives the board). */
+/* An audio callback, for an output device's own thread (Striso Live's audition: striso_audio's
+ * sa_set_source(sv_audio_source, board)): the board's USB audio at the device's rate (resampled,
+ * linear, when it is not 48 kHz), as the board's thread rendered it a buffer and 2 ms ahead. It
+ * takes no lock and allocates nothing; while real time runs, its calls pace the board. Returns the
+ * frames written: fewer than asked (the rest is the caller's silence) when the board's thread is
+ * behind, 0 while real time is stopped and at the first call at a new rate. */
 SV_API int32_t sv_audio_source(void* board, float* stereo, int32_t frames, int32_t rate);
 
 /* --- USB ---------------------------------------------------------------------------------------- */

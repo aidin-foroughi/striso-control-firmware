@@ -1,5 +1,6 @@
 // The virtual board's API: boot, the console, keys and sound, settings keys and LEDs, MIDI out,
 // resets, the bootloader drive and its config, determinism.
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -321,22 +322,48 @@ TEST_CASE("api: real time started and stopped from many threads at once: one thr
 	CHECK(sv_render(bd.b, nullptr, 32) == 32); // (stopped: the caller drives it again)
 }
 
-TEST_CASE("api: sv_audio_source renders for an output's callback, at 48 kHz exactly, resampled at others") {
-	Board a, b;
+// an output's callback asking for `frames` at `rate` as fast as it gets them, until it has `want`
+// frames or 5 s passed: what it got, and how long that took
+static std::vector<float> play(sv_board* b, int32_t frames, int32_t rate, size_t want, double& seconds) {
+	const auto t0 = std::chrono::steady_clock::now();
+	std::vector<float> out, buf(2 * static_cast<size_t>(frames));
+	while (out.size() / 2 < want && std::chrono::steady_clock::now() - t0 < std::chrono::seconds(5)) {
+		const auto ask = static_cast<int32_t>(std::min<size_t>(static_cast<size_t>(frames), want - out.size() / 2));
+		const int32_t n = sv_audio_source(b, buf.data(), ask, rate);
+		out.insert(out.end(), buf.begin(), buf.begin() + 2 * n);
+		if (n == 0) std::this_thread::yield();
+	}
+	seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+	return out;
+}
+
+TEST_CASE("api: sv_audio_source plays what the board's thread rendered ahead: the output paces the board, the wall clock without one") {
+	Board a;
 	sv_select_voice(a.b, 1);
-	sv_select_voice(b.b, 1);
 	sv_inject_key(a.b, 0, 30, 5000, 2000, 0, 0);
-	sv_inject_key(b.b, 0, 30, 5000, 2000, 0, 0);
-	std::vector<float> x(2 * 4800), y(2 * 4800);
-	for (int k = 0; k < 10; k++) CHECK(sv_audio_source(a.b, x.data() + 2 * 480 * k, 480, 48000) == 480);
-	REQUIRE(sv_render(b.b, y.data(), 4800) == 4800);
-	CHECK(x == y); // the same as sv_render
-	std::vector<float> z(2 * 4410);
-	for (int k = 0; k < 10; k++) CHECK(sv_audio_source(a.b, z.data() + 2 * 441 * k, 441, 44100) == 441);
+	std::vector<float> x(2 * 480);
+	CHECK(sv_audio_source(a.b, x.data(), 480, 48000) == 0); // (real time stopped: nothing renders)
+	REQUIRE(sv_realtime_start(a.b, 0) == 0);
+	const uint64_t t0 = sv_time_frames(a.b);
+	double s = 0;
+	const std::vector<float> got = play(a.b, 480, 48000, 4 * SR, s);
+	const uint64_t frames = got.size() / 2;
+	CHECK(frames == static_cast<uint64_t>(4 * SR));
+	CHECK(finite(got));
+	CHECK(rms(got) > 1e-3);
+	// the board ran as far as the output took, a buffer and 2 ms ahead, faster than the wall clock
+	const uint64_t ran = sv_time_frames(a.b) - t0;
+	CHECK(ran >= frames);
+	CHECK(ran <= frames + 480 + 96 + 4800); // (+ what the wall clock ran before the first call)
+	CHECK(static_cast<double>(frames) > s * SR);
+	// no output for a while: the wall clock runs the board
+	const uint64_t t1 = sv_time_frames(a.b);
+	std::this_thread::sleep_for(std::chrono::milliseconds(400));
+	CHECK(sv_time_frames(a.b) - t1 > 4800);
+	// another rate: its first call starts it (0 frames), then resampled
+	const std::vector<float> z = play(a.b, 441, 44100, 44100, s);
+	CHECK(z.size() / 2 == size_t{44100});
 	CHECK(finite(z));
 	CHECK(rms(z) > 1e-3);
-	CHECK(sv_time_frames(a.b) - sv_time_frames(b.b) >= 4799); // 0.1 s more at 44.1 kHz
-	REQUIRE(sv_realtime_start(a.b, 0) == 0);
-	CHECK(sv_audio_source(a.b, z.data(), 441, 44100) == 0); // one of the two drives the board
 	sv_realtime_stop(a.b);
 }
