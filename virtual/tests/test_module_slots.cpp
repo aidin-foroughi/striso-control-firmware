@@ -341,6 +341,10 @@ TEST_CASE("module slots: a loaded module's slot erased under it: its entries are
 	const size_t presets = e.size();
 	CHECK(energy(a, e[0], 0.5) > 0.0); // (the module's first entry, playing)
 	CHECK(console(a.b, "z00") == "m erased 0\r\n");
+	// the voice that played is an erased entry: what the console says of it reads nothing of the
+	// module (its descriptor, presets and heroes were in the slot)
+	CHECK(has(console(a.b, "H"), "H " + std::to_string(e[0]) + " |"));
+	CHECK(has(console(a.b, "p"), "params 0 erased:erased 0\r\n"));
 	CHECK(entries_of(a.b, "accordion").empty());
 	CHECK(entries_of(a.b, "erased").size() == presets);
 	CHECK(has(console(a.b, "e"), " erased slot0\r\n"));

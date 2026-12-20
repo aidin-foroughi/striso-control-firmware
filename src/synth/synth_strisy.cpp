@@ -564,7 +564,8 @@ static void synthThread(void* arg) { // THE SYNTH THREAD
 // A module whose slot was erased under it (Stcz, an install over it) is retired: its engine keeps
 // its place and its entries until the next start (the voice list's numbers stay), named "erased",
 // and never runs again (its init refuses: a switch to it is silence). Nothing of it is read again:
-// its descriptor, names and parameters were in the slot.
+// its descriptor, names, parameters and presets were in the slot. Its entries become the retired
+// engine's, which has no presets (their preset -1), whatever they were.
 static int32_t retired_init(void* /*state*/, void* /*stream*/, void* /*bulk*/, const nsc_config* /*config*/) { return -1; }
 static const nsc_desc retired_desc = {.magic = NSC_MAGIC, .abi = NSC_ABI, .id = "erased", .uid = "", .name = "erased", .short_name = "-", .summary = "", .version = "", .schema_hash = 0, .inputs = 0, .channels = 1, .colour = 0x404040, .max_voices = 1, .cost = 0.0f, .tail_seconds = 0.0f, .min_rate = 0, .max_rate = 0, .hot_bytes = 0, .stream_bytes = 0, .bulk_bytes = 0, .num_params = 0, .num_presets = 0, .params = nullptr, .presets = nullptr, .heroes = {}, .max_events = 0, .max_note_ids = 0, .max_notes = 0, .mono = NSC_MONO_FINGER};
 static const nsc_component retired_component = {.desc = &retired_desc, .init = retired_init, .reset = nullptr, .mode = nullptr, .process = nullptr, .process_voices = nullptr, .active_voices = nullptr, .ended = nullptr, .voices = nullptr, .preset = nullptr, .set_preset = nullptr, .param = nullptr, .set_param = nullptr, .param_index = nullptr, .load_preset = nullptr, .save_preset = nullptr, .load_values = nullptr};
@@ -577,6 +578,7 @@ static void retire(int k) {
 		VoiceEntry& v = entries[static_cast<size_t>(n)];
 		v.engine_name = retired_desc.id;
 		if (v.preset_name) v.preset_name = retired_desc.id;
+		v.preset = -1;
 	}
 }
 
