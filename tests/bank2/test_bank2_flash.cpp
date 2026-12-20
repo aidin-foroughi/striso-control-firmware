@@ -8,10 +8,12 @@
 // register).
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "bank2_flash.h"
 #include "doctest/doctest.h"
 #include "flash_model.hpp"
+#include "hal.h"
 
 namespace {
 
@@ -177,6 +179,32 @@ TEST_CASE("bank2 erase: a controller that stays busy fails it after kEraseTimeou
 	fm::finish_busy();
 	CHECK(bank2::erase(Sector::module_3) == Status::ok);
 	CHECK(bank2::program(Sector::module_3, 0, w) == Status::ok);
+	CHECK(joined(fm::violations()) == "");
+}
+
+TEST_CASE("bank2: an erase given up on leaves nothing of itself in the next operation: a program after it is a program only") {
+	fm::Options o;
+	o.erase_never_ends = true;
+	fm::reset(o);
+	CHECK(bank2::erase(Sector::module_2) == Status::flash);
+	CHECK((diag().cr2 & (kSer | kSnb)) != 0); // (left as it was: CR2 is never written while busy)
+	fm::finish_busy();
+	uint8_t w[bank2::kWord];
+	std::memset(w, 0x5a, sizeof w);
+	CHECK(bank2::program(Sector::module_3, 0x20, w) == Status::ok);
+	CHECK(std::memcmp(fm::shadow().data() + static_cast<uint32_t>(Sector::module_3) * bank2::kSectorBytes + 0x20, w, sizeof w) == 0);
+	CHECK((diag().cr2 & (kLock | kPg | kSer | kSnb)) == kLock);
+	CHECK(joined(fm::violations()) == "");
+}
+
+TEST_CASE("bank2 read: a word at a time with the bus faults ignored, whatever the length, the ECC flags cleared around it") {
+	fm::reset();
+	std::vector<uint8_t> r(3 * bank2::kWord + 7); // (bytes 13..115: four flash words)
+	faultmask_sets = 0;
+	CHECK(bank2::read(Sector::module_4, 13, r.data(), static_cast<uint32_t>(r.size())) == Status::ok);
+	CHECK(faultmask_sets == 4);
+	CHECK(std::memcmp(r.data(), flash_at(Sector::module_4, 13), r.size()) == 0);
+	CHECK((scb_registers.CCR & SCB_CCR_BFHFNMIGN_Msk) == 0);
 	CHECK(joined(fm::violations()) == "");
 }
 

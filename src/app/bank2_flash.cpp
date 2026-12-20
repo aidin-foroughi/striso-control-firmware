@@ -9,8 +9,8 @@
 //   - a wait for the controller is bounded (kEraseTimeoutMs, kProgramTimeoutMs): a controller that
 //     stays busy fails the write, it doesn't hang the board;
 //   - the last write's outcome is kept for diag() (the console's Stcb).
-// Reads, in both builds, ignore bus faults (as config_flash.cpp reads the config sector): a word
-// a power loss left half written has an ECC double error, which reads as Status::ecc here.
+// Reads, in both builds, ignore bus faults (flash_guarded.hpp, as config_flash.cpp reads the config
+// sector): a word a power loss left half written has an ECC double error, Status::ecc here.
 #include <cstdint>
 #include <cstring>
 
@@ -18,12 +18,14 @@
 #include "hal.h"
 
 #include "bank2_flash.h"
+#include "flash_guarded.hpp"
 
 namespace bank2 {
 
 namespace {
 
 static_assert(kSectorBytes == 0x20000, "an H743 sector");
+static_assert(kWord == flash::kWord, "bank 2's flash word");
 
 [[nodiscard]] bool in_range(Sector s, uint32_t off, uint32_t n) {
 	return static_cast<int>(s) < kSectors && off <= kSectorBytes && n <= kSectorBytes - off;
@@ -60,6 +62,9 @@ LastOp last_erase{}, last_program{};
 #if defined(STRISO_BANK2_WRITES) && STRISO_BANK2_WRITES
 constexpr uint32_t kErrors = FLASH_SR_WRPERR | FLASH_SR_PGSERR | FLASH_SR_STRBERR | FLASH_SR_INCERR | FLASH_SR_OPERR;
 constexpr uint32_t kBusy = FLASH_SR_BSY | FLASH_SR_QW | FLASH_SR_WBNE;
+// CR2's operation bits: every erase and program sets all of them, so that none is left over from
+// an operation given up on (an erase that timed out keeps its SER and SNB until the next one)
+constexpr uint32_t kOperation = FLASH_CR_PSIZE | FLASH_CR_SNB | FLASH_CR_SER | FLASH_CR_BER | FLASH_CR_PG | FLASH_CR_START;
 constexpr uint32_t kClearAll = FLASH_CCR_CLR_EOP | FLASH_CCR_CLR_WRPERR | FLASH_CCR_CLR_PGSERR | FLASH_CCR_CLR_STRBERR |
     FLASH_CCR_CLR_INCERR | FLASH_CCR_CLR_OPERR | FLASH_CCR_CLR_RDPERR | FLASH_CCR_CLR_RDSERR | FLASH_CCR_CLR_SNECCERR |
     FLASH_CCR_CLR_DBECCERR | FLASH_CCR_CLR_CRCEND | FLASH_CCR_CLR_CRCRDERR;
@@ -105,22 +110,7 @@ void caches(Sector s, uint32_t off, uint32_t n) {
 
 Status read(Sector s, uint32_t off, void* dst, uint32_t n) {
 	if (!in_range(s, off, n)) return Status::range;
-	const volatile uint8_t* src = at<const volatile uint8_t>(s, off);
-	uint8_t* d = static_cast<uint8_t*>(dst);
-	FLASH->CCR2 = FLASH_CCR_CLR_DBECCERR | FLASH_CCR_CLR_SNECCERR;
-	__set_FAULTMASK(1);
-	SCB->CCR |= SCB_CCR_BFHFNMIGN_Msk;
-	__DSB();
-	__ISB();
-	for (uint32_t i = 0; i < n; i++) d[i] = src[i];
-	__DSB();
-	SCB->CCR &= ~SCB_CCR_BFHFNMIGN_Msk;
-	__DSB();
-	__ISB();
-	__set_FAULTMASK(0);
-	const bool ok = (FLASH->SR2 & FLASH_SR_DBECCERR) == 0;
-	FLASH->CCR2 = FLASH_CCR_CLR_DBECCERR | FLASH_CCR_CLR_SNECCERR;
-	return ok ? Status::ok : Status::ecc;
+	return flash::guarded_read(address(s) + off, dst, n, FLASH->SR2, FLASH->CCR2) ? Status::ok : Status::ecc;
 }
 
 Status blank(Sector s, bool* erased) {
@@ -146,8 +136,7 @@ Status erase(Sector s) {
 	if (!unlock()) return finish(op, Status::flash, "locked", t0, FLASH->SR2);
 	FLASH->CCR2 = kClearAll;
 	// one sector of bank 2, 32-bit parallelism (any supply voltage)
-	FLASH->CR2 = (FLASH->CR2 & ~(FLASH_CR_PSIZE | FLASH_CR_SNB | FLASH_CR_BER)) | FLASH_CR_PSIZE_1 |
-	    (static_cast<uint32_t>(s) << FLASH_CR_SNB_Pos) | FLASH_CR_SER;
+	FLASH->CR2 = (FLASH->CR2 & ~kOperation) | FLASH_CR_PSIZE_1 | (static_cast<uint32_t>(s) << FLASH_CR_SNB_Pos) | FLASH_CR_SER;
 	FLASH->CR2 = FLASH->CR2 | FLASH_CR_START;
 	__DSB();
 	const bool idle = wait_idle(kEraseTimeoutMs, true);
@@ -173,7 +162,7 @@ Status program(Sector s, uint32_t off, const uint8_t (&word)[kWord]) {
 	uint32_t w[kWord / 4];
 	std::memcpy(w, word, sizeof w);
 	FLASH->CCR2 = kClearAll;
-	FLASH->CR2 = (FLASH->CR2 & ~FLASH_CR_PSIZE) | FLASH_CR_PSIZE_1 | FLASH_CR_PG;
+	FLASH->CR2 = (FLASH->CR2 & ~kOperation) | FLASH_CR_PSIZE_1 | FLASH_CR_PG;
 	__ISB();
 	__DSB();
 	volatile uint32_t* dst = at<volatile uint32_t>(s, off);

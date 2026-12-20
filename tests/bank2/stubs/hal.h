@@ -56,7 +56,8 @@ struct SCB_Type {
 inline SCB_Type scb_registers;
 #define SCB (&scb_registers)
 #define SCB_CCR_BFHFNMIGN_Msk (1u << 8)
-inline void __set_FAULTMASK(uint32_t) {}
+inline int faultmask_sets = 0; // (the times FAULTMASK was set: a guarded read sets it once a flash word)
+inline void __set_FAULTMASK(uint32_t on) { faultmask_sets += on != 0; }
 inline void __DSB() {}
 inline void __ISB() {}
 inline void SCB_InvalidateDCache_by_Addr(void* addr, int32_t bytes) { fm::dcache_invalidate(reinterpret_cast<uintptr_t>(addr), bytes); }

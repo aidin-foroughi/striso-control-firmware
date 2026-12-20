@@ -6,35 +6,23 @@
 #include "hal.h"
 
 #include "config_table.hpp"
+#include "flash_guarded.hpp"
 
-static_assert(config_schema::kFlashSize % sizeof(ConfigParam) == 0);
+static_assert(config_schema::kFlashSize % sizeof(ConfigParam) == 0 && config_schema::kFlashSize % flash::kWord == 0);
 
 namespace {
 
 // A power loss while the bootloader programs the config sector can leave a flash word with an
-// uncorrectable ECC error; reading it is a bus fault (R14). Read the sector once with data bus
-// faults ignored (FAULTMASK + BFHFNMIGN: a faulting load returns garbage instead of faulting) and
-// check bank 1's double error flag: if it is set, the user's settings are not used (the defaults are).
+// uncorrectable ECC error; reading it is a bus fault (R14). The sector is read once, guarded
+// (flash_guarded.hpp): a double error anywhere in it and the user's settings are not used (the
+// defaults are).
 bool flash_readable() {
 	static int readable = -1;
 	if (readable < 0) {
-		const volatile uint32_t* w = reinterpret_cast<const volatile uint32_t*>(CONFIG_FLASH_ADDRESS);
-		FLASH->CCR1 = FLASH_CCR_CLR_DBECCERR | FLASH_CCR_CLR_SNECCERR;
-		__set_FAULTMASK(1);
-		SCB->CCR |= SCB_CCR_BFHFNMIGN_Msk;
-		__DSB();
-		__ISB();
-		// one word of every 32-byte flash word (ECC is per 256-bit flash word)
-		for (unsigned i = 0; i < config_schema::kFlashSize / 4; i += 8) {
-			(void)w[i];
-		}
-		__DSB();
-		SCB->CCR &= ~SCB_CCR_BFHFNMIGN_Msk;
-		__DSB();
-		__ISB();
-		__set_FAULTMASK(0);
-		readable = (FLASH->SR1 & FLASH_SR_DBECCERR) == 0;
-		FLASH->CCR1 = FLASH_CCR_CLR_DBECCERR | FLASH_CCR_CLR_SNECCERR;
+		readable = 1;
+		uint8_t word[flash::kWord];
+		for (uint32_t off = 0; off < config_schema::kFlashSize; off += flash::kWord)
+			if (!flash::guarded_read(CONFIG_FLASH_ADDRESS + off, word, sizeof word, FLASH->SR1, FLASH->CCR1)) readable = 0;
 	}
 	return readable != 0;
 }

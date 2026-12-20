@@ -6,7 +6,8 @@
 // What the model holds against the driver (a violation fails the test that caused it):
 //   - a write to a bank-1 register (KEYR1, CR1, CCR1) or the option registers (OPTKEYR, OPTCR);
 //   - a wrong key sequence in KEYR2 (on the board a bus error, bank 2 locked until a reset);
-//   - CR2 written while bank 2 is busy, or with BER (a bank erase) at START;
+//   - CR2 written while bank 2 is busy, with PG and SER or BER at once (a program and an erase),
+//     or with BER (a bank erase) at START;
 //   - an erase of sector 7 (the devspec);
 //   - a flash write without PG set and bank 2 unlocked, or outside sectors 0-6, or of a flash
 //     word that wasn't erased, or of more than one flash word at a time.

@@ -185,6 +185,7 @@ void write(RegId r, uint32_t v) {
 			return;
 		}
 		if ((st.reg[CR2] & kLock) != 0) return; // (locked: ignored)
+		if ((v & kPg) != 0 && (v & (kSer | kBer)) != 0) violation("CR2 with PG and SER or BER (%08x): a program and an erase at once", v);
 		const bool start = (v & kStart) != 0 && (st.reg[CR2] & kStart) == 0;
 		st.reg[CR2] = v;
 		if (!start) return;
