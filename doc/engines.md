@@ -87,43 +87,15 @@ What each engine needs:
 | reed | | | 160 KB |
 | fx | | delay and pre-delay, 80 KB | reverb ring, 64 KB |
 
-On the board only one engine runs at a time, so every engine, built in or loaded, runs in the same three arenas (`src/synth/module_host.hpp`, the board's limits): hot 24 KB in DTCM (the largest is strisy's component state, 19.4 KB), stream 100 KB (bowed's strings) and bulk 160 KB (reed's). A switch zeroes the new engine's share of each (the component ABI's zero-filled regions) and runs its `init()`, so an engine always starts from the state it has at power on; nothing of an engine is kept while another one runs. The console reports the limits (Stco's first line, `slot limits ...`); an engine over them is refused (a built-in one at compile time, a module at its build by `nsc_pack.py --limits` and again at its install). An engine whose `init()` writes every byte of its regions itself declares `static constexpr bool init_writes_memory = true;` in its traits (`engines/<name>.h`); `tests/test_engine_memory.cpp` checks that `init()` over arbitrary bytes leaves the same regions and renders the same as over zeros.
+On the board only one engine runs at a time, so every engine, built in or loaded, runs in the same three arenas (`src/synth/module_host.hpp`, the board's limits): hot 24 KB in DTCM (the largest is strisy's component state, 19.4 KB), stream 100 KB (bowed's strings) and bulk 160 KB (reed's). A switch zeroes the new engine's share of each (the component ABI's zero-filled regions) and runs its `init()`, so an engine always starts from the state it has at power on; nothing of an engine is kept while another one runs. The console reports the limits (Stco's first line, `slot limits ...`); an engine over them is refused (a built-in one at compile time, a module at its build by `nsc_pack.py --limits` and again at its install). An engine whose `init()` writes every byte of its regions itself declares `static constexpr bool init_writes_memory = true;` in its traits (strisy's `engines/strisy.h`); `tests/test_engine_memory.cpp` checks that `init()` over arbitrary bytes leaves the same regions and renders the same as over zeros.
 
 ## Writing an engine
 
-1. Write `dsp/include/awva/voice_<name>.h`, in namespace `<name>`:
-   - `using real = float;`
-   - `BLOCK` and `MAX_VOICES`
-   - `struct Engine { strisy::GlobalControls g; strisy::VoiceControls vc[MAX_VOICES]; int nvoices; int preset; /* yours */ FastMemory* fast; LargeMemory* large; };`
-     - `preset` is needed only with presets; `fast` and `large` only with those regions.
-   - `void init(Engine&, int sample_rate, int nvoices)`, which clears the regions it uses
-   - `void process(Engine&, real* out)`
-   - `int active_voices(const Engine&)`
-   - optionally `NUM_PRESETS`, `preset_name(int)`, `set_preset(Engine&, int)` and a specialization of `strisy::EngineParams<Engine>` (live parameters)
-
-   Include the helpers you use: `controls.h`, `params.h`, `dspmath.h`, `svf.h`. `voice_sine.h` is the minimal example.
-2. Write `dsp/include/awva/engines/<name>.h`, the traits. Copy one; `engines/bowed.h` has both memory regions.
-   ```cpp
-   struct <name> {
-       AWVA_ENGINE_FUNCTIONS(<name>)
-       AWVA_ENGINE_PRESETS(<name>)        // with presets
-       using FastMemory = ::<name>::FastMemory;   // or NoMemory
-       using LargeMemory = NoMemory;
-       static constexpr const char* name = "<name>", *summary = "...";
-       static constexpr uint32_t inputs = in_pressure | in_velocity | ...;
-       static constexpr Budget budget = {::<name>::MAX_VOICES, <instructions per block>, <tail seconds>};
-   };
-   ```
-3. That is all for the PC. CMake finds `engines/*.h`, so the engine gets:
-   - its library `awva_engine_<name>`;
-   - the contract suite (`contract.<name>.*`);
-   - a place in `awva_render --list`;
-   - render tests for every preset (`render.<name>.*`), which need golden checksums (`tools/update_goldens.sh`).
-4. For the board, an engine is a module (below): built and packaged, then installed into a slot. Its voice entries follow the built-in engine's in the voice list (`v`); the app puts it on a voice key (StcA).
+An engine of awva's is a Rust crate, `awva/rust/engines/<name>`: awva/docs/rust.md says how to write one (its descriptor, controls, presets and memory regions, the contract above), and awva's CI builds it as a PC component and, for the board, as a module (`tools/target_render/modules.cmake` here builds the firmware's set). The firmware builds in only strisy (`dsp/include/striso_dsp/engines/strisy.h`, C++); no other engine is compiled into it. For the board an engine is a module (below): built and packaged, then installed into a slot (`striso install-modules`, or Striso Live). Its voice entries follow the built-in engine's in the voice list (`v`); the app puts it on a voice key (StcA).
 
 Then measure:
 - `ctest -L contract -R <name>` prints the measured tail and the host CPU.
-- `tools/target_render/profile.sh <name>` gives the instruction counts for the budget.
+- `tools/target_render/profile.sh --modules <name>` gives its instructions per block as the board runs it, for the budget.
 
 ## Hosts
 
@@ -303,23 +275,3 @@ MIDI is taken in 2 ms steps, as on the board: the voices' level decay and the st
 | `sdk.*` | The helpers (fastpow2, tan0, the SVF, write_param, track_key, EngineSet), the MIDI mapping and files, the shell. |
 | `awva_render.*` | The log names engine, preset and input; bad arguments are refused. |
 | `render.*`, `target.*`, `virtual.render.*` | The golden checksums: host, QEMU (the board's arithmetic) and through the virtual board's firmware. All three go through the contract. |
-
-
-## Porting notes
-
-### The accordion (`voice-accordion`)
-
-1. Keep `voice_accordion.h` as it is, with the free functions.
-2. Add `dsp/include/awva/engines/accordion.h`. Copy `engines/va.h` (presets, no regions) and fill in the summary, the inputs it reads, the budget (`profile.sh accordion`), the tail and its hero parameters.
-3. If it has large buffers, give them to it as FastMemory or LargeMemory, as in `voice_bowed.h`.
-4. In `src/synth/synth_strisy.cpp`, add `#include "awva/engines/accordion.h"` and `E::accordion` to `SYNTH_ENGINES_ALL`. This replaces your change to the `VOICE_LIST` line and to `MAX_ENTRIES`: the entry count is computed now.
-5. `ctest -R 'contract.accordion|render.accordion'` runs it. The goldens you have stay valid.
-
-## Merge notes
-
-- **The engine list.** `VOICE_LIST(X, XP)` is gone. A branch that edits it adds its engine to `SYNTH_ENGINES_ALL` instead, and adds an `engines/<name>.h`.
-- **Firmware selection.** `SYNTH_VOICE_HEADER` is now `SYNTH_ENGINE_HEADER` (the traits header). `awva_engine_defines()` gives it.
-- **Engine code with static buffers.** It needs the region pointers: its buffers move into its FastMemory or LargeMemory, which the host places.
-- **Direct `ns::init` callers.** Code that calls `ns::init(e, ...)` directly on an engine with regions must set `e.fast` and `e.large` first. Better, it uses the adapter: `awva::engines::<name>` and `init(mem.fast, mem.large, sr, nv)`.
-- **The renderer.** `render_<voice>` and `render_strisy.cpp` are gone; it is `awva_render --engine <voice> --perf <name>`. `render.<...>` keeps its test names.
-- **Moved tests.** The parameter fuzz of `tests/test_params.cpp` is now part of the contract suites.
