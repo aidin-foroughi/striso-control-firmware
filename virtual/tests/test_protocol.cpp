@@ -490,8 +490,8 @@ TEST_CASE("protocol: the read-only replies are the real board's, field for field
 		CHECK(std::regex_match(b[0], v1));
 		CHECK(std::regex_match(a[1], v2));
 		CHECK(std::regex_match(b[1], v2));
-		// the tools find the version with this (the board tool's board::version, Striso Live's
-		// protocol.dart), also in a build without git (R28)
+		// the tools find the version with this (the board tool's board::version, striso-proto's),
+		// also in a build without git (R28)
 		const std::regex tools_version(R"(\S*_v[\w.\-]+)");
 		CHECK(std::regex_search(a[0], tools_version));
 		CHECK(std::regex_search(b[0], tools_version));

@@ -1,5 +1,6 @@
-/* C port of striso-live/packages/striso_core/lib/src/protocol.dart StreamParser (the host side of
- * the Striso binary stream + console text), to see what a host makes of the board's output. */
+/* C port of the host side of the Striso binary stream + console text (Striso Live's StreamParser,
+ * once protocol.dart, now striso-proto's protocol.rs), to see what a host makes of the board's
+ * output. */
 #pragma once
 #include <stdint.h>
 #include <stdio.h>
