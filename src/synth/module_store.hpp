@@ -47,9 +47,15 @@ constexpr uint32_t kRecordMagic = 0x5343534eu;                       // "NSCS"
 // slots are numbered 0..kSlots-1
 [[nodiscard]] constexpr bool valid_slot(int k) { return k >= 0 && k < kSlots; }
 
+struct SlotInfo;
+class Storage;
+const SlotInfo& inspect(Storage& s, int slot, const nscpkg::Target& t);
+
 // Where slots live. The arguments are checked here, once, for every storage (a slot that exists,
 // a whole flash word or a range inside it, a sector of the slots'): a storage's own do_ functions
-// take checked ones only.
+// take checked ones only. Every write passes here too, so the store's one cache is kept here:
+// each slot's image crc as inspect() last checked it (a whole image's crc, 2-3 ms on the board),
+// forgotten whenever the slot is written.
 class Storage {
 public:
 	virtual uint32_t slot_bytes() const = 0;
@@ -60,10 +66,16 @@ public:
 	virtual int slots_per_sector() const = 0;
 
 	// every slot of the sector; false: failed
-	bool erase_sector(int sector) { return sector >= 0 && sector < kSlots / slots_per_sector() && do_erase_sector(sector); }
+	bool erase_sector(int sector) {
+		if (sector < 0 || sector >= kSlots / slots_per_sector()) return false;
+		for (int k = sector * slots_per_sector(); k < (sector + 1) * slots_per_sector(); k++) checked_[k] = {};
+		return do_erase_sector(sector);
+	}
 	// kWord bytes at offset (a multiple of kWord), onto erased flash
 	bool program(int slot, uint32_t offset, const uint8_t* word) {
-		return valid_slot(slot) && offset % kWord == 0 && offset <= slot_bytes() - kWord && do_program(slot, offset, word);
+		if (!valid_slot(slot) || offset % kWord != 0 || offset > slot_bytes() - kWord) return false;
+		checked_[slot] = {};
+		return do_program(slot, offset, word);
 	}
 	// false: no such range, or unreadable (ECC)
 	bool read(int slot, uint32_t offset, void* out, uint32_t n) {
@@ -74,6 +86,14 @@ protected:
 	~Storage() = default;
 
 private:
+	friend const SlotInfo& inspect(Storage& s, int slot, const nscpkg::Target& t);
+	// the image's crc checked against the record whose own crc is record_crc: ok or not
+	struct Checked {
+		bool valid = false, ok = false;
+		uint32_t record_crc = 0;
+	};
+	Checked checked_[kSlots]{};
+
 	virtual bool do_erase_sector(int sector) = 0;
 	virtual bool do_program(int slot, uint32_t offset, const uint8_t* word) = 0;
 	virtual bool do_read(int slot, uint32_t offset, void* out, uint32_t n) = 0;

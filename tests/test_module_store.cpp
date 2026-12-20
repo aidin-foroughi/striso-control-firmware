@@ -36,6 +36,7 @@ struct Flash final : modules::Storage {
 	std::set<std::pair<int, uint32_t>> program_err; // words whose program fails
 	EraseMode erase_mode = EraseMode::done;
 	int erases = 0;
+	long read_bytes = 0;
 
 	uint32_t slot_bytes() const override { return kS; }
 	uint32_t base(int slot) const override { return 0x08140000u + static_cast<uint32_t>(slot) * kS; }
@@ -63,6 +64,7 @@ private:
 		return true;
 	}
 	bool do_read(int slot, uint32_t o, void* out, uint32_t n) override {
+		read_bytes += n;
 		for (uint32_t w = o / kWord * kWord; w < o + n; w += kWord)
 			if (ecc.count({slot, w})) return false;
 		std::memcpy(out, at(slot, o), n);
@@ -217,4 +219,24 @@ TEST_CASE("a slot with a word that doesn't read keeps its header's id (a reinsta
 		f.ecc.insert({7, 0});
 		CHECK(state(f, 7) == SlotState::partial);
 	}
+}
+
+TEST_CASE("a slot's image crc is checked once until the slot is written") {
+	Flash f = sector_of_three();
+	REQUIRE(state(f, 4) == SlotState::ok);
+	f.read_bytes = 0;
+	CHECK(state(f, 4) == SlotState::ok);
+	CHECK(f.read_bytes < static_cast<long>(kImage)); // (before: the whole image again, each time)
+	uint8_t w[kWord];
+	std::memset(w, 0x11, sizeof w);
+	REQUIRE(f.program(4, 1024, w)); // (a word past the image: the slot written all the same)
+	f.read_bytes = 0;
+	CHECK(state(f, 4) == SlotState::ok);
+	CHECK(f.read_bytes >= static_cast<long>(kImage));
+	// a neighbour's erase: slot 4 programmed back, checked again, whole
+	Guard g;
+	REQUIRE(modules::erase_slot(f, 3, g, kTarget));
+	f.read_bytes = 0;
+	CHECK(state(f, 4) == SlotState::ok);
+	CHECK(f.read_bytes >= static_cast<long>(kImage));
 }

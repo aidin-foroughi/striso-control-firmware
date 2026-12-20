@@ -133,12 +133,16 @@ const SlotInfo& inspect(Storage& s, int slot, const nscpkg::Target& t) {
 		hex(hex(info.reason.s("relocated for "), rec.base).s(", the slot is at "), s.base(slot));
 		return info;
 	}
-	uint32_t crc;
-	if (!crc_of(s, slot, m.image_size, crc)) {
-		info.reason.s("flash error, reinstall");
-		return info;
+	Storage::Checked& c = s.checked_[slot];
+	if (!c.valid || c.record_crc != rec.crc) {
+		uint32_t crc;
+		if (!crc_of(s, slot, m.image_size, crc)) {
+			info.reason.s("flash error, reinstall");
+			return info;
+		}
+		c = {true, crc == rec.image_crc, rec.crc};
 	}
-	if (crc != rec.image_crc) {
+	if (!c.ok) {
 		info.reason.s("crc");
 		return info;
 	}
