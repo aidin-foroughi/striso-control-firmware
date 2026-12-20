@@ -15,7 +15,8 @@
 //   board    the board's Inbox<6, 32>, 300k operations: the scanner in bursts, motion, the aux
 //            jack, main, the consumer's own sends, a slower reader
 //   threads  real threads on Inbox<6, 8>: four producers retry refused sends, the consumer
-//            sleeps in receive(); per-producer order, nothing lost, no hang (a lost wakeup would)
+//            sleeps in receive(); one order over all producers, nothing lost, no hang (a lost
+//            wakeup would)
 //
 // The int ring this replaced lost its whole backlog when a message filled it exactly (shortest
 // with 7 slots: S2 S3 G) and could miss a wakeup between its empty check and its sleep.
@@ -324,14 +325,20 @@ int run_threads() {
 			std::_Exit(1);
 		}
 	});
+	// the order of the sends over all producers: counted as each event is queued (send_with fills
+	// it in under the kernel lock, where its sequence number is given)
+	static int sent_order = 0;
 	std::vector<std::thread> producers;
 	producers.reserve(kProducers);
 	for (int p = 0; p < kProducers; p++) {
 		producers.emplace_back([p, &refused] {
 			kernel::self = {p};
 			for (int i = 0; i < kEach; i++) {
-				const KeyEvent e = KeyEvent::make(Source::dis, p, {i & 0x7fff, i >> 15});
-				while (!inbox.send(e)) {
+				const auto fill = [p, i](KeyEvent& e) {
+					const int g = sent_order++;
+					e = KeyEvent::make(Source::dis, p, {i & 0x7fff, i >> 15, g & 0x7fff, g >> 15});
+				};
+				while (!inbox.send_with(fill)) {
 					refused++;
 					std::this_thread::yield();
 				}
@@ -341,20 +348,24 @@ int run_threads() {
 	}
 	kernel::self = {kProducers};
 	int next[kProducers] = {};
-	long wrong = 0;
+	long wrong = 0, reordered = 0;
+	int last = -1;
 	for (long n = 0; n < static_cast<long>(kProducers) * kEach; n++) {
 		const KeyEvent e = inbox.receive();
 		const int p = e.id;
 		const int i = e.v[0] | e.v[1] << 15;
-		if (p < 0 || p >= kProducers || e.n != 2 || i != next[p]) wrong++;
+		const int g = e.v[2] | e.v[3] << 15;
+		if (p < 0 || p >= kProducers || e.n != 4 || i != next[p]) wrong++;
 		if (p >= 0 && p < kProducers) next[p] = i + 1;
+		if (g < last) reordered++; // (one order over all lanes: never one sent before the last taken)
+		last = g > last ? g : last;
 	}
 	for (auto& t : producers) t.join();
 	done = true;
 	watchdog.join();
-	std::printf("threads: %d producers x %d events through Inbox<6, 8>: %ld out of order or wrong, %ld refusals retried (drops %u), inbox %s\n",
-	    kProducers, kEach, wrong, refused.load(), inbox.drops(), inbox.empty() ? "empty" : "NOT EMPTY");
-	return wrong == 0 && inbox.empty() && inbox.drops() == static_cast<uint32_t>(refused.load()) ? 0 : 1;
+	std::printf("threads: %d producers x %d events through Inbox<6, 8>: %ld out of order or wrong, %ld taken before one sent earlier, %ld refusals retried (drops %u), inbox %s\n",
+	    kProducers, kEach, wrong, reordered, refused.load(), inbox.drops(), inbox.empty() ? "empty" : "NOT EMPTY");
+	return wrong == 0 && reordered == 0 && inbox.empty() && inbox.drops() == static_cast<uint32_t>(refused.load()) ? 0 : 1;
 }
 
 } // namespace

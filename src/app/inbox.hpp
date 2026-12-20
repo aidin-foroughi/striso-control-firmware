@@ -3,13 +3,13 @@
  * wakeup. messaging.cpp has the board's instance; the host model checks build small ones on a
  * stand-in kernel (tests/messaging).
  *
- * - A lane per thread. A thread gets the next free lane at its first send(), so each lane has one
- *   producer and the consumer reads it without a lock. A flood from one producer (motion, a MIDI
- *   in burst, the monitor) fills only its own lane: the keys' note-offs keep their room. The
- *   threads past the first Lanes - 1 share the last lane; that is safe as well, because every
- *   push happens under the kernel lock (it also stamps the event, below).
+ * - A lane per thread. A thread gets the next free lane at its first send(). A flood from one
+ *   producer (motion, a MIDI in burst, the monitor) fills only its own lane: the keys' note-offs
+ *   keep their room. The threads past the first Lanes - 1 share the last lane; that is safe as
+ *   well, because every push happens under the kernel lock (it also stamps the event, below).
  * - One order over all lanes. Each event gets a sequence number when it is queued, and receive()
- *   takes the lowest one: the events come out in the order they were sent, as from one queue.
+ *   takes the lowest one, under the kernel lock: the events come out in the order they were sent,
+ *   as from one queue.
  * - Never blocks the sender. A full lane refuses the event and counts it (drops()).
  * - No lost wakeup. receive() checks for events and suspends under the kernel lock, and send()
  *   pushes and resumes the consumer under it, so a send can't fall between the check and the
@@ -73,8 +73,10 @@ public:
 		return e;
 	}
 
-	// the consumer thread: the oldest event in out, false if there is none
+	// the consumer thread: the oldest event in out, false if there is none. Under the kernel lock:
+	// a send between its looks at two lanes could put an older event behind the one it takes
 	bool try_receive(KeyEvent& out) {
+		chSysLock();
 		Lane* oldest = nullptr;
 		uint32_t oldest_seq = 0;
 		for (Lane& l : lanes_) {
@@ -84,10 +86,12 @@ public:
 				oldest_seq = s->seq;
 			}
 		}
-		if (oldest == nullptr) return false;
-		out = oldest->q.front()->e;
-		oldest->q.pop();
-		return true;
+		if (oldest != nullptr) {
+			out = oldest->q.front()->e;
+			oldest->q.pop();
+		}
+		chSysUnlock();
+		return oldest != nullptr;
 	}
 
 	[[nodiscard]] bool empty() const {
