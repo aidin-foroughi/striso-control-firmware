@@ -16,8 +16,7 @@
  * Striso Control. If not, see <http://www.gnu.org/licenses/>.
  */
 
-// The synth thread with C++ voice engines (the other synth: the Faust generated synth.cpp).
-// Select with SYNTH_ENGINE=strisy (default) or SYNTH_ENGINE=faust.
+// The synth thread.
 //
 // Every engine is an engine component (awva's nsc/nsc.h): the one built into the image, strisy,
 // through the component shim (nsc/shim.h), and the engine-module slots' (module_loader.hpp: every
@@ -402,9 +401,10 @@ static int32_t* inbuf;
 static float output0[CHANNEL_BUFFER_SIZE];
 static float out_l[CHANNEL_BUFFER_SIZE], out_r[CHANNEL_BUFFER_SIZE];
 
-// An erase of a module's slot (module_store.hpp EraseGuard: Stcz, an install) holds the synth: no
-// engine runs while flash is erased (a module runs from its slot, and its neighbours share the
-// sector), and the bulk arena, idle, stages the neighbours. hold_request: set and cleared by the
+// An erase of a module's slot (module_store.hpp EraseGuard: Stcz) and an install (from its image's
+// start to its slot written) hold the synth: no engine runs while flash is erased (a module runs
+// from its slot, and its neighbours share the sector), and the bulk arena, idle, takes the image and
+// stages the neighbours. hold_request: set and cleared by the
 // main thread; held: the synth thread's answer, once no engine runs (silence meanwhile). After
 // it the voice starts again from a clean state, with its live edits.
 static volatile int hold_request = 0;
@@ -427,7 +427,7 @@ static void synthThread(void* arg) { // THE SYNTH THREAD
 
 	fx_engine.init(fx_fast, fx_large, SAMPLINGFREQ);
 
-	// defaults as the Faust sliders: accelerometer at rest, pedal 3/16, note 69
+	// the controls at rest: accelerometer at rest, pedal 3/16, note 69
 	controls_g = awva::instrument_at_rest;
 	controls_g.sustain = 3.0f / 16; // (the pedal input's reading with nothing plugged in, until it reads)
 	for (int v = 0; v < VOICECOUNT; v++) controls_vc[v] = awva::note_at_rest;
@@ -586,8 +586,10 @@ static bool retired(int k) { return engines[static_cast<size_t>(k)].c == &retire
 
 class SynthEraseGuard final : public modules::EraseGuard {
 public:
-	uint8_t* begin_erase(int slot, uint32_t bytes) override {
-		if (bytes > sizeof engine_large.bytes) return nullptr;
+	uint8_t* hold(uint32_t bytes) override {
+		// the bulk arena, idle while held; a PC's install (Virtual: its images are libraries, larger) its own
+		uint8_t* buf = bytes <= sizeof engine_large.bytes ? reinterpret_cast<uint8_t*>(engine_large.bytes) : modules::install_buffer(bytes);
+		if (buf == nullptr) return nullptr;
 		hold_request = 1;
 		// (one block, 1.3 ms; before the synth thread runs, nothing to wait for)
 		for (int i = 0; i < 100 && pThreadDSP != nullptr && !held; i++) chThdSleepMilliseconds(1);
@@ -595,11 +597,13 @@ public:
 			hold_request = 0;
 			return nullptr;
 		}
-		const int k = engine_of_slot(slot);
-		if (k >= 0) retire(k);
-		return reinterpret_cast<uint8_t*>(engine_large.bytes);
+		return buf;
 	}
-	void end_erase() override { hold_request = 0; }
+	void retire(int slot) override {
+		const int k = engine_of_slot(slot);
+		if (k >= 0) ::retire(k);
+	}
+	void release() override { hold_request = 0; }
 };
 static SynthEraseGuard erase_guard_;
 modules::EraseGuard& modules::erase_guard() { return erase_guard_; }

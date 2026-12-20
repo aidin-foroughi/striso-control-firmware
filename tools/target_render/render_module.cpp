@@ -104,10 +104,12 @@ int fail(const char* what, const char* why) {
 namespace modules {
 Storage& storage() { return store; }
 const nscpkg::Target& target() { return BOARD; }
-// the board's guard (synth_strisy.cpp): the bulk arena stages the neighbours (nothing runs here)
+// the board's guard (synth_strisy.cpp): the bulk arena takes the image and stages the neighbours
+// (nothing runs here)
 struct StageInLarge final : EraseGuard {
-	uint8_t* begin_erase(int /*slot*/, uint32_t bytes) override { return bytes <= sizeof large ? large : nullptr; }
-	void end_erase() override {}
+	uint8_t* hold(uint32_t bytes) override { return bytes <= sizeof large ? large : nullptr; }
+	void retire(int /*slot*/) override {}
+	void release() override {}
 } stage_in_large;
 EraseGuard& erase_guard() { return stage_in_large; }
 // in place, as the board (module_image.cpp)
@@ -157,6 +159,7 @@ int main(int argc, char** argv) {
 	modules::Installer::Status st = modules::Installer::Status::running;
 	for (size_t at = 0; at < total && st == modules::Installer::Status::running; at += 256)
 		st = installer.feed(package + at, static_cast<uint32_t>(total - at < 256 ? total - at : 256));
+	if (st == modules::Installer::Status::verified) st = installer.commit();
 	if (st != modules::Installer::Status::done) return fail("install", installer.reason());
 	std::memset(package, 0, sizeof package); // (nothing of the upload is left to run from)
 	if (installer.slot() != 0) return fail("install", "not into slot 0");

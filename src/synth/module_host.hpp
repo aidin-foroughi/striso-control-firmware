@@ -11,8 +11,9 @@
 //   kStateArena  the hot region (DTCM): the largest is the built-in strisy's, 19.4 KB (a module's:
 //                1-10 KB)
 //   kFastArena   the stream region (AHB SRAM1/2): bowed's 100 KB
-//   kLargeArena  the bulk region (AXI SRAM): reed's 160 KB; it also stages a slot's neighbours
-//                while their sector is erased (module_store.hpp EraseGuard)
+//   kLargeArena  the bulk region (AXI SRAM): reed's 160 KB; it also takes an install's image while
+//                it comes and stages a slot's neighbours while their sector is erased
+//                (module_store.hpp EraseGuard)
 //   kStackSpare  the synth thread's stack an engine's call may take: its 4 KB less the host's own
 //                deepest frame and the margin, as the stack check measures them
 //                (cmake/firmware_checks.cmake); a module's deepest call takes 0.1-0.7 KB
@@ -36,7 +37,7 @@ constexpr uint32_t kStateArena = 24 * 1024, kFastArena = 100 * 1024, kLargeArena
 constexpr uint32_t kStackSpare = 3072;
 constexpr uint32_t kSlotImage = 43360;
 static_assert(kSlotImage == kSlotBytes - kFaultAt, "a slot's image: the slot less its trailer");
-static_assert(kLargeArena >= (kSlotsPerSector - 1) * kSlotBytes, "the bulk arena stages a sector's other slots");
+static_assert(kLargeArena >= kSlotImage + (kSlotsPerSector - 1) * kSlotBytes, "the bulk arena takes an install's image and stages a sector's other slots");
 // the board's image section in a package (nscpkg::Target tag)
 constexpr const char* kBoardTag = "armv7em-fpv5-d16-softfp";
 
@@ -44,8 +45,12 @@ constexpr const char* kBoardTag = "armv7em-fpv5-d16-softfp";
 // board: virtual/board/module_store_host.cpp)
 Storage& storage();
 const nscpkg::Target& target();
-// what an erase needs from the synth (the board and Virtual: synth_strisy.cpp, the engines held
-// silent, the bulk arena the staging buffer, the slot's engine retired until the next start)
+// what an erase and an install need from the synth (the board and Virtual: synth_strisy.cpp, the
+// engines held silent, the bulk arena the buffer, the slot's engine retired until the next start)
 EraseGuard& erase_guard();
+// an install's buffer where the bulk arena is too small for it: Virtual's (its images are PC
+// libraries, up to a slot's 16 MB: module_store_host.cpp); the board's images fit the arena
+// (nullptr: module_image.cpp)
+uint8_t* install_buffer(uint32_t bytes);
 
 } // namespace modules

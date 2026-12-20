@@ -54,9 +54,10 @@ const nscpkg::Target& target() { return kTarget; }
 // (the board's: the synth's bulk arena; nothing runs from these slots)
 EraseGuard& erase_guard() {
 	static struct Stage final : EraseGuard {
-		uint8_t* begin_erase(int /*slot*/, uint32_t bytes) override { return bytes <= sizeof buf ? buf : nullptr; }
-		void end_erase() override {}
-		uint8_t buf[(kSlotsPerSector - 1) * kSlotBytes];
+		uint8_t* hold(uint32_t bytes) override { return bytes <= sizeof buf ? buf : nullptr; }
+		void retire(int /*slot*/) override {}
+		void release() override {}
+		uint8_t buf[kSlotImage + (kSlotsPerSector - 1) * kSlotBytes];
 	} stage;
 	return stage;
 }

@@ -115,10 +115,17 @@ __attribute__((noinline)) void install_feed() {
 		chprintf(install_out, "m err %s\r\n", installer.reason());
 	} else if (st == modules::Installer::Status::running && installer.received() / 4096 != before / 4096) {
 		chprintf(install_out, "m %lu %08lx\r\n", static_cast<unsigned long>(installer.received()), static_cast<unsigned long>(installer.running_crc()));
-	} else if (st == modules::Installer::Status::done) {
+	} else if (st == modules::Installer::Status::verified) {
+		// every byte came and was checked: now its slot is erased and written (on the board 2.2 s
+		// at most for the erase, then the image)
+		chprintf(install_out, "m write %d\r\n", installer.slot());
 		install_reported = true;
-		const nscpkg::ModuleHeader& m = installer.header();
-		chprintf(install_out, "m ok %d %s %s %lu\r\n", installer.slot(), m.id, m.version, static_cast<unsigned long>(m.abi));
+		if (installer.commit() == modules::Installer::Status::done) {
+			const nscpkg::ModuleHeader& m = installer.header();
+			chprintf(install_out, "m ok %d %s %s %lu\r\n", installer.slot(), m.id, m.version, static_cast<unsigned long>(m.abi));
+		} else {
+			chprintf(install_out, "m err %s\r\n", installer.reason());
+		}
 	}
 }
 
@@ -213,7 +220,8 @@ struct BoardCommands {
 	// the active tuning and every key's pitch (read only, src/synth/tuning.h)
 	static void tuning(Reply& o, const Request& /*r*/) { synth_tuning_print(o.stream()); }
 
-	// the key layout (read only, synth_control.cpp synth_layout_print)
+	// the key layout and the board's face, what its control buttons do (read only,
+	// synth_control.cpp synth_layout_print)
 	static void layout(Reply& o, const Request& /*r*/) { synth_layout_print(o.stream()); }
 
 	// the CONFIG UF2 for Save to Striso (read only: built, not written; synth_config_uf2_print)
@@ -449,9 +457,12 @@ struct BoardCommands {
 	static void preset_delete(Reply& o, const Request& r) { ::presets_delete(o.stream(), u16(r.payload)); }
 	static void preset_open(Reply& o, const Request& r) { ::presets_open(o.stream(), u16(r.payload)); }
 	// Stci: an engine package follows (dest 's': into a slot; length, 32 bit LE): "m begin ok
-	// <image tag> <free slots>", then while it comes "m <bytes> <crc32 so far>" every 4 KB, and at
-	// the end "m ok <slot> <id> <version> <abi>" or, at the first problem, "m err <reason>" (its
-	// remaining bytes are still taken and dropped; so are a refused one's). research/board_engine_modules.md section 4.2.
+	// <image tag> <free slots>", then while it comes "m <bytes> <crc32 so far>" every 4 KB; at its
+	// end, every check passed, "m write <slot>" (now the slot is erased and written: the synth is
+	// held from the image's start to here) and "m ok <slot> <id> <version> <abi>"; or, at the first
+	// problem, "m err <reason>" (its remaining bytes are still taken and dropped; so are a refused
+	// one's; a package refused before "m write" left every slot as it was).
+	// research/board_engine_modules.md section 4.2.
 	static void module_install(Reply& o, const Request& r) {
 		BaseSequentialStream* out = o.stream();
 		const std::span<const uint8_t> p = r.payload;

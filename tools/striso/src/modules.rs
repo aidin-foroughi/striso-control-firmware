@@ -303,7 +303,8 @@ pub fn install_one(link: &mut dyn Link, p: &Package, slot: Option<i32>, out: &mu
 			break;
 		}
 	}
-	// the end: a sector's erase, its neighbours staged and written back
+	// the end: every byte checked (m write), the slot's sector erased (its neighbours staged and
+	// written back) and the image written
 	let t1 = link.clock();
 	while end.is_none() && link.clock() - t1 < Duration::from_secs(60) {
 		text += &latin1(&link.read(Duration::from_millis(500)));
@@ -708,7 +709,7 @@ pub mod tests {
 			let h = &self.rx[112..112 + 256];
 			let (eid, ver, size) = (c_str(&h[116..148]), c_str(&h[212..244]), u32_at(h, 72));
 			if self.mode == Mode::EraseFailed {
-				self.out += "m err erase failed\r\n";
+				self.out += "m write 0\r\nm err erase failed\r\n";
 				return;
 			}
 			let k = self.slots.iter().find(|(_, s)| s.as_ref().is_some_and(|s| s.0 == eid)).map(|(k, _)| *k);
@@ -716,6 +717,8 @@ pub mod tests {
 			if self.mode == Mode::BadCrc && self.installs == 2 {
 				return; // (stopped before: the tool saw the crc)
 			}
+			// every byte came and was checked: now the slot is erased and written
+			self.out += &format!("m write {k}\r\n");
 			self.slots.insert(k, Some((eid.clone(), ver.clone(), 8, size)));
 			if self.faulted == Some(k) {
 				self.faulted = None; // (a new install replaces the fault mark)
@@ -728,7 +731,7 @@ pub mod tests {
 	impl Link for FakeBoard {
 		fn write(&mut self, b: &[u8]) -> Result<(), String> {
 			if self.need > 0 && self.mode == Mode::Timeout {
-				// (the first install's: the stream cut off at its erase)
+				// (the first install's: the stream cut off)
 				self.out += &format!("m err timeout: no byte for 2201 ms at 2304 of {}\r\n", self.need);
 				self.need = 0;
 				return Ok(());

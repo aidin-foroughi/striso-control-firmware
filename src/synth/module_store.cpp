@@ -164,13 +164,25 @@ __attribute__((noinline)) bool erase_staged(Storage& s, int slot, uint8_t* stagi
 }
 } // namespace
 
+namespace {
+// the staging an erase needs: the other slots of the sector
+uint32_t staging_bytes(const Storage& s) { return static_cast<uint32_t>(s.slots_per_sector() - 1) * s.slot_bytes(); }
+
+// slot erased (held, its module retired), the others of its sector kept; its noted fault forgotten
+bool erase_held(Storage& s, int slot, EraseGuard& guard, uint8_t* staging) {
+	guard.retire(slot);
+	if (!erase_staged(s, slot, staging)) return false;
+	if (noted.slot == slot) noted = NotedFault{}; // (its module is gone: its fault with it)
+	return true;
+}
+} // namespace
+
 bool erase_slot(Storage& s, int slot, EraseGuard& guard) {
 	if (!valid_slot(slot)) return false;
-	uint8_t* staging = guard.begin_erase(slot, static_cast<uint32_t>(s.slots_per_sector() - 1) * s.slot_bytes());
+	uint8_t* staging = guard.hold(staging_bytes(s));
 	if (staging == nullptr) return false;
-	const bool ok = erase_staged(s, slot, staging);
-	guard.end_erase();
-	if (ok && noted.slot == slot) noted = NotedFault{}; // (its module is gone: its fault with it)
+	const bool ok = erase_held(s, slot, guard, staging);
+	guard.release();
 	return ok;
 }
 
@@ -210,8 +222,14 @@ bool mark_noted_fault(Storage& s) {
 
 // --- the installer --------------------------------------------------------------------------------
 
+namespace {
+// the image's room in the guard's buffer (whole words); the erase's staging follows it
+uint32_t image_room(uint32_t image_size) { return (image_size + kWord - 1) / kWord * kWord; }
+} // namespace
+
 bool Installer::begin(uint32_t length, EraseGuard& guard) {
 	guard_ = &guard;
+	held_ = nullptr;
 	status_ = Status::running;
 	phase_ = Phase::package_header;
 	why_ = Reason();
@@ -229,12 +247,16 @@ Installer::Status Installer::fail(const char* a, const char* b) {
 		why_.s(a);
 		if (b) why_.s(": ").s(b);
 	}
+	if (held_) {
+		guard_->release();
+		held_ = nullptr;
+	}
 	status_ = Status::failed;
 	return status_;
 }
 
 void Installer::abandon(const char* why) {
-	if (status_ == Status::running) (void)fail(why);
+	if (status_ == Status::running || status_ == Status::verified) (void)fail(why);
 }
 
 // buffer bytes into `into` until it holds want; true when it does
@@ -249,38 +271,31 @@ bool Installer::take(const uint8_t*& p, uint32_t& n, uint8_t* into, uint32_t wan
 	return true;
 }
 
-bool Installer::start_image() {
-	// the slot that holds this engine (replaced), else the first empty or unfinished one
-	int pick = -1;
-	for (int k = 0; k < kSlots && pick < 0; k++) {
+// the slot that holds this engine (replaced), else the first empty or unfinished one; -1: none
+int Installer::pick_slot() {
+	for (int k = 0; k < kSlots; k++) {
 		const SlotInfo& in = inspect(s_, k, t_);
-		if ((in.state == SlotState::ok || in.state == SlotState::disabled) && strncmp(in.header.id, m_.id, sizeof m_.id) == 0) pick = k;
+		if ((in.state == SlotState::ok || in.state == SlotState::disabled) && strncmp(in.header.id, m_.id, sizeof m_.id) == 0) return k;
 	}
-	for (int k = 0; k < kSlots && pick < 0; k++) {
+	for (int k = 0; k < kSlots; k++) {
 		const SlotState st = inspect(s_, k, t_).state;
-		if (st == SlotState::empty || st == SlotState::partial) pick = k;
+		if (st == SlotState::empty || st == SlotState::partial) return k;
 	}
-	if (pick < 0) return fail("no free slot (erase one: Stcz<slot>)"), false;
-	if (!erase_slot(s_, pick, *guard_)) return fail("erase failed"), false;
-	slot_ = pick;
-	base_ = s_.base(pick);
-	return true;
+	return -1;
 }
 
-// one flash word of the image (len < kWord only for the last): relocated, programmed
-bool Installer::image_word(const uint8_t* src, uint32_t len) {
-	alignas(4) uint8_t w[kWord];
-	memset(w, 0xff, sizeof w);
-	nscpkg::relocate(w, src, image_at_, len, relocs_, m_.reloc_count, next_reloc_, base_);
-	image_crc_ = nscpkg::crc32(image_crc_, w, len);
-	if (!s_.program(slot_, image_at_, w)) return fail("program failed"), false;
-	image_at_ += len;
-	return true;
-}
-
-bool Installer::finish() {
-	if (sec_crc_ != sec_.crc) return fail("crc (image section)"), false;
-	if (payload_crc_ != m_.payload_crc) return fail("crc"), false;
+bool Installer::write_slot() {
+	if (!erase_held(s_, slot_, *guard_, held_ + image_room(m_.image_size))) return fail("erase failed"), false;
+	// the image, relocated to the slot, a flash word at a time
+	image_crc_ = next_reloc_ = 0;
+	for (uint32_t at = 0; at < m_.image_size; at += kWord) {
+		const uint32_t len = m_.image_size - at < kWord ? m_.image_size - at : kWord;
+		alignas(4) uint8_t w[kWord];
+		memset(w, 0xff, sizeof w);
+		nscpkg::relocate(w, held_ + at, at, len, relocs_, m_.reloc_count, next_reloc_, base_);
+		image_crc_ = nscpkg::crc32(image_crc_, w, len);
+		if (!s_.program(slot_, at, w)) return fail("program failed"), false;
+	}
 	uint32_t back;
 	if (!crc_of(s_, slot_, m_.image_size, back) || back != image_crc_) return fail("read-back crc"), false;
 	alignas(4) uint8_t w[kWord];
@@ -301,6 +316,15 @@ bool Installer::finish() {
 		if (!s_.program(slot_, S - kHeaderAt + i, w)) return fail("program failed"), false;
 	}
 	return true;
+}
+
+Installer::Status Installer::commit() {
+	if (status_ != Status::verified) return status_;
+	if (!write_slot()) return status_;
+	guard_->release();
+	held_ = nullptr;
+	status_ = Status::done;
+	return status_;
 }
 
 // (out of line: the console calls it per piece, on main's 1 KB stack, beside its replies' printf)
@@ -357,8 +381,12 @@ __attribute__((noinline)) Installer::Status Installer::feed(const uint8_t* p, ui
 					r.s("image ").kb(m_.image_size).s(" > a slot's ").kb(s_.slot_bytes() - kFaultAt);
 					return fail(m_.id, r.text);
 				}
-				// everything the package says is checked: now a slot is erased for it
-				if (!start_image()) return status_;
+				slot_ = pick_slot();
+				if (slot_ < 0) return fail("no free slot (erase one: Stcz<slot>)");
+				base_ = s_.base(slot_);
+				// the image comes into the guard's buffer: no slot is touched before its end is checked
+				held_ = guard_->hold(image_room(m_.image_size) + staging_bytes(s_));
+				if (held_ == nullptr) return fail("busy (the synth was not held)");
 				phase_ = m_.reloc_count ? Phase::relocs : Phase::image;
 			}
 			break;
@@ -372,14 +400,14 @@ __attribute__((noinline)) Installer::Status Installer::feed(const uint8_t* p, ui
 			payload_crc_ = nscpkg::crc32(payload_crc_, p0, static_cast<uint32_t>(p - p0));
 			break;
 		case Phase::image: {
-			const uint32_t left = m_.image_size - image_at_;
-			const uint32_t want = left < kWord ? left : kWord;
-			if (take(p, n, word_, want)) {
-				if (!image_word(word_, want)) return status_;
-				if (image_at_ == m_.image_size) phase_ = Phase::rest;
-			}
-			sec_crc_ = nscpkg::crc32(sec_crc_, p0, static_cast<uint32_t>(p - p0));
-			payload_crc_ = nscpkg::crc32(payload_crc_, p0, static_cast<uint32_t>(p - p0));
+			const uint32_t k = m_.image_size - image_at_ < n ? m_.image_size - image_at_ : n;
+			memcpy(held_ + image_at_, p, k);
+			image_at_ += k;
+			p += k;
+			n -= k;
+			if (image_at_ == m_.image_size) phase_ = Phase::rest;
+			sec_crc_ = nscpkg::crc32(sec_crc_, p0, k);
+			payload_crc_ = nscpkg::crc32(payload_crc_, p0, k);
 			break;
 		}
 		case Phase::rest:
@@ -391,8 +419,9 @@ __attribute__((noinline)) Installer::Status Installer::feed(const uint8_t* p, ui
 	}
 	if (got_ == length_) {
 		if (phase_ != Phase::rest) return fail("package ends early");
-		if (!finish()) return status_;
-		status_ = Status::done;
+		if (sec_crc_ != sec_.crc) return fail("crc (image section)");
+		if (payload_crc_ != m_.payload_crc) return fail("crc");
+		status_ = Status::verified;
 	}
 	return status_;
 }

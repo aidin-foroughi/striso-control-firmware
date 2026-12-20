@@ -60,6 +60,7 @@ namespace modules {
 
 Storage& storage() { return store; }
 const nscpkg::Target& target() { return kTarget; }
+uint8_t* install_buffer(uint32_t /*bytes*/) { return nullptr; } // (the board's installs fit the bulk arena)
 
 // in place: nsc_entry at its offset in the slot (its Thumb bit set), the image relocated to the
 // slot's address when it was installed (inspect() checked the record says so and the crc)

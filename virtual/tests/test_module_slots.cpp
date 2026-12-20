@@ -2,7 +2,8 @@
 // (.awvapkg) installed over the console (Stci, its raw bytes), listed (Stco), erased (Stcz), kept in the
 // slot file across boards (sv_options.module_store), loaded at boot after the compiled-in strisy
 // and rendering bit for bit as the same engine from another slot (the factory store's); and every refusal, with the firmware's
-// own words, before anything is erased. The packages are the components' libraries as this PC's
+// own words, before anything is erased (a damaged image too: it is received and checked before its
+// slot is erased, D4). The packages are the components' libraries as this PC's
 // image (virtual/tests/CMakeLists.txt, awva's component/tools/nsc_pack.py); the refusals use them re-signed
 // with one field changed (the checks would see nothing else).
 #include <algorithm>
@@ -478,26 +479,36 @@ TEST_CASE("module slots: refusals in the firmware's words, before anything is er
 	CHECK(console(a.b, "o") == before);
 }
 
-TEST_CASE("module slots: a damaged image is refused at its end and leaves a partial slot the next install takes") {
+TEST_CASE("module slots: a damaged image is refused at its end and leaves every slot as it was (D4)") {
 	Store s;
 	Board a(s);
 	Package p(pkg_path("accordion"));
 	p.resize(8192);
 	const nscpkg::Section sec = p.section_at(p.image());
 	p.b[sec.offset + sec.size - 100] ^= 0x40; // (in the image, after the checks that come first)
-	const std::string r = install(a.b, p.b);
+	// into an empty store: nothing written
+	std::string r = install(a.b, p.b);
 	INFO(r);
 	CHECK(has(r, "m err crc (image section)"));
-	CHECK(has(console(a.b, "o"), "slot 0 partial\r\n"));
-	CHECK(has(install(a.b, Package(pkg_path("accordion")).resize(8192).b), "m ok 0 accordion "));
-	CHECK(has(console(a.b, "o"), " ok\r\n"));
+	CHECK_FALSE(has(r, "m write"));
+	CHECK(has(console(a.b, "o"), "slot 0 empty\r\n"));
+	// over the engine installed: it stays, whole
+	REQUIRE(has(install(a.b, Package(pkg_path("accordion")).resize(8192).b), "m write 0\r\nm ok 0 accordion "));
+	const std::string before = console(a.b, "o");
+	r = install(a.b, p.b);
+	CHECK(has(r, "m err crc (image section)"));
+	CHECK(console(a.b, "o") == before);
+	CHECK(has(before, "slot 0 accordion "));
+	CHECK(has(before, " ok\r\n"));
 }
 
-TEST_CASE("module slots: an upload that stops is given up after 2 s (m err timeout), and the console works again") {
+TEST_CASE("module slots: an upload that stops is given up after 2 s (m err timeout), the slots as they were, and the console works again") {
 	Store s;
 	Board a(s);
 	Package p(pkg_path("accordion"));
 	const std::vector<uint8_t> pkg = p.resize(16384).b;
+	REQUIRE(has(install(a.b, pkg), "m ok 0 accordion "));
+	const std::string before = console(a.b, "o");
 	// up to the middle of this PC's image (in a universal macOS package it may come after another's)
 	const nscpkg::Section im = p.section_at(p.image());
 	const std::vector<uint8_t> half(pkg.begin(), pkg.begin() + static_cast<long>(im.offset + im.size / 2));
@@ -505,7 +516,7 @@ TEST_CASE("module slots: an upload that stops is given up after 2 s (m err timeo
 	const std::string r = install(a.b, half, static_cast<int64_t>(pkg.size()), 4000 + static_cast<int>(half.size() / 32));
 	INFO(r);
 	CHECK(has(r, "m err timeout"));
-	CHECK(has(console(a.b, "o"), "slot 0 partial\r\n"));
+	CHECK(console(a.b, "o") == before);
 	CHECK(has(console(a.b, "V"), "\r\n"));
 }
 
@@ -575,8 +586,8 @@ TEST_CASE("module slots: a refused upload's bytes are taken and dropped, never r
 // (the console takes about 64 KB/s: two 256-byte USB buffers, 256 bytes a pass of the main loop;
 // this PC's image is cut to 64 KB, whatever its library weighs; the package's other sections,
 // another slice's image (on macOS the other architecture's Rust library: about 1.6 MB) and the
-// preset files, come with it. The slot's erase comes first, 2.2 s, the console's bytes queued
-// meanwhile: the rate is of the rest)
+// preset files, come with it. The slot's erase comes at the package's end, once its crcs are
+// checked, 2.2 s, the console's next bytes queued meanwhile)
 TEST_CASE("module slots: the slot's erase holds the console: a host's write waits for it (sv_console_unsent), a cancel drops the rest") {
 	Store s;
 	Package p(pkg_path("accordion"));
@@ -584,16 +595,18 @@ TEST_CASE("module slots: the slot's erase holds the console: a host's write wait
 	const std::vector<uint8_t> pkg = p.resize(64 * 1024).b;
 	std::string cmd = "Stcis";
 	for (int i = 0; i < 4; i++) cmd += static_cast<char>((pkg.size() >> (8 * i)) & 0xff);
-	// the install's command and the package up to 4 KB into this PC's image, at once: the board takes
-	// the bytes as its console reads them until this PC's image starts the slot's erase; then it takes
-	// none (its queue full) until the erase is done, and the rest waits on the host. The board runs
-	// until every byte is taken, or until bytes have waited `until` ms with none taken; returns the
-	// longest such wait.
-	const size_t upto = std::min<size_t>(pkg.size(), p.section_at(p.image()).offset + 4096);
+	// the install's command, the package and after it 4 KB the console drops (zeros) and StcV, at
+	// once: the board takes the bytes as its console reads them until the package's last starts the
+	// slot's erase; then it takes none (its queue full) until the erase is done, and the rest waits
+	// on the host. The board runs until every byte is taken, or until bytes have waited `until` ms
+	// with none taken; returns the longest such wait.
+	std::vector<uint8_t> all = pkg;
+	all.resize(all.size() + 4096, 0);
+	for (const char c : std::string("StcV")) all.push_back(static_cast<uint8_t>(c));
 	const auto run = [&](sv_board* b, int until) {
 		(void)drain(b);
 		REQUIRE(sv_console_write(b, reinterpret_cast<const uint8_t*>(cmd.data()), static_cast<int32_t>(cmd.size())) > 0);
-		REQUIRE(sv_console_write(b, pkg.data(), static_cast<int32_t>(upto)) == static_cast<int32_t>(upto));
+		REQUIRE(sv_console_write(b, all.data(), static_cast<int32_t>(all.size())) == static_cast<int32_t>(all.size()));
 		int longest = 0;
 		int32_t last = -1;
 		for (int ms = 0, still = 0; ms < 60000 && sv_console_unsent(b) > 0 && (until == 0 || still < until); ms += 10) {
@@ -603,7 +616,6 @@ TEST_CASE("module slots: the slot's erase holds the console: a host's write wait
 			longest = std::max(longest, still);
 			last = u;
 		}
-		CHECK(has(drain(b), "m begin ok "));
 		return longest;
 	};
 	{
@@ -614,6 +626,10 @@ TEST_CASE("module slots: the slot's erase holds the console: a host's write wait
 		// the erase: for its time the board took none of the bytes waiting
 		CHECK(longest >= kEraseMs - 50);
 		CHECK(longest <= kEraseMs + 100);
+		sv_advance_ms(a.b, 200);
+		const std::string r = drain(a.b);
+		CHECK(has(r, "m write 0\r\nm ok 0 accordion "));
+		CHECK(has(r, sv_firmware_version())); // (StcV's answer: its bytes were taken after the erase)
 	}
 	Board a(s);
 	CHECK(run(a.b, 1000) >= 1000);
@@ -621,9 +637,9 @@ TEST_CASE("module slots: the slot's erase holds the console: a host's write wait
 	CHECK(left > 0);
 	CHECK(sv_console_cancel(a.b) == left);
 	CHECK(sv_console_unsent(a.b) == 0);
-	// the upload stopped short: the board gives it up and its console works again
-	sv_advance_ms(a.b, kEraseMs + 2500);
-	CHECK(has(drain(a.b), "m err timeout"));
+	// the install ends as it was going to, and the console works again
+	sv_advance_ms(a.b, kEraseMs + 500);
+	CHECK(has(drain(a.b), "m ok 0 accordion "));
 	CHECK(has(console(a.b, "V"), "\r\n"));
 }
 

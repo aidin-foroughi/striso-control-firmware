@@ -1,7 +1,8 @@
 /* The USB console and USB MIDI in, end to end on the host (from the app-core review's scenarios):
  * the real console.cpp, bulk_usb.c, midi_usb.c and ChibiOS hal_buffers.c/chprintf.c against a
  * fake USB controller (sim.c) and a host that parses what it receives like Striso Live
- * (host_parser.h, a C port of its StreamParser). Each case checks the fixed behaviour;
+ * (host_parser.h: it and striso-proto's StreamParser read console_sim/stream_goldens.txt alike).
+ * Each case checks the fixed behaviour;
  * the review's finding it guards is in its name.
  *
  * The control thread's part (control_thread.cpp) is ts_send() below: the same frame encoding, written to the bulk
@@ -413,12 +414,13 @@ static void console_stream_bounded(void) {
 	    most <= 256 / 64 + 1 && midi_first_pass == 1 && midi_in_calls == 1 && r27_packets_left == 0 && got_version());
 }
 
-/* The board's first engine install (va, 2026-12-18): "m err timeout", nothing installed. The byte
- * that completed the module header erased the slot's sector, 1.1 to 2.2 s on the H743, while the
- * host's next bytes waited in the USB queue; the console counted its stale interval (100 ms) from
- * that byte's arrival, and the next byte cut the install off. A package for the board's target,
- * written as a host writes it (what the USB queue takes, a 2 ms main-loop pass after each write),
- * with the slots' sector erase taking 2.2 s of the clock (modules_stub.cpp). */
+/* The board's first engine install (va, 2026-12-18): "m err timeout", nothing installed. The slot's
+ * sector erase, 1.1 to 2.2 s on the H743, ran while the host's next bytes waited in the USB queue;
+ * the console counted its stale interval (100 ms) from the last byte's arrival, and the next byte
+ * cut the install off. The erase now comes after the package's last byte (its crcs checked: "m
+ * write"), but a long erase must still end in "m ok". A package for the board's target, written as
+ * a host writes it (what the USB queue takes, a 2 ms main-loop pass after each write), with the
+ * slots' sector erase taking 2.2 s of the clock (modules_stub.cpp). */
 size_t sim_module_package(uint8_t* out, size_t cap, uint32_t image_size);
 static void module_install_erase(void) {
 	fresh();
@@ -437,7 +439,7 @@ static void module_install_erase(void) {
 		sim_host_drain();
 		if (at == n && (contains(host_in[2], host_in_len[2], "m ok ") || contains(host_in[2], host_in_len[2], "m err "))) break;
 	}
-	const int ok = contains(host_in[2], host_in_len[2], "m ok 0 simtest 1.0 ") && !contains(host_in[2], host_in_len[2], "m err");
+	const int ok = contains(host_in[2], host_in_len[2], "m write 0\r\nm ok 0 simtest 1.0 ") && !contains(host_in[2], host_in_len[2], "m err");
 	printf("    %zu bytes in %d passes, %u ms of the clock (the erase 2200 ms)\n", n, passes, (unsigned)((sim_time - t0) / 2));
 	if (!ok) printf("    board: %.*s\n", (int)(host_in_len[2] < 400 ? host_in_len[2] : 400), (const char*)host_in[2]);
 	host_in_len[2] = 0;
@@ -449,7 +451,7 @@ static void module_install_erase(void) {
 	/* the host's own silence still ends it: a package that stops coming */
 	fresh();
 	host_cmd(cmd, sizeof cmd);
-	for (at = 0; at < 300;) { /* (the package's first 300 bytes: before its module header, nothing erased) */
+	for (at = 0; at < 300;) { /* (the package's first 300 bytes: nothing erased) */
 		at += host_write(2, pkg + at, 300 - at);
 		PExReceive();
 		sim_time += 4;

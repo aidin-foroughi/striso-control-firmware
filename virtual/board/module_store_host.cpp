@@ -128,4 +128,12 @@ extern "C" int svh_module_fault(int slot) {
 namespace modules {
 Storage& storage() { return store; }
 const nscpkg::Target& target() { return kTarget; }
+// a PC library's image while it comes (the console's thread: one install at a time); kept for the
+// next
+uint8_t* install_buffer(uint32_t bytes) {
+	static std::vector<uint8_t> buf;
+	if (bytes > store.slot_bytes()) return nullptr;
+	if (buf.size() < bytes) buf.resize(bytes);
+	return buf.data();
+}
 } // namespace modules

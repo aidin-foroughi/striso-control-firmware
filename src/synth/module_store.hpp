@@ -24,10 +24,12 @@
 // header is a whole module by construction, and an interrupted install leaves no header (the slot
 // lists as "partial" and the next install there erases it).
 //
-// Install: Installer::begin(length, guard), then feed() the package's bytes as they come. Everything the
-// package says is checked before anything is erased (header, section table, the module header
-// against the target); a slot is erased only then: the slot holding the same engine (replaced),
-// else the first empty one. Nothing here allocates; the board's buffers are static.
+// Install: Installer::begin(length, guard), then feed() the package's bytes as they come, then, once
+// feed() says verified, commit(). The image is received into the guard's buffer (the synth held
+// meanwhile), not into a slot: nothing is erased before every check of the package has passed, the
+// crcs of its image at its end too, so a damaged package leaves the slots as they were. commit()
+// then erases the slot (the one holding the same engine, replaced; else the first empty one) and
+// programs the image into it. Nothing here allocates; the board's buffers are static.
 #pragma once
 
 #include <stddef.h>
@@ -127,16 +129,19 @@ struct SlotInfo {
 // (off the board's 1 KB main stack, which runs the console): the next inspect() overwrites it.
 const SlotInfo& inspect(Storage& s, int slot, const nscpkg::Target& t);
 
-// What an erase needs from the rest of the firmware: that no code runs from the slot's sector
-// while it is erased and programmed back, nor from the slot itself after it (its module is gone),
-// and a buffer for the slots that share its sector, bytes long ((slots_per_sector - 1) x
-// slot_bytes; 0 with one slot to a sector).
+// What an erase and an install need from the rest of the firmware: that no code runs from a slot's
+// sector while it is erased and programmed back, nor from the erased slot after it (its module is
+// gone), and a buffer: an install's image while it comes, the slots that share the erased one's
+// sector ((slots_per_sector - 1) x slot_bytes; 0 with one slot to a sector).
 class EraseGuard {
 public:
-	// before slot's sector is erased: the buffer (nullptr: refused, nothing is erased)
-	virtual uint8_t* begin_erase(int slot, uint32_t bytes) = 0;
-	// after it (done or failed)
-	virtual void end_erase() = 0;
+	// no engine runs from now until release(), and the buffer, bytes long, is the caller's
+	// (nullptr: refused, nothing held)
+	virtual uint8_t* hold(uint32_t bytes) = 0;
+	// slot's module is about to be erased (held): its engine never runs again
+	virtual void retire(int slot) = 0;
+	// the engines run again (done or failed)
+	virtual void release() = 0;
 
 protected:
 	~EraseGuard() = default;
@@ -173,6 +178,7 @@ class Installer {
 public:
 	enum class Status : uint8_t { idle,
 		running,
+		verified, // every byte came and was checked: commit() writes it into its slot
 		done,
 		failed };
 
@@ -184,7 +190,9 @@ public:
 	bool begin(uint32_t length, EraseGuard& guard);
 	// the package's next bytes; returns the status after them
 	Status feed(const uint8_t* p, uint32_t n);
-	// a stalled upload: the install is abandoned (a slot erased for it stays erased)
+	// the verified package into its slot (slot() says which, from verified on): done or failed
+	Status commit();
+	// a stalled upload: the install is abandoned (no slot touched)
 	void abandon(const char* why);
 
 	Status status() const { return status_; }
@@ -205,9 +213,8 @@ private:
 		rest };
 	Status fail(const char* a, const char* b = nullptr);
 	bool take(const uint8_t*& p, uint32_t& n, uint8_t* into, uint32_t want);
-	bool start_image(); // the module header checked: pick a slot and erase it
-	bool image_word(const uint8_t* src, uint32_t len);
-	bool finish(); // read back, record, header
+	int pick_slot();   // the slot it goes into
+	bool write_slot(); // erase it, the image (relocated), read back, record, header
 
 	Storage& s_;
 	const nscpkg::Target& t_;
@@ -224,7 +231,7 @@ private:
 	int slot_ = -1;
 	uint32_t base_ = 0;
 	EraseGuard* guard_ = nullptr;
-	alignas(4) uint8_t word_[kWord];
+	uint8_t* held_ = nullptr; // the guard's buffer (held): the image, then the erase's staging
 	alignas(4) uint8_t head_[sizeof(nscpkg::PackageHeader) + nscpkg::MAX_SECTIONS * sizeof(nscpkg::Section)];
 	alignas(4) uint8_t relocs_[4 * nscpkg::MAX_RELOCS];
 };

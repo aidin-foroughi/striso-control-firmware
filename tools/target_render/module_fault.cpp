@@ -113,6 +113,7 @@ int install(const char* path) {
 	modules::Installer::Status st = modules::Installer::Status::running;
 	for (size_t at = 0; at < total && st == modules::Installer::Status::running; at += 256)
 		st = in.feed(package + at, static_cast<uint32_t>(total - at < 256 ? total - at : 256));
+	if (st == modules::Installer::Status::verified) st = in.commit();
 	if (st != modules::Installer::Status::done) fail(in.reason());
 	std::printf("installed %s slot %d\n", in.header().id, in.slot());
 	return in.slot();
@@ -187,8 +188,9 @@ namespace modules {
 Storage& storage() { return store; }
 const nscpkg::Target& target() { return BOARD; }
 struct StageInLarge final : EraseGuard {
-	uint8_t* begin_erase(int /*slot*/, uint32_t bytes) override { return bytes <= sizeof large ? large : nullptr; }
-	void end_erase() override {}
+	uint8_t* hold(uint32_t bytes) override { return bytes <= sizeof large ? large : nullptr; }
+	void retire(int /*slot*/) override {}
+	void release() override {}
 } stage_in_large;
 EraseGuard& erase_guard() { return stage_in_large; }
 nsc_entry_fn open_image(int slot, const nscpkg::ModuleHeader& h, Outcome& /*o*/) {
