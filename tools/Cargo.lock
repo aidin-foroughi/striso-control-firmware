@@ -12,6 +12,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "analysis"
+version = "1.0.0"
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

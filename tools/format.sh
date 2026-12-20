@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # clang-format (15, in Docker) on our C++ and the fork's USB audio C code; .clang-format at the
 # root (tabs) and in src/usb (ChibiOS style). Piers' files and third-party code (ChibiOS, uf2,
-# doctest, fastpow.h) are not formatted, to keep their history readable. The board tool
-# (tools/striso, Rust): rustfmt with its rustfmt.toml.
+# doctest, fastpow.h) are not formatted, to keep their history readable. The Rust tools (the
+# workspace in tools/: striso, analysis): rustfmt with tools/rustfmt.toml.
 # Usage: [FW_DIR=<checkout>] tools/format.sh [--check]   (--check: list what would change, exit 1)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -32,7 +32,7 @@ FILES='dsp/include/striso_dsp/strisy.h dsp/include/striso_dsp/ump_out.h dsp/incl
   tests/*.cpp tests/*.hpp tests/*.c tests/synth_control/*.cpp tests/messaging/*.cpp tests/aux_jack/*.cpp tests/led/*.cpp tests/motion/*.cpp tests/motion/*.hpp tests/scan_seq/*.cpp'
 FILES="${FILES//$'\n'/ }"  # one line: the list goes into a bash -c command (its globs expand there)
 if [ "$MODE" = --check ]; then
-  in_docker bash -c "clang-format --dry-run -Werror $FILES && (cd tools/striso && cargo fmt --check)"
+  in_docker bash -c "clang-format --dry-run -Werror $FILES && (cd tools && cargo fmt --all --check)"
 else
-  in_docker bash -c "clang-format -i $FILES && (cd tools/striso && cargo fmt)"
+  in_docker bash -c "clang-format -i $FILES && (cd tools && cargo fmt --all)"
 fi

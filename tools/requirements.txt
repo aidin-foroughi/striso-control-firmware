@@ -1,4 +1,0 @@
-# The harness's analysis scripts (numpy): tools/harness/fx_suite.sh, fx_clicks.py, compare.py,
-# fx_analyze.py and tools/usbaudio/analyze_tone.py. (The board tool is Rust: tools/striso.)
-# Python 3.10 or newer:  python -m venv tools/.venv && tools/.venv/Scripts/pip install -r tools/requirements.txt
-numpy==2.2.6

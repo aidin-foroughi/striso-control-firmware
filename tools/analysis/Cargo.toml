@@ -1,0 +1,15 @@
+# analysis: the host harness's measurements of renders (tools/harness: fx_suite.sh, compare) and of
+# the board's USB test-tone recordings. Plain computation on files: no board, no dependencies.
+[package]
+name = "analysis"
+version = "1.0.0"
+edition = "2024"
+publish = false
+description = "Measurements of the harness's renders and the USB test-tone recordings"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "analysis"
+path = "src/main.rs"

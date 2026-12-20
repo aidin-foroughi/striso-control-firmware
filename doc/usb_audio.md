@@ -155,8 +155,8 @@ cpu: usb audio ISR hooks 9000000 cycles = 0.22% over 30012 ms; longest lock: thr
 | cpu, longest lock | ISR hooks < 1%, locks < 100 µs | A lock section holds off every interrupt at priority ≥ 2, the USB one included. Up to ~0.5 ms is harmless (a packet is armed ~1 ms ahead), more is a risk. Needs `STRISO_KERNEL_STATS` (on by default). |
 
 Other commands: `Stcu` toggles the test tone on USB (left 1 kHz, right 500 Hz, -6 dBFS; check
-a recording with `tools/usbaudio/analyze_tone.py rec.wav`). `Stct<nnn>` sets the ring target in
-frames, and `Stct000` prints it.
+a recording with `analysis usb-tone rec.wav`: tools/analysis, see the README's Tools). `Stct<nnn>`
+sets the ring target in frames, and `Stct000` prints it.
 
 ## Latency marker: `Stcl1`, `Stcl0`
 

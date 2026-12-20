@@ -1,0 +1,6 @@
+# The Rust the PC tools build with (the workspace: tools/striso, tools/analysis); Striso Live's and
+# awva's, the build image's RUST_TOOLCHAIN. rustup installs it on first use.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

@@ -1,5 +1,7 @@
-# Python environment and caches of the harness analysis (python -m venv tools/.venv; pip install -r tools/requirements.txt)
-.venv/
+# the Rust workspace's builds (cargo in tools/)
+/target/
+
+# Python caches
 __pycache__/
 *.pyc
 

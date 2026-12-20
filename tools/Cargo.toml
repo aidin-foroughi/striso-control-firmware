@@ -1,0 +1,12 @@
+# The PC tools in Rust, one workspace (one Cargo.lock, rust-toolchain.toml, rustfmt.toml):
+#   striso    the board tool: its USB console, flashing with backups, engine modules, board checks
+#   analysis  the harness's analysis of renders and recordings (no board, no dependencies)
+[workspace]
+members = ["striso", "analysis"]
+resolver = "3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 16
+strip = "symbols"

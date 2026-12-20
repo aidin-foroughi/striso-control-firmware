@@ -358,7 +358,7 @@ math(EXPR _engines "${_engines} + 1")
 target_compile_definitions(striso_virtual_tests PRIVATE AWVA_ENGINE_ENTRIES=${_entries} AWVA_ENGINE_ENGINES=${_engines}
   "STRISO_FACTORY_STORE=\"${_stores}/factory.store\"")
 
-# --- the board tool (tools/striso, Rust) -----------------------------------------------------------
+# --- the Rust tools (tools/: the board tool, tools/striso; the harness's analysis) ------------------
 # striso_cli: its tests (cargo test): the fake consoles' (the flash's and the install's guards and
 # stops, the smoke test, the scanner check, save-touch's config checks) and against this build's
 # virtual board (tests/virtual.rs: the reading commands, an install and its verify, a faulted module,
@@ -377,15 +377,24 @@ if(NOT STRISO_SANITIZE)
       string(APPEND _factory ".x86_64")
     endif()
   endif()
-  set(_cli_env "STRISO_VIRTUAL_LIB=$<TARGET_FILE:striso_virtual>" "STRISO_FACTORY_STORE=${_factory}"
-    "STRISO_TEST_PACKAGES=${_pkgdir}" STRISO_REQUIRE_VIRTUAL=1)
+  set(_cargo_env "")
   if(DEFINED ENV{STRISO_IN_IMAGE})
-    list(APPEND _cli_env "CARGO_HOME=${CMAKE_BINARY_DIR}/cargo-home") # (a container's user may not write the image's)
+    set(_cargo_env "CARGO_HOME=${CMAKE_BINARY_DIR}/cargo-home") # (a container's user may not write the image's)
   endif()
-  # (in tools/striso: rustup takes the toolchain of its rust-toolchain.toml)
+  set(_cli_env "STRISO_VIRTUAL_LIB=$<TARGET_FILE:striso_virtual>" "STRISO_FACTORY_STORE=${_factory}"
+    "STRISO_TEST_PACKAGES=${_pkgdir}" STRISO_REQUIRE_VIRTUAL=1 ${_cargo_env})
+  # (rustup takes the toolchain of tools/rust-toolchain.toml)
   add_test(NAME striso_cli
     COMMAND "${CMAKE_COMMAND}" -E env ${_cli_env}
             "${STRISO_CLI_CARGO}" test --locked --target-dir "${CMAKE_BINARY_DIR}/striso-cli"
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/tools/striso")
   set_tests_properties(striso_cli PROPERTIES LABELS "virtual;tools" TIMEOUT 1800)
+  # analysis: the harness's measurements (tools/analysis, the same workspace; no board): every
+  # command on synthetic renders and recordings against the output of the numpy scripts it
+  # replaced. Its own build directory: cargo holds a build directory's lock while its tests run.
+  add_test(NAME analysis
+    COMMAND "${CMAKE_COMMAND}" -E env ${_cargo_env}
+            "${STRISO_CLI_CARGO}" test --locked -p analysis --target-dir "${CMAKE_BINARY_DIR}/analysis"
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/tools/analysis")
+  set_tests_properties(analysis PROPERTIES LABELS "tools" TIMEOUT 1200)
 endif()

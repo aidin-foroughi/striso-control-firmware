@@ -2,10 +2,11 @@
 # engine a module) and runs every test in the project's Docker image (tools/build-env/Dockerfile: Arm GNU
 # Toolchain 14.2.rel1, CMake, QEMU), with the same scripts as on a PC (inside the image they run
 # their commands directly), and builds and tests the virtual board (striso_virtual) natively on
-# Windows and macOS (universal: arm64 + x86_64, the x86_64 slice's tests under Rosetta). The board
-# tool (tools/striso, Rust: rustup takes its rust-toolchain.toml's toolchain on the runners, the
-# image has it) is tested with the virtual board in each (ctest striso_cli; rustfmt and clippy in
-# the host job), and checks the firmware's UF2 in the firmware job.
+# Windows and macOS (universal: arm64 + x86_64, the x86_64 slice's tests under Rosetta). The Rust
+# tools (the workspace in tools/, rustup takes tools/rust-toolchain.toml's toolchain on the runners,
+# the image has it) are tested in each: the board tool (tools/striso) with the virtual board (ctest
+# striso_cli), the harness's analysis (tools/analysis) on its goldens (ctest analysis); rustfmt and
+# clippy in the host job. The board tool checks the firmware's UF2 in the firmware job.
 #
 # A tag v* publishes a GitHub release (tools/release_dryrun.sh makes the Windows parts on a PC):
 #   striso_control_<fw version>.uf2

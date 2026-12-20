@@ -8,6 +8,8 @@
 #   usb_audio_core   tools/usbaudio/test_core.c: the USB audio ring and clock servo simulation
 #   striso_cli  the board tool (tools/striso, Rust): virtual/tests/CMakeLists.txt runs its tests,
 #               against the virtual board too
+#   analysis    the harness's measurements (tools/analysis, Rust; virtual/tests/CMakeLists.txt):
+#               their output against the numpy scripts' they replaced
 #   config_page     the board's information page (CONFIG.HTM): three non-empty parts, no script
 #   render.<voice>[.p<preset>].<performance>   every engine and preset renders the default
 #               performance and the key streams (tools/harness/keys, as controls files) through the SDK's
