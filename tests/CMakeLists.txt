@@ -113,6 +113,17 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   endforeach()
 endif()
 
+# --- the engine-module slots' erase and inspection (src/synth/module_store.cpp) ------------------
+# modules.*: on a simulated flash of three slots to an erase unit, with refused and failing erases,
+# failing programs and unreadable words: what is retired, what stays whole, what a slot lists as
+add_executable(test_module_store main.cpp test_module_store.cpp "${PROJECT_SOURCE_DIR}/src/synth/module_store.cpp")
+target_include_directories(test_module_store PRIVATE
+  "${PROJECT_SOURCE_DIR}/third_party/doctest"
+  "${PROJECT_SOURCE_DIR}/src/synth"
+  "${AWVA_DIR}/component/include")
+target_link_libraries(test_module_store PRIVATE awva_host_options)
+doctest_discover_tests(test_module_store TEST_PREFIX "modules." PROPERTIES LABELS unit)
+
 # --- the USB console's grammar and USB MIDI in (src/app/console.hpp, midi_in_parser.hpp) --------
 # console.*: the command table, the parser against a reference on random streams (the fuzz), the
 # MIDI event checks; the board's handlers end to end: console_sim, console_fuzz below

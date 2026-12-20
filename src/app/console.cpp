@@ -560,7 +560,7 @@ struct BoardCommands {
 		} else if (!modules::valid_slot(k)) {
 			const auto shown = [](uint8_t c) { return c >= 0x20 && c < 0x7f ? static_cast<char>(c) : '?'; };
 			chprintf(out, "m err no slot %c%c (slots 00..%02d)\r\n", shown(r.payload[0]), shown(r.payload[1]), modules::kSlots - 1);
-		} else if (!modules::erase_slot(modules::storage(), k, modules::erase_guard())) {
+		} else if (!modules::erase_slot(modules::storage(), k, modules::erase_guard(), modules::target())) {
 			chprintf(out, "m err erase failed\r\n");
 		} else {
 			chprintf(out, "m erased %d\r\n", k);

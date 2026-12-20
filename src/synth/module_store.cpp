@@ -76,14 +76,15 @@ const SlotInfo& inspect(Storage& s, int slot, const nscpkg::Target& t) {
 	SlotRecord& rec = inspect_record;
 	FaultMark& fault = inspect_fault;
 	uint8_t* const first = inspect_first;
-	if (!s.read(slot, S - kHeaderAt, h, sizeof inspect_header) || !s.read(slot, S - kRecordAt, &rec, sizeof rec) ||
-	    !s.read(slot, S - kFaultAt, &fault, sizeof fault) || !s.read(slot, 0, first, sizeof inspect_first)) {
-		info.state = SlotState::disabled;
-		info.reason.s("flash error, reinstall");
+	// the header first: a slot is a module by its header (programmed last), and keeps its id for a
+	// reinstall to find it whatever else of it doesn't read
+	if (!s.read(slot, S - kHeaderAt, h, sizeof inspect_header)) {
+		info.state = SlotState::partial; // (a header word cut short: an unfinished install)
 		return info;
 	}
 	if (blank(h, sizeof inspect_header)) {
-		info.state = blank(first, sizeof inspect_first) && blank(reinterpret_cast<const uint8_t*>(&rec), sizeof rec) ? SlotState::empty : SlotState::partial;
+		const bool rest = s.read(slot, S - kRecordAt, &rec, sizeof rec) && s.read(slot, 0, first, sizeof inspect_first);
+		info.state = rest && blank(first, sizeof inspect_first) && blank(reinterpret_cast<const uint8_t*>(&rec), sizeof rec) ? SlotState::empty : SlotState::partial;
 		return info;
 	}
 	memcpy(&info.header, h, sizeof inspect_header);
@@ -93,6 +94,11 @@ const SlotInfo& inspect(Storage& s, int slot, const nscpkg::Target& t) {
 		return info;
 	}
 	info.state = SlotState::disabled;
+	if (!s.read(slot, S - kFaultAt, &fault, sizeof fault)) { // (its mark's program cut short: it faulted)
+		info.faulted = true;
+		info.reason.s("faulted (its mark cut short)");
+		return info;
+	}
 	if (fault.magic == kFaultMagic) {
 		info.faulted = true;
 		info.pc = fault.pc;
@@ -113,6 +119,10 @@ const SlotInfo& inspect(Storage& s, int slot, const nscpkg::Target& t) {
 	if (!nscpkg::check_module(m, 0, t, info.reason)) return info;
 	if (m.image_size > S - kFaultAt) {
 		info.reason.s("image larger than a slot");
+		return info;
+	}
+	if (!s.read(slot, S - kRecordAt, &rec, sizeof rec)) {
+		info.reason.s("flash error, reinstall");
 		return info;
 	}
 	if (rec.magic != kRecordMagic || nscpkg::crc32(0, &rec, 28) != rec.crc || rec.image_size != m.image_size) {
@@ -137,13 +147,40 @@ const SlotInfo& inspect(Storage& s, int slot, const nscpkg::Target& t) {
 }
 
 namespace {
-// slot's sector erased, the others of it programmed back from staging (out of line: its frame stays
-// off the guard's wait, on the board's 1 KB main stack)
-__attribute__((noinline)) bool erase_staged(Storage& s, int slot, uint8_t* staging) {
+// the staging an erase needs: the other slots of the sector
+uint32_t staging_bytes(const Storage& s) { return static_cast<uint32_t>(s.slots_per_sector() - 1) * s.slot_bytes(); }
+
+// neighbour k back as staged: each word that reads otherwise and is erased is programmed, in order,
+// the header's words (at its end) only when everything before them is in place; true: the slot
+// reads as staged, whole
+bool restore(Storage& s, int k, const uint8_t* staged) {
+	const uint32_t S = s.slot_bytes();
+	bool whole = true;
+	for (uint32_t o = 0; o < S; o += kWord) {
+		alignas(4) uint8_t now[kWord];
+		if (!s.read(k, o, now, kWord)) {
+			whole = false;
+			continue;
+		}
+		if (memcmp(now, staged + o, kWord) == 0) continue; // (as it was: not erased, or erased and blank)
+		const bool header = o >= S - kHeaderAt;
+		if (!blank(now, kWord) || (header && !whole) || !s.program(k, o, staged + o)) whole = false;
+	}
+	return whole;
+}
+
+// Slot's sector erased (held), the others of it programmed back from staging; then every slot of
+// the sector whose module isn't whole any more retired (its engine never runs again). Whatever the
+// erase did (done, refused with nothing touched, or failed part way, the controller still busy
+// past its timeout), the flash is read back: a neighbour that reads as staged is kept as it is, one
+// that doesn't is programmed back, and one that can't be, or couldn't be staged (ECC), is retired;
+// the slot itself is retired unless it still holds the module it held. true: slot erased and every
+// neighbour whole. (Out of line: its frame stays off the guard's wait, on the board's 1 KB main
+// stack.)
+__attribute__((noinline)) bool erase_staged(Storage& s, int slot, EraseGuard& guard, uint8_t* staging, const nscpkg::Target& t) {
 	const uint32_t S = s.slot_bytes();
 	const int per = s.slots_per_sector();
 	const int first = slot / per * per;
-	// the others of the sector, as they are (one that can't be read, ECC, is not kept)
 	bool kept[kSlots] = {};
 	uint8_t* at = staging;
 	for (int k = first; k < first + per; k++) {
@@ -151,37 +188,34 @@ __attribute__((noinline)) bool erase_staged(Storage& s, int slot, uint8_t* stagi
 		kept[k] = s.read(k, 0, at, S);
 		at += S;
 	}
-	if (!s.erase_sector(slot / per)) return false;
-	// back as they were: every word that isn't erased, in order (each one's header, at its end, last)
+	const SlotInfo& before = inspect(s, slot, t); // (the store's buffer: what matters of it kept)
+	const bool was_ok = before.state == SlotState::ok;
+	const uint32_t was = before.header.header_crc;
+	const bool erased = s.erase_sector(slot / per);
+	bool whole = erased;
 	at = staging;
 	for (int k = first; k < first + per; k++) {
 		if (k == slot) continue;
-		for (uint32_t o = 0; kept[k] && o < S; o += kWord)
-			if (!blank(at + o, kWord) && !s.program(k, o, at + o)) return false;
+		if (!kept[k] || !restore(s, k, at)) {
+			guard.retire(k);
+			whole = false;
+		}
 		at += S;
 	}
-	return true;
+	const SlotInfo& after = inspect(s, slot, t);
+	if (!(was_ok && after.state == SlotState::ok && after.header.header_crc == was)) {
+		guard.retire(slot);
+		if (noted.slot == slot) noted = NotedFault{}; // (its module is gone: its fault with it)
+	}
+	return whole;
 }
 } // namespace
 
-namespace {
-// the staging an erase needs: the other slots of the sector
-uint32_t staging_bytes(const Storage& s) { return static_cast<uint32_t>(s.slots_per_sector() - 1) * s.slot_bytes(); }
-
-// slot erased (held, its module retired), the others of its sector kept; its noted fault forgotten
-bool erase_held(Storage& s, int slot, EraseGuard& guard, uint8_t* staging) {
-	guard.retire(slot);
-	if (!erase_staged(s, slot, staging)) return false;
-	if (noted.slot == slot) noted = NotedFault{}; // (its module is gone: its fault with it)
-	return true;
-}
-} // namespace
-
-bool erase_slot(Storage& s, int slot, EraseGuard& guard) {
+bool erase_slot(Storage& s, int slot, EraseGuard& guard, const nscpkg::Target& t) {
 	if (!valid_slot(slot)) return false;
 	uint8_t* staging = guard.hold(staging_bytes(s));
 	if (staging == nullptr) return false;
-	const bool ok = erase_held(s, slot, guard, staging);
+	const bool ok = erase_staged(s, slot, guard, staging, t);
 	guard.release();
 	return ok;
 }
@@ -285,7 +319,7 @@ int Installer::pick_slot() {
 }
 
 bool Installer::write_slot() {
-	if (!erase_held(s_, slot_, *guard_, held_ + image_room(m_.image_size))) return fail("erase failed"), false;
+	if (!erase_staged(s_, slot_, *guard_, held_ + image_room(m_.image_size), t_)) return fail("erase failed"), false;
 	// the image, relocated to the slot, a flash word at a time
 	image_crc_ = next_reloc_ = 0;
 	for (uint32_t at = 0; at < m_.image_size; at += kWord) {

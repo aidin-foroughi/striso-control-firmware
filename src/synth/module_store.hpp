@@ -138,7 +138,8 @@ public:
 	// no engine runs from now until release(), and the buffer, bytes long, is the caller's
 	// (nullptr: refused, nothing held)
 	virtual uint8_t* hold(uint32_t bytes) = 0;
-	// slot's module is about to be erased (held): its engine never runs again
+	// slot's module is gone or no longer whole (held: an erase took it, or left it part restored):
+	// its engine never runs again
 	virtual void retire(int slot) = 0;
 	// the engines run again (done or failed)
 	virtual void release() = 0;
@@ -148,8 +149,11 @@ protected:
 };
 
 // erase slot k, the other slots of its sector kept (staged, programmed back); false: no such slot,
-// refused by the guard, or the erase failed
-bool erase_slot(Storage& s, int slot, EraseGuard& guard);
+// refused by the guard, or the erase failed (refused by the flash, or failed part way). Whatever
+// happened, the flash is read back after it: only a module that is gone or no longer whole is
+// retired (a refused erase retires nothing); a neighbour that can't be restored whole is retired
+// and never gets its header back (it lists as partial)
+bool erase_slot(Storage& s, int slot, EraseGuard& guard, const nscpkg::Target& t);
 
 // mark slot k faulted (the fault handler's record of the module that was running: one flash word
 // of its trailer, programmed once onto erased flash): it lists as disabled until it is reinstalled
