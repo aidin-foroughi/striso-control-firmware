@@ -155,7 +155,11 @@ pub fn run(argv: &[String], out: &mut dyn std::io::Write) -> Result<(), String> 
 		}
 		"load" => {
 			let s = seconds(&args, 0, 2.0)?;
-			say(out, &board::load(open()?.as_mut(), s));
+			say(
+				out,
+				&board::load(open()?.as_mut(), s)
+					.map_or_else(|r| format!("no load reply (stock firmware?): {r:?}"), |l| board::load_line(&l)),
+			);
 		}
 		"profile" => {
 			let s = seconds(&args, 0, 2.0)?;

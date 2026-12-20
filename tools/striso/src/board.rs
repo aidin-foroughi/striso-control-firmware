@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use regex::Regex;
 
-use striso_proto::protocol::{parse_load, parse_param_line, parse_params_header, parse_voice_line, set_param_command};
+use striso_proto::protocol::{LoadReading, parse_load, parse_param_line, parse_params_header, parse_voice_line, set_param_command};
 use striso_proto::{Param, VoiceEntry, select_voice_command};
 
 use crate::link::Link;
@@ -23,23 +23,26 @@ pub fn version_in(reply: &str) -> Option<String> {
 	RE.find(reply).map(|m| m.as_str().to_string())
 }
 
-/// The synth's DSP load over `seconds` (StcL twice: the first resets the counters).
-pub fn load(link: &mut dyn Link, seconds: f64) -> String {
+/// The synth's DSP load over `seconds` (StcL twice: the first resets the counters); Err: the
+/// reply, which has none (stock firmware?).
+pub fn load(link: &mut dyn Link, seconds: f64) -> Result<LoadReading, String> {
 	link.command(b"L", SHORT);
 	link.sleep(Duration::from_secs_f64(seconds));
 	let reply = link.command(b"L", SHORT);
-	match reply.lines().find_map(parse_load) {
-		Some(l) => format!(
-			"synth DSP: avg {:.1}%  peak {:.1}%  ({}/{} of {} cycles per block, {} blocks)",
-			l.avg_pct(),
-			l.peak_pct(),
-			l.avg,
-			l.peak,
-			l.budget,
-			l.blocks
-		),
-		None => format!("no load reply (stock firmware?): {reply:?}"),
-	}
+	reply.lines().find_map(parse_load).ok_or(reply)
+}
+
+/// A load reading for people.
+pub fn load_line(l: &LoadReading) -> String {
+	format!(
+		"synth DSP: avg {:.1}%  peak {:.1}%  ({}/{} of {} cycles per block, {} blocks)",
+		l.avg_pct(),
+		l.peak_pct(),
+		l.avg,
+		l.peak,
+		l.budget,
+		l.blocks
+	)
 }
 
 /// The voice list (Stcv): every entry, the current one marked.

@@ -149,11 +149,9 @@ pub fn flash(link: &mut dyn Link, path: &Path, do_backup: bool, folders: &Folder
 	{
 		return Err(fail(&format!("VERSION MISMATCH: expected {e}, board reports {got}")));
 	}
-	let reply = board::load(link, 1.0);
-	if reply.contains("avg") {
-		let _ = writeln!(out, "{reply}");
-		let peak = reply.split("peak ").nth(1).and_then(|s| s.split('%').next()).and_then(|s| s.trim().parse::<f64>().ok());
-		if peak.is_some_and(|p| p > 90.0) {
+	if let Ok(l) = board::load(link, 1.0) {
+		let _ = writeln!(out, "{}", board::load_line(&l));
+		if l.peak_pct() > 90.0 {
 			let _ = writeln!(out, "{}", fail("SYNTH IS OVERLOADED (>90% CPU): audio will glitch, flash a lighter build."));
 		}
 	}
