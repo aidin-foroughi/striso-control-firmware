@@ -20,10 +20,10 @@ all="lint firmware host host-asan virtual-windows virtual-macos"
 keep="/build /.ccache"
 ci_init "$all" "$all" "$@"
 
-ci_job lint here ci/lint.sh &
-ci_job firmware here env CI_DOCKER_ARGS=--cpuset-cpus=0-3 ci/firmware.sh &
-ci_job host here env CI_DOCKER_ARGS=--cpuset-cpus=4-7 ci/host.sh host &
-ci_job host-asan here env CI_DOCKER_ARGS=--cpuset-cpus=8-11 ci/host.sh host-asan &
+ci_job lint linux ci/lint.sh &
+ci_job firmware linux env CI_DOCKER_ARGS=--cpuset-cpus=0-3 ci/firmware.sh &
+ci_job host linux env CI_DOCKER_ARGS=--cpuset-cpus=4-7 ci/host.sh host &
+ci_job host-asan linux env CI_DOCKER_ARGS=--cpuset-cpus=8-11 ci/host.sh host-asan &
 ci_job virtual-windows windows ci/virtual.sh &
 ci_job virtual-macos mac ci/virtual.sh &
 wait

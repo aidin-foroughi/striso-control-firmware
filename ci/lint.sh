@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Job "lint": actionlint (with shellcheck on every run step) on the workflows, shellcheck on tools/
-# and ci/, both in pinned images; the scripts' modes and the CRLF files' line endings in git.
+# and ci/, both in pinned images; the scripts' modes and the CRLF files' line endings in git; the
+# ci/ files shared with the other repositories, ioquay's at ci/common.pin (common_check).
 # Usage: ci/lint.sh
 . "$(dirname "$0")/lib.sh"
 need docker
@@ -13,6 +14,7 @@ find tools ci -name '*.sh' -print0 | MSYS_NO_PATHCONV=1 xargs -0 docker run --rm
 # every script but a sourced one (# shellcheck shell=...) executable in git: a Windows checkout
 # does not show the mode, so a new script lands as 100644 and fails on Linux and macOS
 need git
+common_check
 bad="$(git ls-files -s -- 'ci/*.sh' 'tools/*.sh' | awk '$1 != "100755" {print $4}' |
   while read -r f; do grep -q '^# shellcheck shell=' "$f" || echo "$f"; done)"
 [ -z "$bad" ] || { echo "ci: not executable in git (git update-index --chmod=+x): ${bad//$'\n'/ }" >&2; exit 1; }
