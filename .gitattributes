@@ -5,7 +5,9 @@
 
 # Files that were committed with CRLF line endings: kept byte for byte as they are (no conversion
 # either way). Editors keep their CRLF (.editorconfig). Add a file here only if it is CRLF in the
-# repository; `git ls-files --eol | grep i/crlf` lists them.
+# repository; `git ls-files --eol | grep i/crlf` lists them. -text also means git keeps whatever an
+# edit writes: a tool that saves one with LF would commit that, so ci/lint.sh checks that every file
+# of this list is CRLF in the repository (and that no other text file is).
 Makefile                                 -text
 board/board.c                            -text
 board/board.h                            -text
@@ -15,7 +17,6 @@ cfg/chconf.h                             -text
 cfg/halconf.h                            -text
 cfg/mcuconf.h                            -text
 ld/STM32H743xI_uf2.ld                    -text
-src/app/main.c                           -text
 src/drivers/lsm6dsl.h                    -text
 
 # binaries

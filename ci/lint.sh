@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Job "lint": actionlint (with shellcheck on every run step) on the workflows, shellcheck on tools/
-# and ci/, both in pinned images.
+# and ci/, both in pinned images; the scripts' modes and the CRLF files' line endings in git.
 # Usage: ci/lint.sh
 . "$(dirname "$0")/lib.sh"
 need docker
@@ -16,3 +16,16 @@ need git
 bad="$(git ls-files -s -- 'ci/*.sh' 'tools/*.sh' | awk '$1 != "100755" {print $4}' |
   while read -r f; do grep -q '^# shellcheck shell=' "$f" || echo "$f"; done)"
 [ -z "$bad" ] || { echo "ci: not executable in git (git update-index --chmod=+x): ${bad//$'\n'/ }" >&2; exit 1; }
+# the files .gitattributes keeps as committed with CRLF (its -text list): each CRLF in the
+# repository, and no other text file is (-text keeps what an edit writes: a tool that saves one
+# with LF line endings would commit that)
+eol="$(git ls-files --eol)"
+listed="$(awk '!/^#/ && $2 == "-text" {print $1}' .gitattributes | tr '\n' ' ')"
+bad=""
+for f in $listed; do
+  [ "$(printf '%s\n' "$eol" | awk -F '\t' -v f="$f" '$2 == f {print substr($1, 1, 6)}')" = i/crlf ] || bad="$bad $f"
+done
+for f in $(printf '%s\n' "$eol" | awk -F '\t' '$1 ~ /^i\/crlf / {print $2}'); do
+  case " $listed " in *" $f "*) ;; *) git check-attr binary -- "$f" | grep -q ': set$' || bad="$bad $f" ;; esac
+done
+[ -z "$bad" ] || { echo "ci: line endings: not CRLF in the repository, or CRLF but not in .gitattributes' -text list:$bad" >&2; exit 1; }
