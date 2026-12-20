@@ -1,6 +1,7 @@
-/* C port of the host side of the Striso binary stream + console text (Striso Live's StreamParser,
- * once protocol.dart, now striso-proto's protocol.rs), to see what a host makes of the board's
- * output. */
+/* The host side of the board's stream, binary messages and console text, in C: what a host makes of
+ * the board's output, for the console simulation and its fuzz (in their process). The host's own
+ * parser is striso-proto's StreamParser (Rust); both read stream_goldens.txt and must give what
+ * it says (test_stream_goldens.c here, tools/striso/tests/stream_goldens.rs there). */
 #pragma once
 #include <stdint.h>
 #include <stdio.h>
@@ -9,7 +10,7 @@
 typedef struct {
   int need, src, count, pos;
   uint8_t raw[15];
-  char text[2048];
+  char text[9001];
   int textlen;
   int messages, lines, truncated;
   int verbose;
@@ -63,7 +64,7 @@ static inline void hp_push(host_parser_t *p, const uint8_t *b, size_t n) {
       p->lines++;
       p->textlen = 0;
     } else if (c != 0x0d) {
-      if (p->textlen < 2047) p->text[p->textlen++] = (char)c;
+      if (p->textlen < 9000) p->text[p->textlen++] = (char)c; /* (a preset text's line may be 8 KB) */
     }
   }
 }

@@ -9,7 +9,7 @@
  * the stream is on, also from inside the console's waits (the R3 interleaving).
  *
  * Checked after every step: no chSysHalt (R1), no thread blocked forever (B14), and every message
- * the host parses (host_parser.h, as Striso Live) is a frame that was sent, whole: text never cuts
+ * the host parses (host_parser.h, as Striso Live: stream_goldens.txt) is a frame that was sent, whole: text never cuts
  * or fakes a frame (R3, R4). StcV is left out of the console bytes for that check: with the stream
  * on, its discard of the unsent output can cut a frame that straddles the buffer in flight (see the
  * report of the console lane). A re-enumeration drops everything queued, so the host starts parsing

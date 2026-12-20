@@ -1,0 +1,66 @@
+# The board's stream as a host reads it (the bulk console: text lines and binary messages), one
+# truth for the two parsers of it: striso-proto's StreamParser (Rust, Striso Live and the board
+# tool: tools/striso/tests/stream_goldens.rs) and host_parser.h (C, the console simulation and its
+# fuzz: console_sim/test_stream_goldens.c). Both read every case and must give what it says.
+#
+# The stream: a byte >= 0x80 starts a message, 1 src(4) count(3): an id byte and count 14-bit
+# values, two bytes each (high 7 bits first, two's complement). Any other byte outside a message is
+# text: LF ends a line, CR is dropped. A byte >= 0x80 inside a message cuts it (truncated) and
+# starts the next.
+#
+#   case <name>
+#   in <hex bytes>          the bytes, '|' between two pushes (in lines: one after the other)
+#   line <text>             a line, in order (the rest of the line, may be empty)
+#   msg <src> <id> <v...>   a message, in order
+#   truncated <n>           the messages cut
+#   end
+
+case two lines, CR dropped, an empty one, split across pushes; a line not ended is no line
+in 61 62 | 63 0d 0a 0d 0a 78 0a 79 7a
+line abc
+line
+line x
+truncated 0
+end
+
+case a message: its source, id and signed 14-bit values
+in 84 2a 1f 20 7f 7f 3f 7f 40 00
+msg 0 42 4000 -1 8191 -8192
+truncated 0
+end
+
+case a message inside a text line: the line is whole around it
+in 61 89 05 | 00 07 62 0d 0a
+line ab
+msg 1 5 7
+truncated 0
+end
+
+case a header byte inside a message cuts it, the next one is read
+in 84 01 00 10 89 02 00 03
+msg 1 2 3
+truncated 1
+end
+
+case a message without values; one of seven from source 15
+in 98 07 ff 7f 00 01 00 02 00 03 00 04 00 05 00 06 00 07
+msg 3 7
+msg 15 127 1 2 3 4 5 6 7
+truncated 0
+end
+
+case text bytes inside a message are its payload: they are no line
+in 84 01 0d 0a 61 62 | 63 64 65 66 67 0a
+msg 0 1 1674 -3870 -3612 -3354
+line g
+truncated 0
+end
+
+case a reply after a stream of key messages, as the console sends them
+in 84 1e 1f 20 00 00 00 00 00 00 75 73 62 0d 0a 84 1f 1f 21 00 00 00 00 00 00 6f 6b 0d 0a
+msg 0 30 4000 0 0 0
+line usb
+msg 0 31 4001 0 0 0
+line ok
+truncated 0
+end
