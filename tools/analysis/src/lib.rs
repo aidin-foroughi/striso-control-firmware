@@ -1,9 +1,8 @@
-//! analysis: the measurements of the host harness's renders (tools/harness: fx_suite.sh, the
-//! comparison of two renders) and of the board's USB test-tone recordings. Computed as the numpy
+//! analysis: the measurements of renders (the comparison of two, and the master effects' stereo
+//! renders: awva_render --fx) and of the board's USB test-tone recordings. Computed as the numpy
 //! scripts they replaced computed them (np.rs, numpy_rng.rs), printed as they printed (pyfmt.rs):
 //! their output is the tests' golden.
 pub mod audio;
-pub mod clicks;
 pub mod compare;
 pub mod fx;
 pub mod np;
@@ -29,9 +28,6 @@ Renders (raw float32 at 48 kHz; the fx renders stereo interleaved):
   tone <X.f32> <FREQ> [--from S]   the spectral purity of a sine input from S s (default 0.5)
   decay <X.f32> <T_END>      RMS per second after the input stopped at T_END s (stability)
   corr <X.f32>...            each render's L/R correlation (1 = mono)
-  clicks args        fx_test.sh's arguments for the click test: every fx parameter (awva's fx.h in
-                     $FW_DIR, default the current directory) jumping min -> max and back at 0.5 s
-  clicks             the click test's report, from those renders in tools/harness/out
 
 Recordings:
   usb-tone <recording.wav>   the board's USB test tone (striso cmd u: left 1 kHz, right 500 Hz,
@@ -110,20 +106,6 @@ pub fn run(argv: &[String], out: &mut dyn std::io::Write) -> Result<i32, String>
 				let name = p.file_stem().map_or_else(|| x.clone(), |s| s.to_string_lossy().into_owned());
 				lines.push(format!("{name}: {}", pyfmt::f(fx::corr(&audio::load_stereo(&p)?), 3)));
 			}
-		}
-		("clicks", a) => {
-			let fw = std::env::var("FW_DIR").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| ".".into());
-			let h = Path::new(&fw).join("awva/dsp/include/awva/fx.h");
-			let text = std::fs::read_to_string(&h).map_err(|e| format!("{}: {e}", h.display()))?;
-			let params = clicks::params(&text);
-			if params.is_empty() {
-				return Err(format!("{}: no fx parameters in it", h.display()));
-			}
-			lines = match &a[..] {
-				[] => clicks::report(&params, Path::new("tools/harness/out"))?,
-				[x] if x == "args" => clicks::render_args(&params),
-				_ => return Err("clicks [args]".into()),
-			};
 		}
 		("usb-tone", a) => {
 			let [x] = &a[..] else { return Err("usb-tone <recording.wav>".into()) };

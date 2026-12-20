@@ -46,7 +46,7 @@ static volatile uint32_t prof_blocks;
 		prof_t = t_; \
 	} while (0)
 
-#include "awva/effects/fx.h"
+#include "awva_fx.h"
 #include "nsc/shim.h"
 // the engine built into this firmware image, strisy, as an engine component (nsc/shim.h) with its
 // parameters' declared defaults (defaults_strisy.h, measured at build time: awva_defaults). Every
@@ -255,11 +255,12 @@ static void engine_process(int k, float* out) {
 
 [[nodiscard]] static int engine_active_voices(int k) { return k == engine_live ? active_now : 0; }
 
-// master effects (mono in, stereo out), after the voice engine: state in DTCM, the delay line and
-// the pre-delay in AHB SRAM1/2, the reverb ring in AXI SRAM
-static awva::effects::fx fx_engine __attribute__((section(".ram5_clear")));
-static awva::effects::fx::StreamMemory fx_fast __attribute__((section(".ram1_clear")));
-static awva::effects::fx::BulkMemory fx_large;
+// master effects (awva's, Rust: awva_fx.h; mono in, stereo out), after the voice engine: state in
+// DTCM, the delay line and the pre-delay in AHB SRAM1/2, the reverb ring in AXI SRAM
+alignas(AWVA_FX_ALIGN) static uint8_t fx_hot[AWVA_FX_HOT_BYTES] __attribute__((section(".ram5_clear")));
+alignas(AWVA_FX_ALIGN) static uint8_t fx_stream[AWVA_FX_STREAM_BYTES] __attribute__((section(".ram1_clear")));
+alignas(AWVA_FX_ALIGN) static uint8_t fx_bulk[AWVA_FX_BULK_BYTES];
+static void fx_init(void) { awva_fx_init(fx_hot, fx_stream, fx_bulk, SAMPLINGFREQ); }
 
 // ---------------------------------------------------------------------------------------------
 // Live parameters: writes from the USB console are queued and applied at the start of an audio
@@ -362,7 +363,7 @@ static void restore_edits(int entry, int k) {
 			engine_set_param(engine, w.index, w.value);
 			mark_edited(w.index);
 		} else {
-			(void)fx_engine.set_param(w.index, w.value);
+			(void)awva_fx_set_param(fx_hot, w.index, w.value);
 		}
 		param_tail = param_tail + 1;
 	}
@@ -425,7 +426,7 @@ static void synthThread(void* arg) { // THE SYNTH THREAD
 
 	chEvtAddEvents(1);
 
-	fx_engine.init(fx_fast, fx_large, SAMPLINGFREQ);
+	fx_init();
 
 	// the controls at rest: accelerometer at rest, pedal 3/16, note 69
 	controls_g = awva::instrument_at_rest;
@@ -504,11 +505,7 @@ static void synthThread(void* arg) { // THE SYNTH THREAD
 			if (engine_live >= 0) active_now = component(engine_live).active_voices(engine_hot.bytes);
 			if (module_slot >= 0) modules::running_leave();
 		}
-		{
-			const float* const fx_in[1] = {output0};
-			float* const fx_out[2] = {out_l, out_r};
-			fx_engine.process(fx_in, fx_out);
-		}
+		awva_fx_process(fx_hot, output0, out_l, out_r);
 		prof_blocks = prof_blocks + 1; // (C++20: no ++ on volatile)
 
 		volume_filtered = VOLUME_FILTER * volume_filtered + (1 - VOLUME_FILTER) * volume;
@@ -760,9 +757,10 @@ void synth_profile_print(void* chp) {
 
 // a parameter's line of Stcp, in two writes (its bytes as one): fewer arguments in the frame, which
 // is on the console's paths of main's stack (1 KB)
-static void param_line(BaseSequentialStream* out, int i, const awva::ParamDesc* d, float v) {
-	chprintf(out, "%d %s %s ", i, d->name, d->group);
-	chprintf(out, "%08lx %08lx %08lx %d\r\n", float_bits(d->min), float_bits(d->max), float_bits(v), static_cast<int>(d->kind));
+// (an engine's awva::ParamDesc, the effects' nsc_param)
+template <class D> static void param_line(BaseSequentialStream* out, int i, const D& d, float v) {
+	chprintf(out, "%d %s %s ", i, d.name, d.group);
+	chprintf(out, "%08lx %08lx %08lx %d\r\n", float_bits(d.min), float_bits(d.max), float_bits(v), static_cast<int>(d.kind));
 }
 
 void synth_params_print(void* chp, int target) {
@@ -775,15 +773,12 @@ void synth_params_print(void* chp, int target) {
 		for (int i = 0; i < count; i++) {
 			float v = 0.0f;
 			(void)engine_param(k, i, v); // (0 while it isn't running)
-			param_line(out, i, engine_param_desc(k, i), v);
+			param_line(out, i, *engine_param_desc(k, i), v);
 		}
 	} else {
-		const int count = fx_engine.num_params;
+		const int count = awva_fx_describe()->num_params;
 		chprintf(out, "params 1 fx %d\r\n", count);
-		for (int i = 0; i < count; i++) {
-			const float* p = fx_engine.param(i);
-			param_line(out, i, fx_engine.param_desc(i), p ? *p : 0.0f);
-		}
+		for (int i = 0; i < count; i++) param_line(out, i, awva_fx_describe()->params[i], awva_fx_param(fx_hot, i));
 	}
 }
 
@@ -824,8 +819,7 @@ void synth_heroes_print(void* chp) {
 		for (int i = 0; i < NSC_MAX_HEROES && h[i]; i++) chprintf(out, " %s", h[i]);
 	}
 	chprintf(out, " |");
-	for (const char* h : fx_engine.info.heroes.name)
-		if (h) chprintf(out, " %s", h);
+	for (int i = 0; i < NSC_MAX_HEROES && awva_fx_describe()->heroes[i]; i++) chprintf(out, " %s", awva_fx_describe()->heroes[i]);
 	chprintf(out, "\r\n");
 }
 
@@ -841,16 +835,13 @@ uint32_t synth_params_signature(void) {
 		float v;
 		mix(engine_param(k, i, v) ? float_bits(v) : 0u);
 	}
-	for (int i = 0; i < fx_engine.num_params; i++) {
-		const float* p = fx_engine.param(i);
-		mix(p ? float_bits(*p) : 0u);
-	}
+	for (int i = 0; i < awva_fx_describe()->num_params; i++) mix(float_bits(awva_fx_param(fx_hot, i)));
 	return h;
 }
 
 int synth_param_set(int target, int index, float value) {
 	if (target < 0 || target > 1 || index < 0) return 0;
-	const int count = target == 0 ? engine_param_count(entries[voice_request].engine) : fx_engine.num_params;
+	const int count = target == 0 ? engine_param_count(entries[voice_request].engine) : awva_fx_describe()->num_params;
 	if (index >= count) return 0;
 	if (param_head - param_tail >= (uint32_t)PARAM_QUEUE) return 0;
 	param_queue[param_head % PARAM_QUEUE] = {(uint8_t)target, (uint8_t)index, value};

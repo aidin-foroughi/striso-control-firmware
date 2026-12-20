@@ -8,6 +8,7 @@
 
 include(ChibiOS)
 include(StrisoVersion)
+include(AwvaFx)
 
 # --- options --------------------------------------------------------------------------------------
 set(STRISO_OPT "-O1 -ggdb -fomit-frame-pointer -falign-functions=16" CACHE STRING "optimisation flags (USE_OPT)")
@@ -180,7 +181,8 @@ target_link_options(striso_control PRIVATE ${_mcflags} ${_opt} -nostartfiles
   "-Wl,-Map=${_out}.map,--cref,--no-warn-mismatch,--undefined=module_audio_budget,--undefined=module_entry_budget,--library-path=${CHIBIOS_STARTUPLD},--script=${STRISO_LDSCRIPT},--gc-sections,--print-memory-usage,--defsym=__process_stack_size__=${_main_stack},--defsym=__main_stack_size__=0x400"
   # binutils >= 2.39 warns about the RWX segment that ChibiOS' linker script makes (ram code)
   $<$<VERSION_GREATER_EQUAL:${CMAKE_C_COMPILER_VERSION},12>:-Wl,--no-warn-rwx-segments>)
-target_link_libraries(striso_control PRIVATE m)
+# the master effects (cmake/AwvaFx.cmake): the synth thread's last stage
+target_link_libraries(striso_control PRIVATE awva_fx m)
 
 set(_listing "")
 if(STRISO_LISTING)

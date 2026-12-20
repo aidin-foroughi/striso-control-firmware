@@ -1,4 +1,4 @@
-//! The master effects' measurements (tools/harness/fx_suite.sh) on fx_test renders: stereo
+//! The master effects' measurements on their stereo renders (awva_render --fx: awva's effects),
 //! interleaved, 48 kHz.
 //!   ir     a reverb impulse response: energy, RT60 (T30 from the Schroeder curve), envelope
 //!          flutter, persistent spectral peaks (ringing)

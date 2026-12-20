@@ -29,7 +29,7 @@ extern "C" void svh_synth_taps(float* engine, float* fx_l, float* fx_r, float (*
 	for (int i = 0; i < 8; i++) globals[i] = gv[i];
 }
 
-extern "C" void svh_synth_fx_init(void) { fx_engine.init(fx_fast, fx_large, SAMPLINGFREQ); }
+extern "C" void svh_synth_fx_init(void) { fx_init(); }
 
 // the motion thread's writes go to a dummy from now on (the globals are the caller's)
 static float motion_dummy;

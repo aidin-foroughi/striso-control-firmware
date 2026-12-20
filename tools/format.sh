@@ -21,7 +21,7 @@ FILES='dsp/include/striso_dsp/strisy.h dsp/include/striso_dsp/ump_out.h dsp/incl
   src/app/preset_store.hpp src/app/bank2_flash.h src/app/bank2_flash.cpp src/app/flash_guarded.hpp src/app/presets.cpp src/synth/synth_presets.hpp
   virtual/board/bank2_flash_host.cpp virtual/tests/test_presets.cpp virtual/tests/test_presets_loaded.cpp virtual/tests/fixtures/nsc_renamed.cpp virtual/board/module_image_host.cpp
   src/usb/usb_audio.c src/usb/usb_audio.h src/usb/usb_audio_core.h
-  tools/harness/fx_test.cpp tools/harness/key_stream.h tools/harness/key_player.h tools/harness/keys_ctl.cpp
+  tools/harness/key_stream.h tools/harness/key_player.h tools/harness/keys_ctl.cpp
   tools/target_render/render_target.cpp tools/target_render/startup.c tools/target_render/render_module.cpp
   src/synth/module_store.hpp src/synth/module_store.cpp src/synth/module_host.hpp src/synth/module_loader.hpp src/synth/module_loader.cpp src/synth/module_image.cpp
   src/synth/module_fault.hpp src/synth/module_fault.cpp src/synth/module_fault_cm7.cpp tools/target_render/module_fault.cpp

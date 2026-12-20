@@ -101,6 +101,7 @@ foreach(v IN LISTS STRISO_BUILT_IN_ENGINES)
   target_link_options(target_profile_${v} PRIVATE ${_mcflags} ${_opt_synth} --specs=rdimon.specs -nostartfiles
     "-T${_dir}/target.ld" -Wl,--gc-sections
     $<$<VERSION_GREATER_EQUAL:${CMAKE_C_COMPILER_VERSION},12>:-Wl,--no-warn-rwx-segments>)
+  target_link_libraries(target_profile_${v} PRIVATE awva_fx)
   set_target_properties(target_profile_${v} PROPERTIES LINKER_LANGUAGE CXX SUFFIX ".elf"
     LINK_DEPENDS "${_dir}/target.ld" EXCLUDE_FROM_ALL ON)
   list(APPEND _ptargets target_profile_${v})

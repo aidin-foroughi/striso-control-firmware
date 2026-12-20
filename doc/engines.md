@@ -5,7 +5,7 @@ The engines, the effects, the engine contract and the SDK are in the engines rep
 Every sound engine of the Striso (strisy, va, modal, bowed, wind, ep, brass, accordion, clarinet, reed, sine) and the master effects keep one contract. The firmware is one host of it, a program on the PC another. An engine can be built, tested, rendered and played without the firmware.
 
 - **The contract:** `dsp/include/awva/engine.h`. It has the `awva::VoiceEngine` and `awva::Effect` concepts, `VoiceControls`, `EngineInfo` and the memory placements.
-- **The engines:** strisy is C++ (`dsp/include/striso_dsp/engines/strisy.h`, `awva::engines::strisy`), built into the firmware. awva's engines are Rust (`awva/rust/engines/<name>`, awva/docs/rust.md): on the board each is a module in a slot (below: Engine modules; `striso install-modules` installs them, the board tool in `tools/striso`), on the PC a component. Writing an engine is awva's (its docs/rust.md); the C++ shape below is strisy's. The master effects are `effects/fx.h`, `awva::effects::fx`.
+- **The engines:** strisy is C++ (`dsp/include/striso_dsp/engines/strisy.h`, `awva::engines::strisy`), built into the firmware. awva's engines are Rust (`awva/rust/engines/<name>`, awva/docs/rust.md): on the board each is a module in a slot (below: Engine modules; `striso install-modules` installs them, the board tool in `tools/striso`), on the PC a component. Writing an engine is awva's (its docs/rust.md); the C++ shape below is strisy's. The master effects are awva's, Rust (`awva/rust/awva-fx`), linked into the firmware through their C ABI (`awva_fx.h`; `cmake/AwvaFx.cmake`).
 - **The board's host:** `src/synth/synth_strisy.cpp`.
 - **The PC's host:** `sdk/`. It has the engine libraries, the contract test suite, the renderer and the host shell.
 
@@ -198,9 +198,8 @@ A SET_INTERFACE that changes the alt setting drops the IN data of the old format
 |---|---|
 | `awva_engine_<name>` | One engine as a table of functions (`sdk::EngineEntry`). `sdk::Engine` is an instance with its memory. |
 | `awva_engines` | Every engine by name: `sdk::engines()`, `find_engine()`, `find_preset()`. |
-| `awva_effect_fx` | The master effects: `sdk::fx_effect()`, `sdk::Effect`. |
 | `awva_performances` | The scripted performances of `tools/harness`: `performance.h` is "default" and `perf_<x>.h` is "<x>". |
-| `awva_sdk` | MIDI in (`midi_voices.h`, on the board's mapping `awva/ump.h`), Standard MIDI Files (`smf.h`), the players (`performance.h`: scripted, MIDI file, UMP file) and the shell (`shell.h`). |
+| `awva_sdk` | MIDI in (`midi_voices.h`, on the board's mapping `awva/ump.h`), Standard MIDI Files (`smf.h`), the players (`performance.h`: scripted, MIDI file, UMP file), the shell (`shell.h`) and the master effects (`sdk::Effect`: awva's, through `awva_fx.h`). |
 | `awva_render` | The renderer (below). |
 
 The SDK builds on its own, without the firmware tree or ChibiOS: `cmake -S sdk -B build/sdk && cmake --build build/sdk && ctest --test-dir build/sdk`. It needs `dsp/`, `tools/harness/` (the scripted performances and the renderers' helpers) and `third_party/doctest`. On the firmware repository's host presets it is part of the build.

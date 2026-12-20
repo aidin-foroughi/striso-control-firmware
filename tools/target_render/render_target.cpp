@@ -7,7 +7,8 @@
 // SYNTH_VOICE_NS: strisy, the engine built into the firmware), the performance PERF_HEADER.
 // Usage (QEMU semihosting arguments): render_target <out.f32> [preset] [voices] [seconds] [fx]
 // Prints "hash <FNV-1a 64 of the float bits> peak <p> nonfinite <n>".
-// With -DTARGET_FX the master effects (fx.h) run after the engine, as in the firmware: fx 0 off,
+// With -DTARGET_FX the master effects (awva's, awva_fx.h: the firmware's library) run after the
+// engine, as in the firmware: fx 0 off,
 // 1 defaults, 2 every stage on (fx_suite.sh's "all"); prints "fxhash <hash of L,R interleaved>".
 // The engine's output and hash are the same as without it.
 #include <cmath>
@@ -20,7 +21,7 @@
 #include SYNTH_ENGINE_HEADER
 using Engine = awva::engines::SYNTH_VOICE_NS;
 #ifdef TARGET_FX
-#include "awva/effects/fx.h" // before the performance (its BLOCK macro)
+#include "awva_fx.h"
 #endif
 #ifndef PERF_HEADER
 #define PERF_HEADER "performance.h"
@@ -30,12 +31,11 @@ using Engine = awva::engines::SYNTH_VOICE_NS;
 static Engine e;
 static awva::Memory<Engine> mem;
 #ifdef TARGET_FX
-using Fx = awva::effects::fx;
-static Fx fxe;
-static awva::Memory<Fx> fxmem;
+alignas(AWVA_FX_ALIGN) static uint8_t fx_hot[AWVA_FX_HOT_BYTES], fx_stream[AWVA_FX_STREAM_BYTES], fx_bulk[AWVA_FX_BULK_BYTES];
 static void fx_set(const char* name, float v) {
-	for (int i = 0; i < Fx::num_params; i++)
-		if (!std::strcmp(Fx::param_desc(i)->name, name)) (void)fxe.set_param(i, v);
+	const awva_fx_desc* d = awva_fx_describe();
+	for (int i = 0; i < d->num_params; i++)
+		if (!std::strcmp(d->params[i].name, name)) (void)awva_fx_set_param(fx_hot, i, v);
 }
 #endif
 
@@ -59,7 +59,7 @@ int main(int argc, char** argv) {
 	e.init(mem.stream, mem.bulk, SAMPLERATE, nv);
 #ifdef TARGET_FX
 	const int fx_mode = argc > 5 ? std::atoi(argv[5]) : 1;
-	fxe.init(fxmem.stream, fxmem.bulk, SAMPLERATE);
+	awva_fx_init(fx_hot, fx_stream, fx_bulk, SAMPLERATE);
 	if (fx_mode == 2) {
 		fx_set("drive", 0.3f);
 		fx_set("phmix", 0.6f);
@@ -116,12 +116,10 @@ int main(int argc, char** argv) {
 #ifdef TARGET_FX
 		if (fx_mode) {
 			float l[BLOCK], r[BLOCK];
-			const float* const fx_in[1] = {buf};
-			float* const fx_out[2] = {l, r};
 #ifdef TARGET_PROFILE
 			const uint32_t t1 = SYST_CVR;
 #endif
-			fxe.process(fx_in, fx_out);
+			awva_fx_process(fx_hot, buf, l, r);
 #ifdef TARGET_PROFILE
 			fx_ticks += (t1 - SYST_CVR) & 0xffffffu;
 #endif

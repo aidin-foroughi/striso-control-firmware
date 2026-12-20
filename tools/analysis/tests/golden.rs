@@ -1,6 +1,6 @@
 //! Every command on synthetic renders and recordings (made here, the same bytes every run),
 //! against the output of the numpy scripts the commands replaced (tools/harness/compare.py,
-//! fx_analyze.py, fx_clicks.py, fx_suite.sh's correlation, tools/usbaudio/analyze_tone.py at
+//! fx_analyze.py, fx_suite.sh's correlation, tools/usbaudio/analyze_tone.py at
 //! 0853122, numpy 2.2.6) on the same files: the same text, every number as they printed it.
 use std::f64::consts::PI;
 use std::path::{Path, PathBuf};
@@ -66,13 +66,6 @@ fn write_wav(path: &Path, rate: u32, channels: u16, tag: u16, bits: u16, extensi
 	}
 	std::fs::write(path, w).unwrap();
 }
-
-/// The fx.h of the click test: two parameters, in the table's form of 0853122's scripts.
-const FX_H: &str = r#"static const Param params[] = {
-    {{"drive", "drive", 0.0f, 1.0f, 1}, 0.0f},
-    {{"tilt", "drive", -1.0f, 1.0f, 1}, 0.0f},
-};
-"#;
 
 /// Writes every input of the tests into `dir`.
 pub fn fixtures(dir: &Path) {
@@ -142,21 +135,6 @@ pub fn fixtures(dir: &Path) {
 	};
 	write_f32(&dir.join("fx_decay.f32"), &decays(false, &mut n));
 	write_f32(&dir.join("fx_grow.f32"), &decays(true, &mut n));
-	// clicks: fx.h, and its renders: a 220 Hz tone; a step at 0.5 s in drive up, a smooth change elsewhere
-	let fx = dir.join("awva/dsp/include/awva");
-	std::fs::create_dir_all(&fx).unwrap();
-	std::fs::write(fx.join("fx.h"), FX_H).unwrap();
-	let out_dir = dir.join("tools/harness/out");
-	std::fs::create_dir_all(&out_dir).unwrap();
-	for (tag, step) in [("drive_up", true), ("drive_down", false), ("tilt_up", false), ("tilt_down", false)] {
-		let x = stereo((1.2 * SR) as usize, |i| {
-			let t = i as f64 / SR;
-			let g = if step { if t < 0.5 { 0.3 } else { 0.6 } } else { 0.3 + 0.3 * ((t - 0.5).clamp(0.0, 0.2) / 0.2) };
-			let s = g * (2.0 * PI * 220.0 * t).sin() + 1e-5 * n.next();
-			(s, 0.9 * s)
-		});
-		write_f32(&out_dir.join(format!("fx_clk_{tag}.f32")), &x);
-	}
 	// USB test tone recordings: left 1 kHz, right 500 Hz at -6 dBFS between 0.2 s of silence
 	let tone_rec = |rate: f64, secs: f64, drop_at: Option<usize>, right: bool| -> Vec<f64> {
 		let frames = (secs * rate) as usize;
@@ -366,84 +344,3 @@ exit 1
 "
 	);
 }
-
-#[test]
-fn clicks() {
-	let f = Fixtures::new();
-	let params = analysis::clicks::params(FX_H);
-	assert_eq!(analysis::clicks::render_args(&params).join("\n"), CLICK_ARGS.join("\n"));
-	let report = analysis::clicks::report(&params, &f.0.join("tools/harness/out")).unwrap();
-	assert_eq!(
-		report.join("\n") + "\nexit 0\n",
-		r"parameter jump  HF burst vs steady state (dB)  HF burst re signal (dB)
-    drive   up    +1.0   -71.2
-     tilt down    +0.6   -71.8
-    drive down    +0.1   -72.4
-     tilt   up    -0.2   -72.5
-exit 0
-"
-	);
-}
-
-/// fx_clicks.py args on FX_H
-const CLICK_ARGS: &[&str] = &[
-	"fx_clk_drive_up",
-	"src=sine",
-	"freq=220",
-	"amp=2",
-	"seconds=1.2",
-	"drive=0.3",
-	"phmix=0.5",
-	"chmix=0.5",
-	"trdepth=0.5",
-	"dlmix=0.5",
-	"dltime=100",
-	"rvmix=0.5",
-	"drive=0.0",
-	"@0.5:drive=1.0",
-	";;",
-	"fx_clk_drive_down",
-	"src=sine",
-	"freq=220",
-	"amp=2",
-	"seconds=1.2",
-	"drive=0.3",
-	"phmix=0.5",
-	"chmix=0.5",
-	"trdepth=0.5",
-	"dlmix=0.5",
-	"dltime=100",
-	"rvmix=0.5",
-	"drive=1.0",
-	"@0.5:drive=0.0",
-	";;",
-	"fx_clk_tilt_up",
-	"src=sine",
-	"freq=220",
-	"amp=2",
-	"seconds=1.2",
-	"drive=0.3",
-	"phmix=0.5",
-	"chmix=0.5",
-	"trdepth=0.5",
-	"dlmix=0.5",
-	"dltime=100",
-	"rvmix=0.5",
-	"tilt=-1.0",
-	"@0.5:tilt=1.0",
-	";;",
-	"fx_clk_tilt_down",
-	"src=sine",
-	"freq=220",
-	"amp=2",
-	"seconds=1.2",
-	"drive=0.3",
-	"phmix=0.5",
-	"chmix=0.5",
-	"trdepth=0.5",
-	"dlmix=0.5",
-	"dltime=100",
-	"rvmix=0.5",
-	"tilt=1.0",
-	"@0.5:tilt=-1.0",
-];
