@@ -60,12 +60,11 @@ public:
 	uint32_t base(int) const override { return 0; }
 
 	int slots_per_sector() const override { return 1; }
-	bool erase_sector(int s) override {
-		if (svh_shared && svh_shared->erase_ms > 0) chThdSleepMilliseconds(static_cast<uint32_t>(svh_shared->erase_ms));
-		return erase(modules::kFirstSlot + s);
-	}
+
+private:
 	// (the slot's part of the file zeroed: erased)
-	bool erase(int slot) {
+	bool do_erase_sector(int slot) override {
+		if (svh_shared && svh_shared->erase_ms > 0) chThdSleepMilliseconds(static_cast<uint32_t>(svh_shared->erase_ms));
 		FILE* f = file(true);
 		if (!f || std::fseek(f, 0, SEEK_END) != 0) return false;
 		const long end = std::ftell(f), from = at(slot);
@@ -74,10 +73,9 @@ public:
 		const std::vector<uint8_t> zero(static_cast<size_t>(n), 0);
 		return std::fseek(f, from, SEEK_SET) == 0 && std::fwrite(zero.data(), 1, zero.size(), f) == zero.size();
 	}
-	bool program(int slot, uint32_t offset, const uint8_t* word) override {
-		if (offset % modules::kWord || offset + modules::kWord > kSlotBytes) return false;
+	bool do_program(int slot, uint32_t offset, const uint8_t* word) override {
 		uint8_t now[modules::kWord];
-		if (!read(slot, offset, now, sizeof now)) return false;
+		if (!do_read(slot, offset, now, sizeof now)) return false;
 		for (uint8_t b : now)
 			if (b != 0xff) return false; // (programmed already: flash takes a word once)
 		uint8_t inv[modules::kWord];
@@ -85,13 +83,12 @@ public:
 		FILE* f = file(true);
 		return f && std::fseek(f, where(slot, offset), SEEK_SET) == 0 && std::fwrite(inv, 1, sizeof inv, f) == sizeof inv;
 	}
-	bool read(int slot, uint32_t offset, void* out, uint32_t n) override {
-		if (offset > kSlotBytes || n > kSlotBytes - offset) return false;
+	bool do_read(int slot, uint32_t offset, void* out, uint32_t n) override {
 		auto* o = static_cast<uint8_t*>(out);
 		// (in two parts when it spans the image's end and the trailer's start)
 		const uint32_t split = kSlotBytes - kTrailer;
 		if (offset < split && offset + n > split) {
-			return read(slot, offset, o, split - offset) && read(slot, split, o + (split - offset), offset + n - split);
+			return do_read(slot, offset, o, split - offset) && do_read(slot, split, o + (split - offset), offset + n - split);
 		}
 		std::memset(o, 0, n);
 		FILE* f = file(false);
@@ -100,8 +97,7 @@ public:
 		return true;
 	}
 
-private:
-	static long at(int slot) { return static_cast<long>(slot - modules::kFirstSlot) * static_cast<long>(kSlotBytes); }
+	static long at(int slot) { return static_cast<long>(slot) * static_cast<long>(kSlotBytes); }
 	// a slot's offset in the file: its trailer first, then its image
 	static long where(int slot, uint32_t offset) {
 		const uint32_t split = kSlotBytes - kTrailer;

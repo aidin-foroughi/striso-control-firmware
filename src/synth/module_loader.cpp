@@ -27,7 +27,7 @@ int load_all() {
 	loaded = 0;
 	// the module the last reset was for, marked in its slot's flash (module_fault.hpp)
 	(void)mark_noted_fault(storage());
-	for (int k = kFirstSlot; k < kFirstSlot + kSlots; k++) {
+	for (int k = 0; k < kSlots; k++) {
 		const SlotInfo& in = inspect(storage(), k, target());
 		if (in.faulted) { // (Stce: "e err faulted slot<k>|<kind> pc 0x.. cfsr 0x..")
 			Outcome& o = outcomes[loaded++];

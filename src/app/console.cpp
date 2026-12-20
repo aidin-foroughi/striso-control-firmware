@@ -472,7 +472,7 @@ struct BoardCommands {
 			return;
 		}
 		int free = 0;
-		for (int k = modules::kFirstSlot; k < modules::kFirstSlot + modules::kSlots; k++) {
+		for (int k = 0; k < modules::kSlots; k++) {
 			const modules::SlotState st = modules::inspect(modules::storage(), k, modules::target()).state;
 			free += st == modules::SlotState::empty || st == modules::SlotState::partial;
 		}
@@ -521,7 +521,7 @@ struct BoardCommands {
 	static void module_slots(Reply& o, const Request& /*r*/) {
 		BaseSequentialStream* out = o.stream();
 		module_limits(out);
-		for (int k = modules::kFirstSlot; k < modules::kFirstSlot + modules::kSlots; k++) {
+		for (int k = 0; k < modules::kSlots; k++) {
 			const modules::SlotInfo& in = modules::inspect(modules::storage(), k, modules::target());
 			if (in.state == modules::SlotState::empty || in.state == modules::SlotState::partial) {
 				chprintf(out, "slot %d %s\r\n", k, in.state == modules::SlotState::empty ? "empty" : "partial");
@@ -546,10 +546,9 @@ struct BoardCommands {
 		const int k = digit(r.payload[0]) * 10 + digit(r.payload[1]);
 		if (installer.status() == modules::Installer::Status::running) {
 			chprintf(out, "m err busy\r\n");
-		} else if (k < modules::kFirstSlot || k >= modules::kFirstSlot + modules::kSlots) {
+		} else if (!modules::valid_slot(k)) {
 			const auto shown = [](uint8_t c) { return c >= 0x20 && c < 0x7f ? static_cast<char>(c) : '?'; };
-			chprintf(out, "m err no slot %c%c (slots %02d..%02d)\r\n", shown(r.payload[0]), shown(r.payload[1]), modules::kFirstSlot,
-			    modules::kFirstSlot + modules::kSlots - 1);
+			chprintf(out, "m err no slot %c%c (slots 00..%02d)\r\n", shown(r.payload[0]), shown(r.payload[1]), modules::kSlots - 1);
 		} else if (!modules::erase_slot(modules::storage(), k, modules::erase_guard())) {
 			chprintf(out, "m err erase failed\r\n");
 		} else {

@@ -26,31 +26,25 @@ static_assert(modules::kFirstSector == static_cast<int>(bank2::Sector::module_2)
         modules::kFirstSector + modules::kSlots / modules::kSlotsPerSector - 1 == static_cast<int>(bank2::Sector::module_6),
     "the module slots are in bank 2's sectors 2..6");
 
-[[nodiscard]] bool valid(int slot) { return slot >= modules::kFirstSlot && slot < modules::kFirstSlot + modules::kSlots; }
 // a slot's sector and its offset in it
-[[nodiscard]] bank2::Sector sector(int slot) {
-	return static_cast<bank2::Sector>(modules::kFirstSector + (slot - modules::kFirstSlot) / modules::kSlotsPerSector);
-}
-[[nodiscard]] uint32_t offset(int slot) { return static_cast<uint32_t>((slot - modules::kFirstSlot) % modules::kSlotsPerSector) * modules::kSlotBytes; }
+[[nodiscard]] bank2::Sector sector(int slot) { return static_cast<bank2::Sector>(modules::kFirstSector + slot / modules::kSlotsPerSector); }
+[[nodiscard]] uint32_t offset(int slot) { return static_cast<uint32_t>(slot % modules::kSlotsPerSector) * modules::kSlotBytes; }
 
 class FlashStorage final : public modules::Storage {
 public:
 	uint32_t slot_bytes() const override { return modules::kSlotBytes; }
-	uint32_t base(int slot) const override { return valid(slot) ? bank2::address(sector(slot)) + offset(slot) : 0; }
+	uint32_t base(int slot) const override { return modules::valid_slot(slot) ? bank2::address(sector(slot)) + offset(slot) : 0; }
 	int slots_per_sector() const override { return modules::kSlotsPerSector; }
-	bool erase_sector(int s) override {
-		return s >= 0 && s < modules::kSlots / modules::kSlotsPerSector &&
-		    bank2::erase(static_cast<bank2::Sector>(modules::kFirstSector + s)) == bank2::Status::ok;
-	}
-	bool program(int slot, uint32_t at, const uint8_t* word) override {
-		if (!valid(slot) || at % modules::kWord || at + modules::kWord > modules::kSlotBytes) return false;
+
+private:
+	bool do_erase_sector(int s) override { return bank2::erase(static_cast<bank2::Sector>(modules::kFirstSector + s)) == bank2::Status::ok; }
+	bool do_program(int slot, uint32_t at, const uint8_t* word) override {
 		uint8_t w[bank2::kWord];
 		for (uint32_t i = 0; i < bank2::kWord; i++) w[i] = word[i];
 		return bank2::program(sector(slot), offset(slot) + at, w) == bank2::Status::ok;
 	}
-	bool read(int slot, uint32_t at, void* out, uint32_t n) override {
-		return valid(slot) && at <= modules::kSlotBytes && n <= modules::kSlotBytes - at &&
-		    bank2::read(sector(slot), offset(slot) + at, out, n) == bank2::Status::ok;
+	bool do_read(int slot, uint32_t at, void* out, uint32_t n) override {
+		return bank2::read(sector(slot), offset(slot) + at, out, n) == bank2::Status::ok;
 	}
 };
 

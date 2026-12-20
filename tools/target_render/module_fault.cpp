@@ -50,29 +50,30 @@ extern "C" uint32_t __bss_end__;
 class RamFlash final : public modules::Storage {
 public:
 	uint32_t slot_bytes() const override { return SLOT_BYTES; }
-	uint32_t base(int slot) const override { return valid(slot) ? static_cast<uint32_t>(reinterpret_cast<uintptr_t>(at(slot))) : 0; }
+	uint32_t base(int slot) const override {
+		return modules::valid_slot(slot) ? static_cast<uint32_t>(reinterpret_cast<uintptr_t>(at(slot))) : 0;
+	}
 	int slots_per_sector() const override { return modules::kSlotsPerSector; }
-	bool erase_sector(int s) override {
-		if (s < 0 || s >= SECTORS || kept().writes_off) return false;
+
+private:
+	bool do_erase_sector(int s) override {
+		if (kept().writes_off) return false;
 		std::memset(kept().flash[s], 0xff, SECTOR_BYTES);
 		return true;
 	}
-	bool program(int slot, uint32_t offset, const uint8_t* word) override {
-		if (!valid(slot) || offset % modules::kWord || offset + modules::kWord > SLOT_BYTES || kept().writes_off) return false;
+	bool do_program(int slot, uint32_t offset, const uint8_t* word) override {
+		if (kept().writes_off) return false;
 		for (uint32_t i = 0; i < modules::kWord; i++)
 			if (at(slot)[offset + i] != 0xff) return false; // (a word is programmed once)
 		std::memcpy(at(slot) + offset, word, modules::kWord);
 		return true;
 	}
-	bool read(int slot, uint32_t offset, void* out, uint32_t n) override {
-		if (!valid(slot) || offset > SLOT_BYTES || n > SLOT_BYTES - offset) return false;
+	bool do_read(int slot, uint32_t offset, void* out, uint32_t n) override {
 		std::memcpy(out, at(slot) + offset, n);
 		return true;
 	}
-	static bool valid(int slot) { return slot >= modules::kFirstSlot && slot < modules::kFirstSlot + modules::kSlots; }
 	static uint8_t* at(int slot) {
-		const int k = slot - modules::kFirstSlot;
-		return kept().flash[k / modules::kSlotsPerSector] + static_cast<uint32_t>(k % modules::kSlotsPerSector) * SLOT_BYTES;
+		return kept().flash[slot / modules::kSlotsPerSector] + static_cast<uint32_t>(slot % modules::kSlotsPerSector) * SLOT_BYTES;
 	}
 };
 RamFlash store;

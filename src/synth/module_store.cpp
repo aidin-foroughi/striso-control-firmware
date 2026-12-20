@@ -35,8 +35,6 @@ SlotRecord inspect_record;
 FaultMark inspect_fault;
 uint8_t inspect_first[kWord];
 
-bool valid_slot(int k) { return k >= kFirstSlot && k < kFirstSlot + kSlots; }
-
 bool blank(const uint8_t* p, uint32_t n) {
 	for (uint32_t i = 0; i < n; i++)
 		if (p[i] != 0xff) return false;
@@ -144,21 +142,21 @@ namespace {
 __attribute__((noinline)) bool erase_staged(Storage& s, int slot, uint8_t* staging) {
 	const uint32_t S = s.slot_bytes();
 	const int per = s.slots_per_sector();
-	const int first = (slot - kFirstSlot) / per * per + kFirstSlot;
+	const int first = slot / per * per;
 	// the others of the sector, as they are (one that can't be read, ECC, is not kept)
 	bool kept[kSlots] = {};
 	uint8_t* at = staging;
 	for (int k = first; k < first + per; k++) {
 		if (k == slot) continue;
-		kept[k - kFirstSlot] = s.read(k, 0, at, S);
+		kept[k] = s.read(k, 0, at, S);
 		at += S;
 	}
-	if (!s.erase_sector((slot - kFirstSlot) / per)) return false;
+	if (!s.erase_sector(slot / per)) return false;
 	// back as they were: every word that isn't erased, in order (each one's header, at its end, last)
 	at = staging;
 	for (int k = first; k < first + per; k++) {
 		if (k == slot) continue;
-		for (uint32_t o = 0; kept[k - kFirstSlot] && o < S; o += kWord)
+		for (uint32_t o = 0; kept[k] && o < S; o += kWord)
 			if (!blank(at + o, kWord) && !s.program(k, o, at + o)) return false;
 		at += S;
 	}
@@ -254,11 +252,11 @@ bool Installer::take(const uint8_t*& p, uint32_t& n, uint8_t* into, uint32_t wan
 bool Installer::start_image() {
 	// the slot that holds this engine (replaced), else the first empty or unfinished one
 	int pick = -1;
-	for (int k = kFirstSlot; k < kFirstSlot + kSlots && pick < 0; k++) {
+	for (int k = 0; k < kSlots && pick < 0; k++) {
 		const SlotInfo& in = inspect(s_, k, t_);
 		if ((in.state == SlotState::ok || in.state == SlotState::disabled) && strncmp(in.header.id, m_.id, sizeof m_.id) == 0) pick = k;
 	}
-	for (int k = kFirstSlot; k < kFirstSlot + kSlots && pick < 0; k++) {
+	for (int k = 0; k < kSlots && pick < 0; k++) {
 		const SlotState st = inspect(s_, k, t_).state;
 		if (st == SlotState::empty || st == SlotState::partial) pick = k;
 	}

@@ -23,26 +23,22 @@ public:
 	uint32_t slot_bytes() const override { return kSlotBytes; }
 	uint32_t base(int) const override { return 0; }
 	int slots_per_sector() const override { return modules::kSlotsPerSector; }
-	bool erase_sector(int s) override {
-		if (s < 0 || s >= modules::kSlots / modules::kSlotsPerSector) return false;
+
+private:
+	bool do_erase_sector(int s) override {
 		sim_time += 2 * bank2::kEraseMsMax; // (the board's main thread erasing: 2.2 s, its console's bytes queued)
-		std::memset(at(modules::kFirstSlot + s * modules::kSlotsPerSector), 0xff, kSlotBytes * modules::kSlotsPerSector);
+		std::memset(at(s * modules::kSlotsPerSector), 0xff, kSlotBytes * modules::kSlotsPerSector);
 		return true;
 	}
-	bool program(int slot, uint32_t offset, const uint8_t* word) override {
-		if (!valid(slot) || offset % modules::kWord || offset + modules::kWord > kSlotBytes) return false;
+	bool do_program(int slot, uint32_t offset, const uint8_t* word) override {
 		std::memcpy(at(slot) + offset, word, modules::kWord);
 		return true;
 	}
-	bool read(int slot, uint32_t offset, void* out, uint32_t n) override {
-		if (!valid(slot) || offset > kSlotBytes || n > kSlotBytes - offset) return false;
+	bool do_read(int slot, uint32_t offset, void* out, uint32_t n) override {
 		std::memcpy(out, at(slot) + offset, n);
 		return true;
 	}
-
-private:
-	static bool valid(int slot) { return slot >= modules::kFirstSlot && slot < modules::kFirstSlot + modules::kSlots; }
-	uint8_t* at(int slot) { return bytes_[slot - modules::kFirstSlot]; }
+	uint8_t* at(int slot) { return bytes_[slot]; }
 	uint8_t bytes_[modules::kSlots][kSlotBytes];
 };
 

@@ -118,7 +118,11 @@ set(_indirect
   "--indirect=_ZN7modules8load_allEv=module_entry_budget"
   "--indirect=_ZN13synth_presets12factory_textEt=_Z16built_in_factoryI.*,_ZN7modules12factory_textEii"
   # the module slots (src/synth/module_store.cpp) through their Storage: the board's is bank 2's
-  # (src/synth/module_image.cpp FlashStorage), and every function that reaches it
+  # (src/synth/module_image.cpp FlashStorage), its checked calls (Storage's read, program and
+  # erase_sector) and every function that reaches it
+  "--indirect=_ZN7modules7Storage4readEimPvm=_ZN12_GLOBAL__N_112FlashStorage.*"
+  "--indirect=_ZN7modules7Storage7programEimPKh=_ZN12_GLOBAL__N_112FlashStorage.*"
+  "--indirect=_ZN7modules7Storage12erase_sectorEi=_ZN12_GLOBAL__N_112FlashStorage.*"
   "--indirect=_ZN7modules7inspectERNS_7StorageEiRKN6nscpkg6TargetE=_ZN12_GLOBAL__N_112FlashStorage.*"
   "--indirect=_ZN7modules9Installer4feedEPKhm=_ZN12_GLOBAL__N_112FlashStorage.*"
   "--indirect=_ZN12_GLOBAL__N_112install_feedEv=_ZN12_GLOBAL__N_112FlashStorage.*"

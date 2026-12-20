@@ -38,12 +38,16 @@
 namespace modules {
 
 constexpr int kSlots = 15;                                           // the board's: 3 in each of bank 2's sectors 2..6
-constexpr int kFirstSlot = 0;                                        // slots are numbered 0..14
 constexpr uint32_t kWord = 32;                                       // a flash word: the unit of programming
 constexpr uint32_t kHeaderAt = 256, kRecordAt = 288, kFaultAt = 320; // from the slot's end
 constexpr uint32_t kRecordMagic = 0x5343534eu;                       // "NSCS"
 
-// where slots live
+// slots are numbered 0..kSlots-1
+[[nodiscard]] constexpr bool valid_slot(int k) { return k >= 0 && k < kSlots; }
+
+// Where slots live. The arguments are checked here, once, for every storage (a slot that exists,
+// a whole flash word or a range inside it, a sector of the slots'): a storage's own do_ functions
+// take checked ones only.
 class Storage {
 public:
 	virtual uint32_t slot_bytes() const = 0;
@@ -52,12 +56,25 @@ public:
 	virtual uint32_t base(int slot) const = 0;
 	// the slots of one erase unit (the board: 3 to a sector); a slot's sector is slot / this
 	virtual int slots_per_sector() const = 0;
-	virtual bool erase_sector(int sector) = 0;                                // every slot of it; false: failed
-	virtual bool program(int slot, uint32_t offset, const uint8_t* word) = 0; // kWord bytes, onto erased flash
-	virtual bool read(int slot, uint32_t offset, void* out, uint32_t n) = 0;  // false: unreadable (ECC)
+
+	// every slot of the sector; false: failed
+	bool erase_sector(int sector) { return sector >= 0 && sector < kSlots / slots_per_sector() && do_erase_sector(sector); }
+	// kWord bytes at offset (a multiple of kWord), onto erased flash
+	bool program(int slot, uint32_t offset, const uint8_t* word) {
+		return valid_slot(slot) && offset % kWord == 0 && offset <= slot_bytes() - kWord && do_program(slot, offset, word);
+	}
+	// false: no such range, or unreadable (ECC)
+	bool read(int slot, uint32_t offset, void* out, uint32_t n) {
+		return valid_slot(slot) && offset <= slot_bytes() && n <= slot_bytes() - offset && do_read(slot, offset, out, n);
+	}
 
 protected:
 	~Storage() = default;
+
+private:
+	virtual bool do_erase_sector(int sector) = 0;
+	virtual bool do_program(int slot, uint32_t offset, const uint8_t* word) = 0;
+	virtual bool do_read(int slot, uint32_t offset, void* out, uint32_t n) = 0;
 };
 
 struct SlotRecord {

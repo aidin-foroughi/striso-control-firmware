@@ -50,7 +50,7 @@ int running_slot() { return run_slot; }
 
 int blame(uint32_t pc, bool thread_mode, const void* thread) {
 	Storage& s = storage();
-	for (int k = kFirstSlot; k < kFirstSlot + kSlots; k++) {
+	for (int k = 0; k < kSlots; k++) {
 		const uint32_t base = s.base(k);
 		if (base != 0 && pc - base < s.slot_bytes()) return k;
 	}

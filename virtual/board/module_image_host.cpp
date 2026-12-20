@@ -39,7 +39,7 @@ struct Image {
 };
 Image images[modules::kSlots];
 
-Image& image(int slot) { return images[slot - modules::kFirstSlot]; }
+Image& image(int slot) { return images[slot]; }
 
 void close_handle(void* h) {
 #if defined(_WIN32)
