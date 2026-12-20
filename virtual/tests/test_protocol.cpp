@@ -20,6 +20,7 @@
 #include <cstring>
 #include <initializer_list>
 #include <limits>
+#include <memory>
 #include <fstream>
 #include <regex>
 #include <sstream>
@@ -616,10 +617,35 @@ std::string record(const std::vector<std::pair<std::string, std::string>>& recs,
 }
 } // namespace
 
+// a board whose config page has these records (the boot preset's, the general settings)
+static vt::Board* board_with(std::initializer_list<const char*> records) {
+	std::string page;
+	for (const char* s : {"MConfig ", "v1.0"}) {
+		std::string f(s);
+		f.resize(8, ' ');
+		page += f;
+	}
+	for (const char* s : records) {
+		std::string f(s);
+		f.resize(8, ' ');
+		page += f;
+	}
+	for (const char* s : {"MCfgEnd ", ""}) {
+		std::string f(s);
+		f.resize(8, ' ');
+		page += f;
+	}
+	sv_options o{};
+	o.size = sizeof o;
+	o.flash = reinterpret_cast<const uint8_t*>(page.data());
+	o.flash_len = static_cast<uint32_t>(page.size());
+	return new vt::Board(&o);
+}
+
 TEST_CASE("protocol: StcG, the key layout: every key's button, its physical place and name, flip in the header only") {
 	vt::Board b;
 	const auto ls = vt::lines(b.cmd("G"));
-	REQUIRE(ls.size() == 61 + 2);
+	REQUIRE(ls.size() == 61 + 2 + 8);
 	CHECK(ls.front() == "layout 61 68 62 flip=0");
 	CHECK(ls.back() == "layout end");
 	// the names are StcN's, key for key
@@ -641,23 +667,33 @@ TEST_CASE("protocol: StcG, the key layout: every key's button, its physical plac
 	}
 	std::sort(buttons.begin(), buttons.end());
 	CHECK(std::adjacent_find(buttons.begin(), buttons.end()) == buttons.end()); // a button each
+	// the face (board_geometry.hpp, micrometres) and what the control buttons do
+	CHECK(ls[62] == "grid 8500 38553 7000");
+	CHECK(ls[63] == "plate -104000 -80000 79000 80000 9000");
+	CHECK(ls[64] == "led -89000 53000");
+	CHECK(ls[65].rfind("control 0 ring -89000 31900 glissando Glissando|", 0) == 0);
+	CHECK(ls[66] == "control 1 up -89000 1000 octave_up Octave up|transpose an octave up|transpose a semitone up");
+	CHECK(ls[67] == "control 2 down -89000 -14000 octave_down Octave down|transpose an octave down|transpose a semitone down");
+	CHECK(ls[68].rfind("control 3 square -89000 -46000 settings Settings|", 0) == 0);
+	CHECK(ls[69].rfind("both 1 2 Both octave buttons|free transpose ", 0) == 0);
+	CHECK(ls[69].find("|reset the transposition") != std::string::npos);
 	// flipped (the console refuses the flip key: a user config whose boot preset flips): the header
-	// says so, the places stay
-	std::string page;
-	for (const char* s : {"MConfig ", "v1.0", "iGpreset", "1", "sP1flip", "yes", "MCfgEnd ", ""}) {
-		std::string f(s);
-		f.resize(8, ' ');
-		page += f;
-	}
-	sv_options o{};
-	o.size = sizeof o;
-	o.flash = reinterpret_cast<const uint8_t*>(page.data());
-	o.flash_len = static_cast<uint32_t>(page.size());
-	vt::Board flipped(&o);
-	const auto f = vt::lines(flipped.cmd("G"));
+	// says so, the places stay; the octave buttons go the other way
+	std::unique_ptr<vt::Board> flipped(board_with({"iGpreset", "1", "sP1flip", "yes"}));
+	const auto f = vt::lines(flipped->cmd("G"));
 	REQUIRE(f.size() == ls.size());
 	CHECK(f.front() == "layout 61 68 62 flip=1");
-	for (size_t i = 1; i < f.size(); i++) CHECK(f[i] == ls[i]);
+	for (size_t i = 1; i < f.size(); i++)
+		if (i != 66 && i != 67) CHECK(f[i] == ls[i]);
+	CHECK(f[66] == "control 1 up -89000 1000 octave_up Octave up|transpose an octave down (the layout is flipped)|transpose a semitone down (the layout is flipped)");
+	// the config's keyord swaps glissando and Settings; its altkey pedal makes Settings a sustain switch
+	std::unique_ptr<vt::Board> swapped(board_with({"sGkeyord", "swap"}));
+	const auto s = vt::lines(swapped->cmd("G"));
+	REQUIRE(s.size() == ls.size());
+	CHECK(s[65].rfind("control 0 ring -89000 31900 settings Settings|", 0) == 0);
+	CHECK(s[68].rfind("control 3 square -89000 -46000 glissando Glissando|", 0) == 0);
+	std::unique_ptr<vt::Board> pedal(board_with({"sGaltkey", "pedal"}));
+	CHECK(vt::lines(pedal->cmd("G"))[68].rfind("control 3 square -89000 -46000 sustain Sustain|", 0) == 0);
 }
 
 TEST_CASE("protocol: Stcc, Save to Striso's CONFIG UF2: the live touch values, key factors and voice keys over the user's page") {

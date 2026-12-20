@@ -45,6 +45,7 @@ extern "C" {
 #include "midi_serial.h"
 #include "midi.h"
 #include "tuning.h"
+#include "board_geometry.hpp"
 #include "chprintf.h"
 #include "messaging.hpp"
 #include "awva/ump.h"
@@ -440,6 +441,9 @@ class Instrument {
         float tuning_note_offset = 0;
         float note_offset = 0;
         float start_note_offset = 62;
+        // the transposition's spelling: how far it moved the note names on the line of fifths (D =
+        // 0, StcY spell=), kept in -6..5 (tuning.h spelled_fifths); start_note_offset is its pitch
+        int transpose_fifths = 0;
         float min_note_offset = 32;
         float max_note_offset = 92;
         int altmode = 0;
@@ -675,13 +679,17 @@ class Instrument {
             }
         }
 
-        int change_note_offset(float offset) {
-            return set_note_offset(start_note_offset + offset);
+        // the transposition moved by offset (its pitch) and fifths (its spelling): an octave is 0
+        // fifths, a semitone -5 (3 octaves less 5 fifths), a free transpose the two keys' fifths
+        // apart. 1: beyond the range (unchanged, the led red)
+        int change_note_offset(float offset, int fifths) {
+            return set_note_offset(start_note_offset + offset, transpose_fifths + fifths);
         }
 
-        int set_note_offset(float offset) {
+        int set_note_offset(float offset, int fifths) {
             if (offset >= min_note_offset && offset <= max_note_offset) {
                 start_note_offset = offset;
+                transpose_fifths = striso::tuning::spelled_fifths(fifths);
                 update_leds();
                 return 0;
             }
@@ -1119,7 +1127,8 @@ class Instrument {
                             && buttons[transpose_button2].state == STATE_TRANSPOSE) {
                             // do free transpose
                             float shift = buttons[transpose_button].note - buttons[transpose_button2].note;
-                            if (change_note_offset(shift) == 0) {
+                            const int fifths = buttons[transpose_button].coord1 - buttons[transpose_button2].coord1;
+                            if (change_note_offset(shift, fifths) == 0) {
                                 buttons[transpose_button2].start_note_offset = start_note_offset;
                             } else {
                                 // beyond the transposition range (the led shows red): it stays, and
@@ -1742,6 +1751,7 @@ void synth_dial_set(int dial, float value, void* chp) {
 
 int synth_message(int size, int* msg) {
     static float note_offset_old;
+    static int fifths_old;
     float fmsg[7];
     int src = msg[0];
     int id = msg[1];
@@ -1812,25 +1822,28 @@ int synth_message(int size, int* msg) {
                 if (aux_button_map == ((1<<IDC_OCT_UP) | (1<<IDC_OCT_DOWN))) {
                     if (dis.altmode & 1) {
                         // transpose reset
-                        dis.set_note_offset(62);
+                        dis.set_note_offset(62, 0);
                     } else {
                         // cancel last transpose and enable free transpose
-                        dis.set_note_offset(note_offset_old);
+                        dis.set_note_offset(note_offset_old, fifths_old);
                         dis.set_free_transpose_mode(1);
                     }
                 } else {
                     note_offset_old = dis.start_note_offset;
+                    fifths_old = dis.transpose_fifths;
                     // transpose by current tuning octave interval
                     float dif = dis.flipdir * dis.notegen0;
+                    int fifths = 0;
                     if (dis.altmode & 1) {
                         // transpose by minor second interval (3 octaves up 5 fifths down)
                         dif = dis.flipdir * (dis.notegen0 * 3 + dis.notegen1 * -5);
+                        fifths = dis.flipdir * -5;
                     }
                     if (id == IDC_OCT_UP) {
-                        dis.change_note_offset(dif);
+                        dis.change_note_offset(dif, fifths);
                     }
                     if (id == IDC_OCT_DOWN) {
-                        dis.change_note_offset(-dif);
+                        dis.change_note_offset(-dif, -fifths);
                     }
                 }
             } else {
@@ -2187,7 +2200,9 @@ __attribute__((noinline)) static bool config_is_default(settings::KeyName key) {
 }
 
 // StcX: the layout, "X keys <n>", one line per key present (ascending id), "X end"; line format:
-// X <id> <kind> <group> <engine|-> <led rrggbb|-> <flags|-> <label>|<title>|<knob>
+// X <id> <kind> <group> <n|-> <engine|-> <led rrggbb|-> <flags|-> <label>|<title>|<knob>
+// n: what the key loads, a tuning key its tuning (0..8, StcY tuning=), a preset key its settings
+// preset (1..8); "-" for every other key
 void synth_settings_keys_print(void* chp) {
     BaseSequentialStream* out = (BaseSequentialStream*)chp;
     static const char* const kinds[] = {"switch", "dial", "action"};
@@ -2201,7 +2216,9 @@ void synth_settings_keys_print(void* chp) {
     for (const settings_keys::Key& key : settings_key_table) {
         const settings_keys::Key* k = &key;
         if (!settings_key_present(k)) continue;
-        static char led[8], flags[4]; // (static, as the others)
+        static char arg[4], led[8], flags[4]; // (static, as the others)
+        if (k->arg >= 0) chsnprintf(arg, sizeof arg, "%d", k->arg);
+        else strcpy(arg, "-");
         strcpy(led, "-");
         strcpy(flags, "-");
         const char* engine = nullptr;
@@ -2250,7 +2267,7 @@ void synth_settings_keys_print(void* chp) {
             }
         }
         // (in two writes, the line's bytes as one: fewer arguments in this frame)
-        chprintf(out, "X %d %s %s %s ", k->id, kinds[k->kind], groups[k->group], engine ? engine : "-");
+        chprintf(out, "X %d %s %s %s %s ", k->id, kinds[k->kind], groups[k->group], arg, engine ? engine : "-");
         chprintf(out, "%s %s %s|%s|%s\r\n", led, flags, lab, tit, k->knob);
     }
     chprintf(out, "X end\r\n");
@@ -3085,16 +3102,65 @@ void synth_tuning_print(void* chp) {
     }
 }
 
-// StcG: the key layout, for drawing the board (Striso Live) without a copy of the firmware's tables:
+// StcG: the key layout and the board's face, for drawing the board (Striso Live) without a copy of
+// the firmware's tables:
 //   layout <keys> <buttons> <start note> flip=<0|1>
 //   <n> <button id> <c0> <c1> <name>        a line per key number n = 0..60 (the config's order)
+//   grid <column> <octave> <key radius>
+//   plate <x0> <y0> <x1> <y1> <radius>
+//   led <x> <y>
+//   control <id> <shape> <x> <y> <function> <name>|<alone>|<with Settings>   a line per control button
+//   both <id> <id> <name>|<alone>|<with Settings>                            the two octave buttons at once
 //   layout end
 // c0, c1: the button's physical coordinates (tuning.h coord0, coord1: octaves and fifths from the
 // centre D; never turned by flip, the drawing stays put); name: put_button_name (F_1 .. B_4); the
 // start note: what c0 = c1 = 0 is in 12-TET before any transposition (62, D4); flip: the layout
-// turned 180 degrees (settings key 11).
+// turned 180 degrees (settings key 11). The face (board_geometry.hpp): micrometres, x right, y up,
+// the origin the key at 0 0 (a key at x = column * c1, y = octave * (12 c0 + 7 c1) / 12); shape:
+// ring, up, down or square. A control button's id is the one the key stream reports; its function
+// (glissando, octave_up, octave_down, settings, sustain), name and what it does, alone and with
+// Settings held ("-": nothing else), are what this firmware does with it now: the config's keyord
+// swaps glissando and Settings, its altkey makes Settings a sustain switch; flipped, the octave
+// buttons go the other way.
+namespace {
+struct ControlWords {
+    const char* function;
+    const char* name;
+    const char* alone;
+    const char* with_settings;
+};
+
+// what the control button the key stream calls id does (synth_message's ID_CONTROL branch)
+ControlWords control_words(int id) {
+    if (config.key_swap) {
+        if (id == IDC_ALT) id = IDC_PORTAMENTO;
+        else if (id == IDC_PORTAMENTO) id = IDC_ALT;
+    }
+    if (config.altkey_pedal && id == IDC_ALT) id = IDC_PEDAL_1;
+    const bool up = dis.flipdir > 0;
+    switch (id) {
+    case IDC_PORTAMENTO:
+        return {"glissando", "Glissando", "while held, a new note slides from the last (MPE mode)",
+                "with Flip (key 11) also pressed: debug mode on or off"};
+    case IDC_OCT_UP:
+        return {"octave_up", "Octave up", up ? "transpose an octave up" : "transpose an octave down (the layout is flipped)",
+                up ? "transpose a semitone up" : "transpose a semitone down (the layout is flipped)"};
+    case IDC_OCT_DOWN:
+        return {"octave_down", "Octave down", up ? "transpose an octave down" : "transpose an octave up (the layout is flipped)",
+                up ? "transpose a semitone down" : "transpose a semitone up (the layout is flipped)"};
+    case IDC_ALT:
+        return {"settings", "Settings", "hold it and press a key: the key does its setting instead of playing",
+                "hold it and press a key: the key does its setting instead of playing"};
+    case IDC_PEDAL_1:
+        return {"sustain", "Sustain", "sustain while held (the config's altkey pedal: no Settings button)", "-"};
+    }
+    return {"none", "-", "-", "-"};
+}
+} // namespace
+
 void synth_layout_print(void* chp) {
     BaseSequentialStream* out = (BaseSequentialStream*)chp;
+    namespace g = striso::geometry;
     chprintf(out, "layout %d %d %d flip=%d\r\n", striso::tuning::KEY_COUNT, striso::tuning::BUTTON_COUNT,
              (int)striso::tuning::Tuning{}.base, dis.flipdir < 0 ? 1 : 0);
     for (int n = 0; n < striso::tuning::KEY_COUNT; n++) {
@@ -3104,6 +3170,17 @@ void synth_layout_print(void* chp) {
         const int b = button_number_map[n];
         chprintf(out, "%d %d %d %d %s\r\n", n, b, striso::tuning::coord0[b], striso::tuning::coord1[b], name);
     }
+    chprintf(out, "grid %d %d %d\r\n", g::kColumn, g::kOctave, g::kKeyRadius);
+    chprintf(out, "plate %d %d %d %d %d\r\n", g::kPlate.x0, g::kPlate.y0, g::kPlate.x1, g::kPlate.y1, g::kPlate.radius);
+    chprintf(out, "led %d %d\r\n", g::kLed.x, g::kLed.y);
+    for (const g::Control& c : g::kControls) {
+        const ControlWords w = control_words(c.id);
+        chprintf(out, "control %d %s %d %d %s ", c.id, g::shape_name(c.shape), c.at.x, c.at.y, w.function);
+        chprintf(out, "%s|%s|%s\r\n", w.name, w.alone, w.with_settings);
+    }
+    chprintf(out, "both %d %d Both octave buttons|%s|%s\r\n", IDC_OCT_UP, IDC_OCT_DOWN,
+             "free transpose (the last octave step undone): hold a key, press another, release the first: the second plays its note",
+             "reset the transposition");
     chprintf(out, "layout end\r\n");
 }
 
@@ -3211,6 +3288,7 @@ typedef struct {
     float bend_range;
     int32_t tuning, tuning_color;
     float notegen0, notegen1, note_offset, tuning_note_offset, start_note_offset;
+    int32_t transpose_fifths;
     uint32_t key_offsets;  // a hash of the keys' tuning offsets (N)
     uint32_t key_factors;  // a hash of the keys' sensitivity factors (k)
     float pres, velo, tilt, bend;
@@ -3246,6 +3324,7 @@ static void observe(observed_state_t* o) {
     o->note_offset = dis.note_offset;
     o->tuning_note_offset = dis.tuning_note_offset;
     o->start_note_offset = dis.start_note_offset;
+    o->transpose_fifths = dis.transpose_fifths;
     uint32_t h = 2166136261u;
     for (int n = 0; n < BUTTONCOUNT; n++) h = hash_floats(h, dis.buttons[n].tuning_note_offset);
     o->key_offsets = h;
@@ -3326,16 +3405,18 @@ static void put_fixed(char* buf, size_t size, float v, int decimals) {
 
 /*
  * StcY: the board's state in one line, the counter first (what Stcy says now):
- *   Z <counter> voice=<n> midi=<mpe|poly|midimono> midikey=<0|2|4> ch=<n> voices=<n> bend=<semitones> tuning=<index>
- *     fine=<cents> transpose=<semitones> pres=<f> velo=<f> tilt=<f> bendsens=<f> thres=<f>
+ *   Y <counter> voice=<n> midi=<mpe|poly|midimono> midikey=<0|2|4> ch=<n> voices=<n> bend=<semitones> tuning=<index>
+ *     fine=<cents> transpose=<semitones> spell=<fifths> pres=<f> velo=<f> tilt=<f> bendsens=<f> thres=<f>
  *     vol=<0..127> sustain=<f> rate=<ms> alt=<0|1> porta=<0|1> flip=<0|1> led=<rrggbb>
- *     updown=<up2 up down down2: 0 off, 1 dim, 2 on>
+ *     updown=<up2 up down down2: 0 off, 1 dim, 2 on> mono=<0|1>
  * midikey: the settings key of the MIDI mode (StcX's id: 0 MPE, 2 Poly, 4 MIDI mono);
  * ch: the first channel the notes go to (1..16; MPE: the first member channel); voices: the MPE
  * voices; bend: the MPE pitch bend range; tuning: the loaded tuning (-1: a fifth set by MIDI CC1);
  * fine: the fine tuning (the knob, MIDI pitch bend) in cents above the tuning's own offset;
  * transpose: the transposition in semitones (octave buttons, free transpose; not a whole number in
- * other tunings); pres velo tilt bendsens thres: the touch parameters (target 2, as Stcg lists them);
+ * other tunings); spell: the transposition's spelling, how far it moved the note names on the line
+ * of fifths (D = 0: a semitone up -5, D -> Eb; two -10, kept in -6..5 as 2, D -> E; tuning.h
+ * spelled_fifths); pres velo tilt bendsens thres: the touch parameters (target 2, as Stcg lists them);
  * vol: the volume (CC7); sustain: the synth's pedal value; rate: the MIDI message interval; alt: the
  * Settings button is held; porta: glissando on (mono mode keeps it on); led: the indicator colour as
  * last set (r g b, a blink not shown); mono: the internal synth's mono on (settings key 9, the preset
@@ -3370,8 +3451,8 @@ void synth_state_print(void* chp) {
     // console's paths of main's stack)
     chprintf(out, "Y %lu voice=%d midi=%s midikey=%d ch=%d voices=%d ", (unsigned long)counter, (int)o.voice, modes[mode],
              mode_keys[mode], (int)o.channel_offset + 1, (int)o.voicecount);
-    chprintf(out, "bend=%d tuning=%d fine=%s transpose=%s pres=%s ", (int)(o.bend_range + 0.5f), (int)o.tuning, fine, transpose,
-             pres);
+    chprintf(out, "bend=%d tuning=%d fine=%s transpose=%s spell=%d pres=%s ", (int)(o.bend_range + 0.5f), (int)o.tuning, fine,
+             transpose, (int)o.transpose_fifths, pres);
     chprintf(out, "velo=%s tilt=%s bendsens=%s thres=%s vol=%d sustain=%s ", velo, tilt, bend, thres, (int)(o.volume + 0.5f),
              sustain);
     chprintf(out, "rate=%d alt=%d porta=%d flip=%d led=%02x%02x%02x updown=%s mono=%d\r\n", (int)o.message_interval,
@@ -3389,7 +3470,7 @@ __attribute__((noinline)) static void boot_settings(void) {
     using settings::KeyName;
     const settings::ConfigTable cfg = settings::board();
     if (auto i = cfg.get_int(KeyName::general("oct")); i && *i >= -2 && *i <= 2) {
-        dis.change_note_offset(*i * dis.notegen0);
+        dis.change_note_offset(*i * dis.notegen0, 0);
     }
 
     // deprecated, keep loading if setting still exists

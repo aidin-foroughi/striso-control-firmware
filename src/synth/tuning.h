@@ -55,6 +55,12 @@ struct Tuning {
 	return t.base + key_offset + t.octave * static_cast<float>(c0) + t.fifth * static_cast<float>(c1) + t.offset;
 }
 
+// A transposition's spelling: how far it moved the note names on the line of fifths (D = 0; StcY
+// spell=), kept nearest D, in -6..5, by trading 12 fifths for 7 octaves (one name for the same key
+// in 12-TET: two semitones up, -10 fifths, is E, not F flat). The octave buttons move it by 0, a
+// semitone (3 octaves less 5 fifths) by -5, a free transpose by the two keys' fifths apart.
+[[nodiscard]] constexpr int spelled_fifths(int fifths) { return ((fifths + 6) % 12 + 12) % 12 - 6; }
+
 } // namespace striso::tuning
 
 #endif

@@ -16,6 +16,7 @@ namespace {
 
 using striso::tuning::KEY_COUNT;
 using striso::tuning::Tuning;
+using striso::tuning::spelled_fifths;
 
 // a key's name (e.g. "D_3") as 12-TET pitch: the 17 names per octave of put_button_name
 double name_pitch_12tet(const char* name) {
@@ -68,4 +69,19 @@ TEST_CASE("tuning: transposition, the tuning offset and per-key offsets add to t
 	CHECK(pitch_of(t, 40) == doctest::Approx(plain + 1.0f));
 	// the centre key D (n = 30) is base + offset in every tuning
 	CHECK(pitch_of(t, 30) == doctest::Approx(61.25f));
+}
+
+TEST_CASE("tuning: a transposition's spelling stays nearest D, 12 fifths for 7 octaves") {
+	CHECK(spelled_fifths(0) == 0);
+	CHECK(spelled_fifths(-5) == -5); // a semitone up: D -> Eb
+	CHECK(spelled_fifths(-10) == 2); // two: E, not Fb
+	CHECK(spelled_fifths(5) == 5);   // a semitone down: D -> C#
+	CHECK(spelled_fifths(6) == -6);  // G# is Ab
+	CHECK(spelled_fifths(-6) == -6);
+	CHECK(spelled_fifths(-60) == 0); // twelve semitones up: an octave
+	for (int f = -200; f <= 200; f++) {
+		const int s = spelled_fifths(f);
+		CHECK((s >= -6 && s <= 5));
+		CHECK((f - s) % 12 == 0);
+	}
 }

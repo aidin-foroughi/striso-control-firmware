@@ -76,7 +76,7 @@ inline constexpr Command<typename H::Out> kCommands[] = {
 	{'V',    0, &H::version,                kStopsStream}, // version, UID, id, calibration date
 	{'I',    0, &H::threads,                kNone},        // the thread list
 	{'N',    0, &H::tuning,                 kNone},        // the tuning and every key's pitch
-	{'G',    0, &H::layout,                 kNone},        // the key layout: "layout ...", a line per key, "layout end"
+	{'G',    0, &H::layout,                 kNone},        // the key layout and the board's face: "layout ...", a line per key, the face's, "layout end"
 	{'c',    0, &H::config_uf2,             kNone},        // Save to Striso's CONFIG UF2: "c uf2 <bytes>", hex lines, "c end" | "c err <why>"
 	{'K',    1, &H::settings_key,           kNone},        // key id: "K ok|err <id>"
 	{'T',    5, &H::set_dial,               kNone},        // dial, float32 LE: "T <name> <value>" | "T err <dial>"; 255: the list

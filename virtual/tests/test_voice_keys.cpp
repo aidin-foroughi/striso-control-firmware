@@ -224,8 +224,8 @@ TEST_CASE("voice keys: a loaded engine on a key, played from it, nudged through 
 	CHECK(ok12.rfind("A ok 12 loadedva ", 0) == 0);
 	CHECK(bd.send(assign(10, reed[0]), 40) == "A ok 10 reed -\r\n");
 	// the layout shows them in their descriptors' colour and short name
-	CHECK(layout_line(bd, 12) == "X 12 switch voice loadedva 103040 k ldva|Voice: loadedva|step through its presets (the up/down leds show which)");
-	CHECK(layout_line(bd, 10).rfind("X 10 switch voice reed 203000 k reed|Voice: reed|", 0) == 0);
+	CHECK(layout_line(bd, 12) == "X 12 switch voice - loadedva 103040 k ldva|Voice: loadedva|step through its presets (the up/down leds show which)");
+	CHECK(layout_line(bd, 10).rfind("X 10 switch voice - reed 203000 k reed|Voice: reed|", 0) == 0);
 	CHECK(slot_line(bd, 12).rfind("a 12 ok 103040 loadedva ", 0) == 0);
 
 	// Settings + key 12: the loaded engine at the key's preset, its colour, the preset dial

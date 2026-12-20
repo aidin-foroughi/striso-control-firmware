@@ -10,9 +10,9 @@
 | `doc/strisoboard-settings.png` | The card as a picture, for the README. |
 
 Everything is generated from the tables at the top of `build.py`: the board geometry (from
-`synth_control.cpp` and `button_read.c`, the same numbers striso-live uses to draw the board), the
+`tuning.h`, `button_read.c` and `board_geometry.hpp`, the face the firmware reports to Striso Live), the
 settings keys (`settings_key_table` in `src/synth/synth_control.cpp`, `led_view.hpp`), the voices
-and their presets (awva's `voice_*.h`, the `awva` submodule) and the factory tunings
+and their presets (the engines' crates and preset files in the `awva` submodule) and the factory tunings
 (`config_schema.hpp`). Before it builds, the
 script checks those tables against the firmware source and stops if they differ, so when a key or a
 preset changes, update the table and the guide follows.

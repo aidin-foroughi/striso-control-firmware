@@ -263,7 +263,7 @@ mod tests {
 	}
 
 	const NAMES: [&str; 4] = ["strisy", "va:classic", "va:pad", "modal:vibraphone"];
-	const LAYOUT: &str = "X keys 2\r\nX 0 switch midi - - k MPE|MPE\r\nX 1 voice - - k va|va\r\nX end\r\n";
+	const LAYOUT: &str = "X keys 2\r\nX 0 switch midi - - - k MPE|MPE\r\nX 1 switch voice - va 401400 k va|va\r\nX end\r\n";
 
 	/// The console as the firmware answers the smoke test's commands.
 	struct Board {

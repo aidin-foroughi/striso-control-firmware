@@ -8,13 +8,13 @@ T dial 5 rate 1 15 1
 T dial 6 fine -100.00 100.00 3.125
 T end
 > StcY
-Y 1 voice=1 midi=mpe midikey=0 ch=2 voices=10 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 1 voice=1 midi=mpe midikey=0 ch=2 voices=10 bend=48 tuning=0 fine=0.00 transpose=0.000 spell=0 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > StcK\x02
 K ok 2
 > StcT\x00\x00\x00\xA0@
 T ch 5
 > StcY
-Y 2 voice=1 midi=poly midikey=2 ch=5 voices=10 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 2 voice=1 midi=poly midikey=2 ch=5 voices=10 bend=48 tuning=0 fine=0.00 transpose=0.000 spell=0 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > StcT\x00\x00\x00 B
 T ch 16
 > StcT\x00\x00\x00\x00\x00
@@ -26,7 +26,7 @@ K ok 0
 > StcT\x01\x00\x00\x80@
 T voices 4
 > StcY
-Y 3 voice=1 midi=mpe midikey=0 ch=2 voices=4 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 3 voice=1 midi=mpe midikey=0 ch=2 voices=4 bend=48 tuning=0 fine=0.00 transpose=0.000 spell=0 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > StcT\x01\x00\x00\xA0A
 T voices 15
 > StcT\x01\x00\x00 A
@@ -34,7 +34,7 @@ T voices 10
 > StcT\x02\x00\x00\xF0A
 T bend 24
 > StcY
-Y 4 voice=1 midi=mpe midikey=0 ch=2 voices=10 bend=24 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 4 voice=1 midi=mpe midikey=0 ch=2 voices=10 bend=24 tuning=0 fine=0.00 transpose=0.000 spell=0 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > StcT\x02\x00\x00HC
 T bend 96
 > StcT\x02\x00\x00\x80?
@@ -44,7 +44,7 @@ T bend 48
 > StcT\x03\x00\x00\xC8B
 T vol 100
 > StcY
-Y 5 voice=1 midi=mpe midikey=0 ch=2 voices=10 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=100 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 5 voice=1 midi=mpe midikey=0 ch=2 voices=10 bend=48 tuning=0 fine=0.00 transpose=0.000 spell=0 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=100 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > StcT\x0333\xFFB
 T vol 127
 > StcT\x03\x00\x00@\xC0
@@ -54,7 +54,7 @@ T vol 90
 > StcT\x04\x00\x00\x00?
 T sustain 0.500
 > StcY
-Y 6 voice=1 midi=mpe midikey=0 ch=2 voices=10 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.500 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 6 voice=1 midi=mpe midikey=0 ch=2 voices=10 bend=48 tuning=0 fine=0.00 transpose=0.000 spell=0 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.500 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > StcT\x04\x00\x00\xC0?
 T sustain 1.000
 > StcT\x04\x00\x00@>
@@ -62,7 +62,7 @@ T sustain 0.188
 > StcT\x05\x00\x00\xE0@
 T rate 7
 > StcY
-Y 7 voice=1 midi=mpe midikey=0 ch=2 voices=10 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=7 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 7 voice=1 midi=mpe midikey=0 ch=2 voices=10 bend=48 tuning=0 fine=0.00 transpose=0.000 spell=0 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=7 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > StcT\x05\x00\x00\x00\x00
 T rate 1
 > StcT\x05\x00\x00\xC6B
@@ -72,13 +72,13 @@ T rate 1
 > StcT\x06\x00\x00 A
 T fine 9.38
 > StcY
-Y 8 voice=1 midi=mpe midikey=0 ch=2 voices=10 bend=48 tuning=0 fine=9.38 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 8 voice=1 midi=mpe midikey=0 ch=2 voices=10 bend=48 tuning=0 fine=9.38 transpose=0.000 spell=0 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > StcT\x06\x00\x00\xFA\xC3
 T fine -100.00
 > StcT\x06\x00\x00\x00\x00
 T fine 0.00
 > StcY
-Y 9 voice=1 midi=mpe midikey=0 ch=2 voices=10 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 9 voice=1 midi=mpe midikey=0 ch=2 voices=10 bend=48 tuning=0 fine=0.00 transpose=0.000 spell=0 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > StcT\x07\x00\x00\x80?
 T err 7
 > StcT\xFE\x00\x00\x80?
@@ -86,4 +86,4 @@ T err 254
 > StcT\x03\x00\x00\xC0\x7F
 T err 3
 > StcY
-Y 9 voice=1 midi=mpe midikey=0 ch=2 voices=10 bend=48 tuning=0 fine=0.00 transpose=0.000 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 9 voice=1 midi=mpe midikey=0 ch=2 voices=10 bend=48 tuning=0 fine=0.00 transpose=0.000 spell=0 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0

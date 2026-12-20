@@ -32,8 +32,8 @@ DOC = os.path.join(REPO, 'doc')
 BUILD = os.path.join(HERE, 'build')
 
 # ----------------------------------------------------------------------------------------------
-# Board geometry: synth_control.cpp (c0_dis / c1_dis), button_read.c, config_store.c; the same
-# tables as striso-live/packages/striso_core/lib/src/layout.dart. Button ids 0..67 are 4 rows of
+# Board geometry: tuning.h (coord0 / coord1), button_read.c, config_store.c; the board's face is
+# src/synth/board_geometry.hpp's (StcG reports it to Striso Live; checked below). Button ids 0..67 are 4 rows of
 # 17 columns, row 3 has only 10 keys. c0 counts octaves, c1 fifths from D (button 25 = D4 = 62).
 # ----------------------------------------------------------------------------------------------
 C0 = [6, 5, 5, 4, 4, 3, 2, 2, 1, 1, 0, 0, -1, -2, -2, -3, -3,
@@ -131,7 +131,7 @@ VOICE_CARD_LINES = {'accordion': ['accor-', 'dion']}
 # a key whose factory default is a preset of its engine: the preset's name on the card
 # (config_schema.hpp sGv<key>p)
 VOICE_KEY_PRESET = {15: 'trumpet'}
-# awva's voice_*.h NUM_PRESETS / preset names; strisy has no presets
+# awva's presets (presets/<engine>/*.preset.json, their titles); strisy has no presets
 VOICES = {
     'strisy': ('strisy', 'the original Striso sound', ['the original sound (no presets)']),
     'va': ('VA', 'virtual analog synth', ['classic', 'pad', 'lead', 'bass', 'brass', 'keys', 'acid', 'strings']),
@@ -892,8 +892,9 @@ def build_html():
 
 
 def verify_against_firmware():
-    """Checks the tables above against the settings-key table, led_view.hpp, awva's voice_*.h and
-    config_schema.hpp, so the guide can't drift."""
+    """Checks the tables above against the settings-key table, led_view.hpp, the engines'
+    descriptors (strisy's traits, awva's Rust crates), awva's presets, config_schema.hpp and the
+    board's face (board_geometry.hpp), so the guide can't drift."""
     def read(name):
         path = os.path.join(REPO, name)
         if not os.path.exists(path):
@@ -916,25 +917,42 @@ def verify_against_firmware():
     for bid, eng, rgb in VOICE_KEYS:
         if voice_default.get(bid) != eng:
             sys.exit('voice key %d (%s) differs from config_schema.hpp (%s)' % (bid, eng, voice_default.get(bid)))
-        # its colour: the engine's own (its traits' led)
-        traits = read('dsp/include/striso_dsp/engines/%s.h' % eng if eng == 'strisy' else 'awva/dsp/include/awva/engines/%s.h' % eng)
-        m = re.search(r'uint32_t led = 0x([0-9a-fA-F]{6});', traits)
+        # its colour: the engine's own (its descriptor's led: strisy's traits here, an awva engine's
+        # crate in awva/rust/engines)
+        if eng == 'strisy':
+            m = re.search(r'uint32_t led = 0x([0-9a-fA-F]{6});', read('dsp/include/striso_dsp/engines/strisy.h'))
+        else:
+            m = re.search(r'\bled: 0x([0-9a-fA-F]{6}),', read('awva/rust/engines/%s/src/lib.rs' % eng))
         if not m or tuple(int(m.group(1)[i:i + 2], 16) for i in (0, 2, 4)) != tuple(rgb):
             sys.exit('voice key %d (%s) differs from the engine\'s colour' % (bid, eng))
+    # the board's face: board_geometry.hpp, in micrometres (what StcG reports)
+    geo = read('src/synth/board_geometry.hpp')
+    um = lambda v: int(round(v * 1000))
+    grid = tuple(int(re.search(r'k%s = (-?\d+);' % k, geo).group(1)) for k in ('Column', 'Octave', 'KeyRadius'))
+    if grid != (um(MM_COL), um(MM_SEMI * 12), um(KEY_R)):
+        sys.exit('the key grid differs from board_geometry.hpp: %s' % (grid,))
+    plate = tuple(int(v) for v in re.search(r'kPlate\{(-?\d+), (-?\d+), (-?\d+), (-?\d+), (-?\d+)\}', geo).groups())
+    if plate != tuple(um(PLATE[k]) for k in ('x0', 'y0', 'x1', 'y1', 'r')):
+        sys.exit('the plate differs from board_geometry.hpp: %s' % (plate,))
+    led = tuple(int(v) for v in re.search(r'kLed\{(-?\d+), (-?\d+)\}', geo).groups())
+    controls = [(int(i), s, int(x), int(y)) for i, s, x, y in re.findall(r'\{(\d+), Shape::(\w+), \{(-?\d+), (-?\d+)\}\}', geo)]
+    want = [(0, 'ring', um(CTRL_X), um(GLISS_Y)), (1, 'up', um(CTRL_X), um(OCT_UP_Y)),
+            (2, 'down', um(CTRL_X), um(OCT_DOWN_Y)), (3, 'square', um(CTRL_X), um(SETTINGS_Y))]
+    if led != (um(CTRL_X), um(LED_Y)) or controls != want:
+        sys.exit('the led or the control buttons differ from board_geometry.hpp: %s %s' % (led, controls))
     m = re.search(r'kMonoOn = 0x([0-9a-fA-F]{6})', read('src/synth/led_view.hpp'))
     if not m or led_hex(*(int(m.group(1)[i:i + 2], 16) for i in (0, 2, 4))) != SETTINGS_BY_ID[9].led:
         sys.exit('the mono key led differs from led_view.hpp kMonoOn')
     # the factory presets are awva's files, presets/<engine>/NN-<name>.preset.json in order, each with
-    # its title; the engine's NUM_PRESETS counts them
+    # its title (the engine's crate is generated from them: awva's ctest presets_inc)
     for eng in ('va', 'modal', 'bowed', 'wind', 'ep', 'brass', 'accordion'):
         folder = os.path.join(REPO, 'awva', 'presets', eng)
         if not os.path.isdir(folder):
             sys.exit('awva/presets/%s not found (the awva submodule: git submodule update --init awva)' % eng)
         files = sorted(f for f in os.listdir(folder) if f.endswith('.preset.json'))
         titles = [json.loads(read('awva/presets/%s/%s' % (eng, f)))['title'] for f in files]
-        n = int(re.search(r'NUM_PRESETS = (\d+)', read('awva/dsp/include/awva/voice_%s.h' % eng)).group(1))
-        if titles != VOICES[eng][2] or len(titles) != n:
-            sys.exit('presets of %s differ from awva/presets/%s (NUM_PRESETS %d): %s' % (eng, eng, n, titles))
+        if titles != VOICES[eng][2]:
+            sys.exit('presets of %s differ from awva/presets/%s: %s' % (eng, eng, titles))
     # tunings 1 to 8 (keys 36 .. 33): their factory colours in config_schema.hpp kTuningValues
     values = schema[schema.index('kTuningValues[kTunings][5] = {'):]
     colors = re.findall(r'^\s*\{"[^"]*", "#([0-9a-fA-F]{6})"', values[:values.index('};')], re.M)
@@ -943,7 +961,7 @@ def verify_against_firmware():
         sys.exit('tuning colours differ from config_schema.hpp kTuningValues: %s' % colors)
     assert spell(C1[25]) == ('D', 0) and key_octave(25) == 3 and pitch(25) == 0
     assert led_state(0) == [0, 0, 0, 0] and led_state(8) == [15, 15, 15, 15] and led_state(15) == [3, 0, 0, 0]
-    print('tables verified against settings_key_table, led_view.hpp, the engines\' traits, awva voice_*.h and config_schema.hpp')
+    print('tables verified against settings_key_table, led_view.hpp, the engines\' descriptors, awva\'s presets and config_schema.hpp')
 
 
 def find_edge():

@@ -19,7 +19,7 @@ namespace {
 
 struct SettingsKey {
 	int id = -1;
-	std::string kind, group, engine, led, flags, label, title, knob;
+	std::string kind, group, number, engine, led, flags, label, title, knob;
 };
 
 std::vector<std::string> split(const std::string& s, char sep) {
@@ -48,7 +48,7 @@ std::vector<SettingsKey> layout(Board& bd) {
 		std::istringstream is(bar[0]);
 		std::string x;
 		SettingsKey k;
-		is >> x >> k.id >> k.kind >> k.group >> k.engine >> k.led >> k.flags >> k.label;
+		is >> x >> k.id >> k.kind >> k.group >> k.number >> k.engine >> k.led >> k.flags >> k.label;
 		std::string rest;
 		CHECK(!(is >> rest)); // the label is the last word before the first '|'
 		k.title = bar[1];
@@ -63,6 +63,10 @@ std::vector<SettingsKey> layout(Board& bd) {
 		CHECK(k.label.size() <= 6);
 		CHECK(!k.title.empty());
 		CHECK(k.flags.find_first_not_of(k.flags == "-" ? "-" : "kd") == std::string::npos);
+		// what a tuning or preset key loads (0..8, 1..8), "-" for the others
+		if (k.group == "tuning") CHECK((k.number.size() == 1 && k.number[0] >= '0' && k.number[0] <= '8'));
+		else if (k.group == "preset") CHECK((k.number.size() == 1 && k.number[0] >= '1' && k.number[0] <= '8'));
+		else CHECK(k.number == "-");
 		if (k.group == "voice") {
 			CHECK(k.engine != "-");
 			CHECK(k.led.size() == 6);
@@ -231,10 +235,10 @@ TEST_CASE("state: StcY has every field, its counter is Stcy's, idle reads don't 
 	Board bd;
 	const Z z = state(bd);
 	MESSAGE(z.line);
-	for (const char* k : {"voice", "midi", "midikey", "ch", "voices", "bend", "tuning", "fine", "transpose", "pres", "velo", "tilt",
-	         "bendsens", "thres", "vol", "sustain", "rate", "alt", "porta", "flip", "led", "updown", "mono"})
+	for (const char* k : {"voice", "midi", "midikey", "ch", "voices", "bend", "tuning", "fine", "transpose", "spell", "pres", "velo",
+	         "tilt", "bendsens", "thres", "vol", "sustain", "rate", "alt", "porta", "flip", "led", "updown", "mono"})
 		CHECK_MESSAGE(z.f.count(k) == 1, "no " << k);
-	CHECK(z.f.size() == 23);
+	CHECK(z.f.size() == 24);
 	CHECK(z["mono"] == "0");
 	CHECK(z["voice"] == "1");
 	CHECK(z["midi"] == "mpe");
@@ -245,6 +249,7 @@ TEST_CASE("state: StcY has every field, its counter is Stcy's, idle reads don't 
 	CHECK(z["tuning"] == "0");
 	CHECK(z["fine"] == "0.00");
 	CHECK(z["transpose"] == "0.000");
+	CHECK(z["spell"] == "0");
 	CHECK(z["pres"] == "1.000");
 	CHECK(z["bendsens"] == "0.500");
 	CHECK(z["vol"] == "90");
@@ -301,8 +306,9 @@ TEST_CASE("state: Stcy goes up after a tuning key, a voice select, a Q write and
 	CHECK(went_up());
 	const Z z = state(bd);
 	CHECK(z["alt"] == "1");
-	// a semitone in tuning 1 (31-TET): 3 octaves less 5 fifths
+	// a semitone in tuning 1 (31-TET): 3 octaves less 5 fifths, spelled D -> Eb
 	CHECK(z["transpose"] == "1.161");
+	CHECK(z["spell"] == "-5");
 	sv_inject_control(bd.b, IDC_ALT, 0);
 	bd.run_ms(10);
 	CHECK(went_up());
@@ -314,6 +320,7 @@ TEST_CASE("state: Stcy goes up after a tuning key, a voice select, a Q write and
 	CHECK(went_up());
 	const Z z2 = state(bd);
 	CHECK(z2["transpose"] == "13.161");
+	CHECK(z2["spell"] == "-5"); // (an octave: the same names)
 	CHECK(z2["updown"] != "0000"); // the octave leds
 }
 
