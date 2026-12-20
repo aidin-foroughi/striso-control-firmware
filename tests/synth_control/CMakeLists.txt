@@ -21,7 +21,7 @@ function(_synth_control_test target)
     "${PROJECT_SOURCE_DIR}/src/app"
     "${PROJECT_SOURCE_DIR}/tests"
     "${PROJECT_SOURCE_DIR}/src/synth")
-  target_compile_definitions(${target} PRIVATE SYNTH_ENGINE_STRISY ${ARGN})
+  target_compile_definitions(${target} PRIVATE ${ARGN})
   target_link_libraries(${target} PRIVATE awva::dsp awva_host_options)
   # reproducible float results (the replay traces); Piers' C-style code warns a lot under -Wextra
   target_compile_options(${target} PRIVATE -O1 -ffp-contract=off

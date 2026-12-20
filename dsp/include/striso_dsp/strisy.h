@@ -44,8 +44,9 @@ static constexpr bool GATING = STRISY_GATING;
 static constexpr bool GATING = true;
 #endif
 
-// -DSTRISY_OSC_FAUST=1: float oscillator phase with the exact expressions of the Faust code
-// (bit-identical output, used by the harness); default: fixed-point phase
+// -DSTRISY_OSC_FAUST=1: float oscillator phase with the exact expressions of upstream's Faust code
+// (its synth.dsp, in the git history: bit-identical output; a host experiment); default: fixed-point
+// phase
 #ifdef STRISY_OSC_FAUST
 static constexpr bool OSC_FAUST = STRISY_OSC_FAUST;
 #else
@@ -337,7 +338,7 @@ static inline void process_voice(Engine& e, int v) {
 	STRISY_PROF_MARK(7); // 1b coefficients
 	{                    // 2a: periodic noise oscillator
 		if constexpr (OSC_FAUST) {
-			// same float expressions as the Faust code (bit-identical), for comparisons in the harness
+			// same float expressions as the Faust code (bit-identical)
 			real phase = s.phase;
 			for (int n = 0; n < BLOCK; n++) {
 				phase = inc + (phase - (real)(period * ((inc + phase) > fperiod)));

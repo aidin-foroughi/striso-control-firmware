@@ -87,7 +87,7 @@ target_include_directories(striso_virtual
     "${AWVA_DIR}/sdk/include"
     "${STRISO_DEFAULTS_DIR}"
     "${_gen}")
-target_compile_definitions(striso_virtual PRIVATE STRISO_VIRTUAL_BUILD SYNTH_ENGINE_STRISY
+target_compile_definitions(striso_virtual PRIVATE STRISO_VIRTUAL_BUILD
   STRISO_BANK2_WRITES=1 CORTEX_USE_FPU=TRUE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS
   ${STRISO_BOARD_COMPONENT}) # (the built-in engines as the board's: embedded components)
 set_target_properties(striso_virtual PROPERTIES

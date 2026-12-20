@@ -10,8 +10,6 @@ include(ChibiOS)
 include(StrisoVersion)
 
 # --- options --------------------------------------------------------------------------------------
-set(STRISO_SYNTH_ENGINE "strisy" CACHE STRING "synth engine: strisy (C++ voice engines) or faust (synth.dsp)")
-set_property(CACHE STRISO_SYNTH_ENGINE PROPERTY STRINGS strisy faust)
 set(STRISO_OPT "-O1 -ggdb -fomit-frame-pointer -falign-functions=16" CACHE STRING "optimisation flags (USE_OPT)")
 # -fweb -frename-registers: register allocation only (the same float operations, bit-exact target
 # renders), fewer register copies in the unrolled DSP loops (modal -16% instructions, the rest -0..1%)
@@ -26,18 +24,7 @@ option(STRISO_KERNEL_STATS "ChibiOS kernel statistics (CH_DBG_STATISTICS): StcU 
 # touched, the preset store isn't there. On only for the guarded hardware test (doc/preset_store.md).
 option(STRISO_PARAM_TEXT "the engines' parameter words (awva's label, hover, icon: Stcw); OFF: awva's AWVA_PARAM_TEXT 0, NULL in the same layout" ON)
 option(STRISO_BANK2_WRITES "the application writes flash bank 2 (presets, modules: see doc/preset_store.md first)" OFF)
-find_program(FAUST_EXECUTABLE faust)
-if(FAUST_EXECUTABLE)
-  set(_faust_default ON)
-else()
-  set(_faust_default OFF)
-endif()
-option(STRISO_FAUST_REGENERATE "faust engine: compile synth.dsp with Faust (OFF: the committed synth.cpp)" ${_faust_default})
 set(STRISO_LOAD_ADDRESS "0x08040000" CACHE STRING "expected load address: the application region after the UF2 bootloader")
-
-if(NOT STRISO_SYNTH_ENGINE MATCHES "^(strisy|faust)$")
-  message(FATAL_ERROR "STRISO_SYNTH_ENGINE must be strisy or faust, not '${STRISO_SYNTH_ENGINE}'")
-endif()
 
 # --- generated files ------------------------------------------------------------------------------
 set(_gen "${CMAKE_BINARY_DIR}/generated")
@@ -65,24 +52,8 @@ add_custom_command(OUTPUT "${_gen}/config_editor/config_editor.h"
   COMMENT "Generating config_editor.h" VERBATIM)
 add_custom_target(striso_config_editor DEPENDS "${_gen}/config_editor/config_editor.h")
 
-# the synth: C++ engines, or synth.dsp through Faust
-if(STRISO_SYNTH_ENGINE STREQUAL "strisy")
-  set(_synth_src "${STRISO_SYNTH_STRISY_SRC}")
-elseif(STRISO_FAUST_REGENERATE)
-  if(NOT FAUST_EXECUTABLE)
-    message(FATAL_ERROR "STRISO_FAUST_REGENERATE needs faust (or set it OFF to build the committed synth.cpp)")
-  endif()
-  set(_synth_src "${_gen}/faust/synth.cpp")
-  add_custom_command(OUTPUT "${_synth_src}"
-    COMMAND "${Python3_EXECUTABLE}" "${STRISO_FAUST_DIR}/faust2striso.py" --check-voicecount
-            --dsp "${STRISO_FAUST_DIR}/synth.dsp" --template "${STRISO_FAUST_DIR}/faust_synth_template.cpp"
-            --out "${_synth_src}" --synth-h "${PROJECT_SOURCE_DIR}/src/synth/synth.h"
-    DEPENDS "${STRISO_FAUST_DIR}/synth.dsp" "${STRISO_FAUST_DIR}/fast.lib"
-            "${STRISO_FAUST_DIR}/faust_synth_template.cpp" "${STRISO_FAUST_DIR}/faust2striso.py"
-    COMMENT "Faust: synth.dsp -> synth.cpp" VERBATIM)
-else()
-  set(_synth_src "${STRISO_FAUST_DIR}/synth.cpp")
-endif()
+# the synth: strisy built in, every other engine a module
+set(_synth_src "${STRISO_SYNTH_STRISY_SRC}")
 
 # the engines' declared defaults (cmake/StrisoDefaults.cmake) by awva_defaults: a host tool built
 # from this repository in host mode (it knows strisy and every awva engine), in this build
@@ -147,9 +118,6 @@ set(_cppwarn -Wall -Wextra -Wundef)
 
 set(_adefs CORTEX_USE_FPU=TRUE)
 set(_defs CORTEX_USE_FPU=TRUE)
-if(STRISO_SYNTH_ENGINE STREQUAL "strisy")
-  list(APPEND _defs SYNTH_ENGINE_STRISY)
-endif()
 if(STRISO_USB_AUDIO_PRE_VOLUME)
   list(APPEND _defs USB_AUDIO_PRE_VOLUME=1)
 endif()
@@ -186,7 +154,6 @@ _fw_objects(fw_app_c SOURCES ${STRISO_FW_C_SOURCES}
   OPTIONS ${_mcflags} ${_opt} ${_copt} ${_cwarn} DEFINES ${_defs})
 _fw_objects(fw_app_cxx SOURCES ${CHIBIOS_CPPSRC} ${STRISO_FW_CXX_SOURCES}
   OPTIONS ${_mcflags} ${_opt} ${_cppopt} ${_cppwarn} DEFINES ${_defs})
-# the Faust synth includes fastpow.h without the awva/ prefix
 _fw_objects(fw_synth SOURCES "${_synth_src}"
   OPTIONS ${_mcflags} ${_opt_synth} ${_cppopt} ${_cppwarn} DEFINES ${_defs} ${STRISO_BOARD_COMPONENT}
   INCLUDES "${STRISO_DSP_INCLUDE_DIR}/striso_dsp" "${AWVA_INCLUDE_DIR}/awva" "${AWVA_DIR}/sdk/include" "${STRISO_DEFAULTS_DIR}")

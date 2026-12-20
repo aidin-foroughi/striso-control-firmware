@@ -2,7 +2,7 @@
 #   Arm GNU Toolchain 14.2.rel1 (GCC 14.2, newlib 4.4) for the firmware, pinned and checksum
 #     verified (the sha256 Arm publishes next to the archive)
 #   CMake 3.31.6 (pinned, checksum verified) and Ninja
-#   Ubuntu 22.04's faust 2.37.3 (the version upstream used for synth.cpp), g++ 11 for the host
+#   Ubuntu 22.04's g++ 11 for the host
 #     tests and renderers (the golden renders in tests/golden are this compiler's), clang-format
 #     and clang-tidy 15, QEMU 6.2 (tools/target_render: the DSP as the board computes it)
 #   Rust (awva's engines in Rust, built as board modules: tools/target_render/modules.cmake):
@@ -11,7 +11,7 @@
 FROM ubuntu:22.04@sha256:5ec03bb3441e8b0bf3b4f9cd4629a1ae763010dc3035bb8da3ae6cf026486401
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        make git python3 faust g++ ca-certificates curl xz-utils ninja-build \
+        make git python3 g++ ca-certificates curl xz-utils ninja-build \
         clang-format-15 clang-tidy-15 qemu-system-arm \
     && rm -rf /var/lib/apt/lists/* \
     && ln -s /usr/bin/clang-format-15 /usr/local/bin/clang-format \

@@ -2,10 +2,8 @@
 # Build the Striso firmware in Docker: a thin wrapper around `cmake --preset <preset>` and
 # `cmake --build --preset <preset>` (see CMakePresets.json and README "Building").
 #
-# Usage: [FW_DIR=<checkout>] tools/build.sh [SYNTH_ENGINE=strisy|faust] [PRESET=<p>]
-#                                           [SYNTH_OPT="<flags>"] [SYNTH_LTO=yes|no]
+# Usage: [FW_DIR=<checkout>] tools/build.sh [PRESET=<p>] [SYNTH_OPT="<flags>"] [SYNTH_LTO=yes|no]
 #                                           [-D<CMAKE_OPTION>=<value>...] [clean] [verbose]
-#   SYNTH_ENGINE  strisy (default: strisy built in, every awva engine a module) or faust (synth.dsp)
 #   PRESET        firmware (default, Release) or firmware-debug
 #   FW_DIR        firmware checkout, relative to the current directory or absolute (default: the
 #                 checkout these tools are in), e.g. FW_DIR=../worktrees/fw-bowed
@@ -18,11 +16,10 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 source "$HERE/docker_env.sh"
 
-PRESET=firmware ENGINE=strisy CLEAN=0 VERBOSE=""
+PRESET=firmware CLEAN=0 VERBOSE=""
 DEFS=(-USTRISO_SYNTH_OPT -USTRISO_SYNTH_LTO)
 for a in "$@"; do
   case "$a" in
-    SYNTH_ENGINE=*) ENGINE="${a#SYNTH_ENGINE=}" ;;
     PRESET=*) PRESET="${a#PRESET=}" ;;
     SYNTH_OPT=*) DEFS+=("-DSTRISO_SYNTH_OPT=${a#SYNTH_OPT=}") ;;
     SYNTH_LTO=yes) DEFS+=(-DSTRISO_SYNTH_LTO=ON) ;;
@@ -48,7 +45,7 @@ GITDEF=""; [ -z "$GITV" ] || GITDEF="-DSTRISO_GIT_VERSION=$GITV"
 q() { printf "'%s' " "${@//\'/\'\\\'\'}"; }
 echo "firmware version: ${GITV:-(from git at build time)}"
 image_build_dir "build/$PRESET"
-in_docker bash -c "cmake --preset $PRESET -DSTRISO_SYNTH_ENGINE=$ENGINE \
+in_docker bash -c "cmake --preset $PRESET \
   $GITDEF $(q "${DEFS[@]}") > build/configure-$PRESET.log 2>&1 \
   || { cat build/configure-$PRESET.log; exit 1; }
   cmake --build --preset $PRESET $VERBOSE"

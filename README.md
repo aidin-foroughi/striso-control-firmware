@@ -117,7 +117,7 @@ The UF2 bootloader is at https://github.com/striso/uf2-ChibiOS.
 
 ## Building
 
-The firmware is a CMake project (CMake 3.25 or newer, presets in `CMakePresets.json`). The easy way builds in Docker, with the toolchain pinned in `tools/build-env/Dockerfile`: the Arm GNU Toolchain 14.2.rel1, CMake 3.31.6, Ninja, Faust 2.37.3 and QEMU (for the target renders below). The archives are checksum verified.
+The firmware is a CMake project (CMake 3.25 or newer, presets in `CMakePresets.json`). The easy way builds in Docker, with the toolchain pinned in `tools/build-env/Dockerfile`: the Arm GNU Toolchain 14.2.rel1, CMake 3.31.6, Ninja and QEMU (for the target renders below). The archives are checksum verified.
 
 ```sh
 git submodule update --init
@@ -125,7 +125,7 @@ tools/build.sh                    # strisy built in; awva's engines are modules 
 striso flash build/firmware/striso_control.uf2     # the board tool (tools/striso; see Tools)
 ```
 
-The firmware lands in `build/firmware/striso_control.uf2`, next to the `.elf`, `.bin`, `.hex` and `.map`. Other options: `SYNTH_ENGINE=faust`, `PRESET=firmware-debug` (`-Og`, no LTO, the synth DSP still `-O3`), `SYNTH_OPT="..."`, or any `-D<CMake option>`. The old `make`-style arguments (`uf2`, `clean`) still work. Each run configures from its arguments, so an option you leave out goes back to its default, as with make.
+The firmware lands in `build/firmware/striso_control.uf2`, next to the `.elf`, `.bin`, `.hex` and `.map`. Other options: `PRESET=firmware-debug` (`-Og`, no LTO, the synth DSP still `-O3`), `SYNTH_OPT="..."`, or any `-D<CMake option>`. The old `make`-style arguments (`uf2`, `clean`) still work. Each run configures from its arguments, so an option you leave out goes back to its default, as with make.
 
 The build checks the firmware. If a check fails, the build fails and no `.uf2` is written, so it can't be flashed. It checks that:
 
@@ -135,14 +135,14 @@ The build checks the firmware. If a check fails, the build fails and no `.uf2` i
 
 The version string the board reports is `<commit date>_<git describe>`, e.g. `2026-12-19_v2.2.4-120-gabc1234`. `striso flash` checks it after flashing.
 
-Without Docker you need cmake, ninja, the arm-none-eabi toolchain, python3 and git, plus faust for the Faust engine:
+Without Docker you need cmake, ninja, the arm-none-eabi toolchain, python3 and git:
 
 ```sh
 cmake --preset firmware && cmake --build --preset firmware
 make                              # the same, through the thin Makefile wrapper (also prog_*, gdb)
 ```
 
-CMake options: `STRISO_SYNTH_ENGINE` (strisy, faust), `STRISO_SYNTH_OPT`/`STRISO_SYNTH_LTO` (flags of the synth DSP file), `STRISO_FAUST_REGENERATE`, `STRISO_USB_AUDIO_PRE_VOLUME`, `STRISO_KERNEL_STATS` (ChibiOS lock-section statistics for `StcU`, on by default), `STRISO_LISTING`. Every build exports `compile_commands.json` for clangd and IDEs.
+CMake options: `STRISO_SYNTH_OPT`/`STRISO_SYNTH_LTO` (flags of the synth DSP file), `STRISO_USB_AUDIO_PRE_VOLUME`, `STRISO_KERNEL_STATS` (ChibiOS lock-section statistics for `StcU`, on by default), `STRISO_LISTING`. Every build exports `compile_commands.json` for clangd and IDEs.
 
 ### Tests
 
@@ -202,7 +202,7 @@ Each zip holds the library, `striso_virtual.h`, `COPYING`, the factory store and
 | `src/app` | main, the USB console and protocol (console), the message path (the typed event queue, the control thread, the wire frame), configuration, the board's information page (CONFIG.HTM in update mode) |
 | `src/drivers` | codec, key scanning (ADC), motion sensor and its filter, LEDs (the presenter over the PWM), aux jack (the JackDetector), serial MIDI |
 | `src/usb` | USB descriptors, bulk console, USB MIDI, USB audio |
-| `src/synth` | the synth thread and controls (`synth_strisy.cpp`, `synth_control.cpp`), the tuning math; `faust/` the Faust synth |
+| `src/synth` | the synth thread and controls (`synth_strisy.cpp`, `synth_control.cpp`), the tuning math |
 | `dsp/include/striso_dsp` | strisy (the engine built in) and its traits (`engines/strisy.h`, awva's contract: `engine.h`), header only, C++20, no HAL; the other engines are awva's, in Rust, board modules ([doc/engines.md](doc/engines.md)) |
 | `sdk` | the engines on the PC without the firmware: a library per engine, the contract test suite, `awva_render` (any engine and preset from a scripted performance, a key recording or a MIDI file to WAV), the MIDI/MPE host shell a plugin would wrap. Builds on its own: `cmake -S sdk -B build/sdk` |
 | `board`, `cfg`, `ld` | board definition, ChibiOS configuration, linker script |

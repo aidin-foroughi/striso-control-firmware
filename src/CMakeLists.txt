@@ -3,7 +3,7 @@
 #   app/      main, control and messaging, configuration store, the config editor page
 #   drivers/  codec (SAI), ADC key scanning, motion sensor, LEDs, aux jack, serial MIDI
 #   usb/      USB descriptors and driver glue, bulk console, USB MIDI, USB audio
-#   synth/    the synth thread and its controls; faust/ the Faust synth (synth.dsp)
+#   synth/    the synth thread and its controls
 # Sources in these directories that are not listed are hardware variants the board doesn't use
 # (MPU6050.c, ws2812.c, adc_multi.c, exceptions.c), as in the Makefile.
 
@@ -24,7 +24,6 @@ set(STRISO_FW_CXX_SOURCES synth/synth_control.cpp drivers/key_scanner.cpp app/me
   drivers/scan_thread.cpp app/presets.cpp app/bank2_flash.cpp synth/module_store.cpp synth/module_loader.cpp synth/module_image.cpp
   synth/module_fault.cpp synth/module_fault_cm7.cpp)
 set(STRISO_SYNTH_STRISY_SRC synth/synth_strisy.cpp)
-set(STRISO_FAUST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/synth/faust")
 set(STRISO_CONFIG_EDITOR_DIR "${CMAKE_CURRENT_SOURCE_DIR}/app/config_editor")
 set(STRISO_FW_INCLUDE_DIRS
   "${CMAKE_CURRENT_SOURCE_DIR}/app"

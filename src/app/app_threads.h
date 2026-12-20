@@ -16,7 +16,7 @@
  *   start         the call that creates it (the module's start, after its own set-up); nullptr:
  *                 the kernel's own (main, idle)
  *   source        the file (under src/) with its working area and creation; synth: the synth
- *                 engine's (synth_strisy.cpp or the Faust synth); -: none (the kernel's)
+ *                 engine's (synth_strisy.cpp); -: none (the kernel's)
  *   working area  the THD_WORKING_AREA variable (-: none)
  *   entry         its function as linked (mangled), the stack check's root
  *   margin        bytes the stack check adds to the deepest path: main runs on the process stack,

@@ -25,13 +25,7 @@
 #include "midi.h"
 #include "codec.h"
 
-#define VOICECOUNT 6
-// the C++ engines (synth_strisy.cpp) run more voices than the Faust synth; spaced "#  define" so
-// faust2striso.py, which rewrites the line above, leaves this one alone
-#ifdef SYNTH_ENGINE_STRISY
-#  undef VOICECOUNT
-#  define VOICECOUNT 10
-#endif
+#define VOICECOUNT 10
 
 typedef struct struct_synth_interface {
 	float* acc_abs;
@@ -68,7 +62,7 @@ void start_synth_thread(void);
 // print and reset the synth engine profile to a BaseSequentialStream (no-op if unsupported)
 void synth_profile_print(void *chp);
 
-// Selectable voices: engines, or presets of an engine (synth_strisy.cpp; the Faust synth has one).
+// Selectable voices: engines, or presets of an engine (synth_strisy.cpp).
 int synth_num_voices(void);
 // engine name of voice n (NULL past the end); *preset gets the preset name or NULL
 const char* synth_voice_name(int n, const char** preset);
@@ -76,7 +70,7 @@ int synth_current_voice(void);
 #ifdef __cplusplus
 extern "C" {
 #endif
-// Stce: the engines the module slots give, every slot's outcome (none in the Faust synth)
+// Stce: the engines the module slots give, every slot's outcome
 void synth_engines_report(void* chp);
 #ifdef __cplusplus
 }

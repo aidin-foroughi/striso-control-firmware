@@ -3,7 +3,7 @@
 # Needs cmake >= 3.25, ninja and the arm-none-eabi toolchain on PATH (tools/build.sh builds in
 # Docker instead and needs neither).
 #
-#   make [SYNTH_ENGINE=strisy|faust]                             firmware: build/firmware/*.uf2
+#   make                                                         firmware: build/firmware/*.uf2
 #   make test                                                    host unit tests (ctest)
 #   make clean | version | release | prog_uf2 | prog_dfu | prog_openocd | prog_uart | prog_bmp
 #   make gdb | gdb_bmp | openocd
@@ -12,7 +12,6 @@
 ##############################################################################
 
 PRESET       ?= firmware
-SYNTH_ENGINE ?= strisy
 BUILDDIR     := build/$(PRESET)
 PROJECT      := striso_control
 ELF          := $(BUILDDIR)/$(PROJECT).elf
@@ -25,7 +24,7 @@ uf2 all: configure
 	cmake --build --preset $(PRESET)
 
 configure:
-	cmake --preset $(PRESET) -DSTRISO_SYNTH_ENGINE=$(SYNTH_ENGINE) $(CMAKE_ARGS)
+	cmake --preset $(PRESET) $(CMAKE_ARGS)
 
 test:
 	cmake --preset host && cmake --build --preset host && ctest --preset host

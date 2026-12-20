@@ -134,7 +134,7 @@ int32_t *usb_audio_write_ptr(void) {
 }
 
 // The synth renders one block per codec DMA interrupt (its wakeup event, event mask 1 in
-// synth_strisy.cpp and the Faust synth). Its lag, codec blocks minus commits, stays constant while
+// synth_strisy.cpp). Its lag, codec blocks minus commits, stays constant while
 // it keeps up. A render that runs past the next interrupt is one commit off the cadence and is
 // caught up at once (the event is already pending); two interrupts before the synth waited again
 // merge their events, a block is never rendered and the lag grows for good: ua_write_sync()

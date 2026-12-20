@@ -1,6 +1,6 @@
 // The synth's side of the sound presets (src/app/presets.cpp, doc/preset_store.md): the voice
 // entries as preset ids, a voice's values as a preset, a preset loaded onto its engine. Called on
-// the main thread; synth_strisy.cpp has them (the Faust synth: none of it).
+// the main thread; synth_strisy.cpp has them.
 //
 // Ids: a user preset is 1..0x7fff (the store's); a factory preset (a voice entry: an engine's
 // preset, or an engine without presets) is 0x8000 + 256 x its engine number + its preset number.
@@ -25,7 +25,7 @@ inline constexpr uint16_t kFactory = 0x8000;
 
 // voice entry n's values now, as preset p: the engine's id and parameter schema hash, its preset's
 // heroes, every parameter by name (title, version and description left as p had them). False
-// while n isn't the running voice yet (a switch under way) or for the Faust synth.
+// while n isn't the running voice yet (a switch under way).
 [[nodiscard]] bool save(int n, awva::preset::Preset& p);
 
 // p onto the board: the first entry of p's engine from a clean start, then p's values by name

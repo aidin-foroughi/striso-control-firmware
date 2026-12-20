@@ -1,4 +1,4 @@
-all: stribri striso_util install-usb-rules synth
+all: stribri striso_util install-usb-rules
 
 stribri: stribri.cpp
 	g++ -O3 -Wall -I/usr/include/lo -o stribri stribri.cpp -lpthread -llo -std=c++11
@@ -13,10 +13,3 @@ striso_util: striso_util.c
 
 install-usb-rules: /etc/udev/rules.d/49-striso.rules
 
-synth: ../../src/synth/faust/synth.dsp
-	cd ../../src/synth/faust && faust2jaqt -osc synth.dsp && mv synth ../../../tools/utils/
-
-launch_synth: all
-	./stribri.sh &
-	rm -f ~/.synthrc # remove saved synth parameters
-	./synth
