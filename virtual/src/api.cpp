@@ -619,6 +619,10 @@ SV_API int32_t sv_console_read(sv_board* b, uint8_t* out, int32_t max) {
 	SV_WITH_FW(b, b->attached ? b->mod.api->console_read(out, max) : SV_ENODEV);
 }
 
+SV_API int32_t sv_console_unsent(sv_board* b) { SV_WITH_FW(b, b->attached ? b->mod.api->console_unsent(0) : SV_ENODEV); }
+
+SV_API int32_t sv_console_cancel(sv_board* b) { SV_WITH_FW(b, b->attached ? b->mod.api->console_unsent(1) : SV_ENODEV); }
+
 SV_API int32_t sv_midi_write(sv_board* b, const uint8_t* packets, int32_t n) {
 	if (!packets || n < 0) return SV_EINVAL;
 	SV_WITH_FW(b, b->attached ? b->mod.api->midi_write(packets, n) : SV_ENODEV);

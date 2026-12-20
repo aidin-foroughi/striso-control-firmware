@@ -128,6 +128,13 @@ SV_API uint32_t sv_usb_generation(sv_board* b);
  * would pass 4 MB; write again after the board ran (a large upload goes in pieces). */
 SV_API int32_t sv_console_write(sv_board* b, const uint8_t* bytes, int32_t n);
 SV_API int32_t sv_console_read(sv_board* b, uint8_t* out, int32_t max);
+/* A host's write is done when the board has taken its bytes (a USB host's bulk OUT transfer): the
+ * board takes them as its console reads, and not while its console is busy (a flash erase holds it
+ * for up to 2.2 s, and its queue of 512 bytes fills). sv_console_unsent: the bytes of
+ * sv_console_write the board has not taken yet. sv_console_cancel drops them, as a host cancels a
+ * transfer at its timeout (what the board took stays taken); it returns how many it dropped. */
+SV_API int32_t sv_console_unsent(sv_board* b);
+SV_API int32_t sv_console_cancel(sv_board* b);
 /* USB MIDI, 4-byte USB-MIDI event packets both ways (the board's MIDI out: MPE, CCs). sv_midi_write
  * takes all n bytes or none (returns 0), as sv_console_write: none when the host's unsent ones would
  * pass 4 MB. */

@@ -5,6 +5,7 @@
 // own words, before anything is erased. The packages are the components' libraries as this PC's
 // image (virtual/tests/CMakeLists.txt, awva's component/tools/nsc_pack.py); the refusals use them re-signed
 // with one field changed (the checks would see nothing else).
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <filesystem>
@@ -572,6 +573,56 @@ TEST_CASE("module slots: a refused upload's bytes are taken and dropped, never r
 // another slice's image (on macOS the other architecture's Rust library: about 1.6 MB) and the
 // preset files, come with it. The slot's erase comes first, 2.2 s, the console's bytes queued
 // meanwhile: the rate is of the rest)
+TEST_CASE("module slots: the slot's erase holds the console: a host's write waits for it (sv_console_unsent), a cancel drops the rest") {
+	Store s;
+	Package p(pkg_path("accordion"));
+	REQUIRE(p.header().image_size >= 64 * 1024);
+	const std::vector<uint8_t> pkg = p.resize(64 * 1024).b;
+	std::string cmd = "Stcis";
+	for (int i = 0; i < 4; i++) cmd += static_cast<char>((pkg.size() >> (8 * i)) & 0xff);
+	// the install's command and the package up to 4 KB into this PC's image, at once: the board takes
+	// the bytes as its console reads them until this PC's image starts the slot's erase; then it takes
+	// none (its queue full) until the erase is done, and the rest waits on the host. The board runs
+	// until every byte is taken, or until bytes have waited `until` ms with none taken; returns the
+	// longest such wait.
+	const size_t upto = std::min<size_t>(pkg.size(), p.section_at(p.image()).offset + 4096);
+	const auto run = [&](sv_board* b, int until) {
+		(void)drain(b);
+		REQUIRE(sv_console_write(b, reinterpret_cast<const uint8_t*>(cmd.data()), static_cast<int32_t>(cmd.size())) > 0);
+		REQUIRE(sv_console_write(b, pkg.data(), static_cast<int32_t>(upto)) == static_cast<int32_t>(upto));
+		int longest = 0;
+		int32_t last = -1;
+		for (int ms = 0, still = 0; ms < 60000 && sv_console_unsent(b) > 0 && (until == 0 || still < until); ms += 10) {
+			sv_advance_ms(b, 10);
+			const int32_t u = sv_console_unsent(b);
+			still = u > 0 && u == last ? still + 10 : 0;
+			longest = std::max(longest, still);
+			last = u;
+		}
+		CHECK(has(drain(b), "m begin ok "));
+		return longest;
+	};
+	{
+		Board a(s);
+		const int longest = run(a.b, 0);
+		CHECK(sv_console_unsent(a.b) == 0);
+		CHECK(sv_console_cancel(a.b) == 0);
+		// the erase: for its time the board took none of the bytes waiting
+		CHECK(longest >= kEraseMs - 50);
+		CHECK(longest <= kEraseMs + 100);
+	}
+	Board a(s);
+	CHECK(run(a.b, 1000) >= 1000);
+	const int32_t left = sv_console_unsent(a.b);
+	CHECK(left > 0);
+	CHECK(sv_console_cancel(a.b) == left);
+	CHECK(sv_console_unsent(a.b) == 0);
+	// the upload stopped short: the board gives it up and its console works again
+	sv_advance_ms(a.b, kEraseMs + 2500);
+	CHECK(has(drain(a.b), "m err timeout"));
+	CHECK(has(console(a.b, "V"), "\r\n"));
+}
+
 TEST_CASE("module slots: a package installs at 48 KB/s of board time or more besides its erase, within 4 s of the PC's") {
 	Store s;
 	Board a(s);

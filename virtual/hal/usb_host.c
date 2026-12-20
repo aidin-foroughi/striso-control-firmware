@@ -346,6 +346,17 @@ int32_t svh_console_write(const uint8_t* bytes, int32_t n) {
 	return n;
 }
 
+/* the host's console bytes the board has not taken yet (its queue holds each packet as [length]
+ * [bytes]); cancel drops them, as a host cancels a transfer at its timeout */
+int32_t svh_console_unsent(int cancel) {
+	if (!svh_usb_attached()) return -1;
+	const bytes_t* q = &U.con_out;
+	size_t n = 0;
+	for (size_t at = q->rd; at < q->len; at += 1u + q->buf[at]) n += q->buf[at];
+	if (cancel) bytes_clear(&U.con_out);
+	return (int32_t)n;
+}
+
 int32_t svh_console_read(uint8_t* out, int32_t max) {
 	if (!svh_usb_attached()) return -1;
 	return (int32_t)bytes_pop(&U.con_in, out, (size_t)max);

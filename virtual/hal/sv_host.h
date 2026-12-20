@@ -50,6 +50,7 @@ void svh_usb_free(void);
 int svh_usb_attached(void);
 int32_t svh_console_write(const uint8_t* bytes, int32_t n);   /* host -> board */
 int32_t svh_console_read(uint8_t* out, int32_t max);          /* board -> host */
+int32_t svh_console_unsent(int cancel);                       /* host -> board, not taken yet */
 int32_t svh_midi_write(const uint8_t* bytes, int32_t n);
 int32_t svh_midi_read(uint8_t* out, int32_t max);
 int32_t svh_usb_control(uint8_t type, uint8_t req, uint16_t value, uint16_t index, uint8_t* data, uint16_t len);

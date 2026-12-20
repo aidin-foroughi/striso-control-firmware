@@ -162,6 +162,7 @@ int32_t fw_reset_requested() { return svh_halted() ? 1 : 0; }
 int32_t fw_usb_attached() { return svh_usb_attached(); }
 int32_t fw_console_write(const uint8_t* b, int32_t n) { return svh_console_write(b, n); }
 int32_t fw_console_read(uint8_t* b, int32_t n) { return svh_console_read(b, n); }
+int32_t fw_console_unsent(int32_t cancel) { return svh_console_unsent(cancel); }
 int32_t fw_midi_write(const uint8_t* b, int32_t n) { return svh_midi_write(b, n); }
 int32_t fw_midi_read(uint8_t* b, int32_t n) { return svh_midi_read(b, n); }
 
@@ -274,6 +275,7 @@ const sv_fw_api api = {
     fw_usb_attached,
     fw_console_write,
     fw_console_read,
+    fw_console_unsent,
     fw_midi_write,
     fw_midi_read,
     fw_ump_write,

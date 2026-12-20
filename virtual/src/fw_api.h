@@ -16,7 +16,7 @@
 extern "C" {
 #endif
 
-#define SV_FW_API_VERSION 8
+#define SV_FW_API_VERSION 9
 #define SV_DEVSPEC_SIZE 1024 /* 0x081e0000: devspec_id, calib_dis_force, _breakpoint, _force2 */
 #define SV_BOOTLOADER_SIGNATURE 0x71a21877u /* console.cpp kBootloaderRtcSignature */
 
@@ -50,6 +50,7 @@ typedef struct sv_fw_api {
 	int32_t (*usb_attached)(void);
 	int32_t (*console_write)(const uint8_t* bytes, int32_t n);
 	int32_t (*console_read)(uint8_t* out, int32_t max);
+	int32_t (*console_unsent)(int32_t cancel);
 	int32_t (*midi_write)(const uint8_t* bytes, int32_t n);
 	int32_t (*midi_read)(uint8_t* out, int32_t max);
 	int32_t (*ump_write)(const uint32_t* words, int32_t n);
