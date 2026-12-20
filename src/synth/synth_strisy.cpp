@@ -127,6 +127,13 @@ struct Engine {
 	int params;
 	const awva::ParamDesc* param;
 	int first, count, left_out; // its voice entries: the first, how many, how many didn't fit
+	// what the other threads ask of it (synth_engine_colour, _short_name, _mono_family), copied at
+	// boot: a module's descriptor is in its slot, which an erase of a neighbour's (Stcz, an
+	// install) wipes for a moment before it is programmed back; a pointer read from it then is
+	// 0xffffffff
+	uint32_t colour;
+	int32_t mono;
+	char short_name[8]; // (nsc.h: 1 to 6 characters; longer is cut)
 };
 static constexpr int MAX_ENGINES = static_cast<int>(kBuiltIn.size()) + modules::kSlots;
 static std::array<Engine, MAX_ENGINES> engines;
@@ -162,7 +169,8 @@ static bool add_engine(const nsc_component* c, int slot, const char* (*factory_t
 	}
 	param_pool_used += np;
 	Engine& e = engines[static_cast<size_t>(num_engines)];
-	e = {c, slot, factory_text, np, pd, num_entries, 0, 0};
+	e = {c, slot, factory_text, np, pd, num_entries, 0, 0, d.colour, d.mono, {}};
+	std::strncpy(e.short_name, d.short_name ? d.short_name : "", sizeof e.short_name - 1);
 	const uint8_t k = static_cast<uint8_t>(num_engines++);
 	const int want = d.num_presets > 0 ? d.num_presets : 1;
 	e.count = want < MAX_ENTRIES - num_entries ? want : MAX_ENTRIES - num_entries;
@@ -222,6 +230,26 @@ static volatile int active_now;
 
 [[nodiscard]] static const nsc_component& component(int k) { return *engines[static_cast<size_t>(k)].c; }
 
+// engine k's module (when it is one) is blamed for what goes wrong in the call in this scope, and
+// only for that (module_fault.hpp): its slot is the running one exactly while its code is called,
+// never around the host's own code between the calls
+static bool retired(int k);
+class ModuleCall {
+public:
+	explicit ModuleCall(int k) :
+	    slot_(retired(k) ? -1 : engines[static_cast<size_t>(k)].slot) {
+		if (slot_ >= 0) modules::running_enter(slot_);
+	}
+	~ModuleCall() {
+		if (slot_ >= 0) modules::running_leave();
+	}
+	ModuleCall(const ModuleCall&) = delete;
+	ModuleCall& operator=(const ModuleCall&) = delete;
+
+private:
+	int slot_;
+};
+
 // engine k takes over the arenas (in the synth thread, between blocks: the engine before it has
 // stopped): its regions' share zeroed, then its init() at the board's rate and voices, MIDI at the
 // key scan's 2 ms (process_voices takes none), in the board's own floating-point mode (subnormals
@@ -233,13 +261,16 @@ static volatile int active_now;
 	std::memset(engine_fast.bytes, 0, c.desc->stream_bytes);
 	std::memset(engine_large.bytes, 0, c.desc->bulk_bytes);
 	const nsc_config cfg = {SAMPLINGFREQ, 500, VOICECOUNT};
+	const ModuleCall call(k);
 	if (c.init(engine_hot.bytes, engine_fast.bytes, engine_large.bytes, &cfg) != 0) return false;
 	(void)c.mode(engine_hot.bytes, NSC_MODE_KEEP_DENORMALS, 1);
 	return true;
 }
 
 static void engine_set_preset(int k, int p) {
-	if (k == engine_live) component(k).set_preset(engine_hot.bytes, p);
+	if (k != engine_live) return;
+	const ModuleCall call(k);
+	component(k).set_preset(engine_hot.bytes, p);
 }
 
 static void engine_process(int k, float* out) {
@@ -249,6 +280,7 @@ static void engine_process(int k, float* out) {
 	}
 	for (int v = 0; v < VOICECOUNT; v++) controls_vc[v].gate = controls_vc[v].pressure > 0.0f;
 	float* const outs[1] = {out};
+	const ModuleCall call(k);
 	component(k).process_voices(engine_hot.bytes, reinterpret_cast<const nsc_voice*>(controls_vc),
 	    reinterpret_cast<const nsc_globals*>(&controls_g), outs);
 }
@@ -279,7 +311,10 @@ static void fx_init(void) { awva_fx_init(fx_hot, fx_stream, fx_bulk, SAMPLINGFRE
 static void read_params(int k) {
 	param_now_engine = -1;
 	std::atomic_thread_fence(std::memory_order_seq_cst);
-	for (int i = 0; i < engine_param_count(k); i++) param_now[i] = component(k).param(engine_hot.bytes, i);
+	{
+		const ModuleCall call(k);
+		for (int i = 0; i < engine_param_count(k); i++) param_now[i] = component(k).param(engine_hot.bytes, i);
+	}
 	std::atomic_thread_fence(std::memory_order_seq_cst); // (the values before the engine the main thread reads first)
 	param_now_engine = k;
 }
@@ -292,11 +327,14 @@ static void read_params(int k) {
 }
 
 static void engine_set_param(int k, int i, float v) {
-	if (k == engine_live && i >= 0 && i < engine_param_count(k)) (void)component(k).set_param(engine_hot.bytes, i, v);
+	if (k != engine_live || i < 0 || i >= engine_param_count(k)) return;
+	const ModuleCall call(k);
+	(void)component(k).set_param(engine_hot.bytes, i, v);
 }
 
 struct ParamWrite {
 	uint8_t target, index;
+	int16_t entry; // (target 0) the voice entry it was written for: the voice requested then
 	float value;
 };
 static constexpr int PARAM_QUEUE = 64;
@@ -329,6 +367,16 @@ static void forget_edits(int entry) {
 	edit_count = w;
 }
 
+// entry's parameter i set to v when it comes back (its kept value of i replaced)
+static void keep_edit(int entry, int i, float v) {
+	int w = 0;
+	for (int r = 0; r < edit_count; r++)
+		if (edit_pool[r].entry != entry || edit_pool[r].index != i) edit_pool[w++] = edit_pool[r];
+	edit_count = w;
+	if (edit_count == EDIT_POOL) forget_edits(edit_pool[0].entry); // full: the voice kept longest ago
+	edit_pool[edit_count++] = {static_cast<uint16_t>(entry), static_cast<uint8_t>(i), v};
+}
+
 // the voice leaving: its written parameters' values as they are now (engine k is still live)
 static void keep_edits(int entry, int k) {
 	forget_edits(entry);
@@ -336,9 +384,7 @@ static void keep_edits(int entry, int k) {
 	for (int i = 0; i < count && i < EDIT_PARAMS; i++) {
 		if (!(edited_now[i / 32] & (1u << (i % 32)))) continue;
 		float v;
-		if (!engine_param(k, i, v)) continue;
-		if (edit_count == EDIT_POOL) forget_edits(edit_pool[0].entry); // full: the voice kept longest ago
-		edit_pool[edit_count++] = {static_cast<uint16_t>(entry), static_cast<uint8_t>(i), v};
+		if (engine_param(k, i, v)) keep_edit(entry, i, v);
 	}
 	memset(edited_now, 0, sizeof edited_now);
 }
@@ -359,9 +405,11 @@ static void restore_edits(int entry, int k) {
 		any = true;
 		const ParamWrite w = param_queue[param_tail % PARAM_QUEUE];
 		// NaN ignored, clamped to [min, max], rounded unless continuous (the component's set_param)
-		if (w.target == 0) {
+		if (w.target == 0 && w.entry == voice_current) {
 			engine_set_param(engine, w.index, w.value);
 			mark_edited(w.index);
+		} else if (w.target == 0) {
+			keep_edit(w.entry, w.index, w.value); // (its voice switched away before the write came: kept for it)
 		} else {
 			(void)awva_fx_set_param(fx_hot, w.index, w.value);
 		}
@@ -389,7 +437,9 @@ static int num_loaded_heroes;
 static volatile int loaded_entry = -1;
 
 static void apply_load(int k) {
-	if (k == engine_live) (void)component(k).load_values(engine_hot.bytes, load_values, load_count);
+	if (k != engine_live) return;
+	const ModuleCall call(k);
+	(void)component(k).load_values(engine_hot.bytes, load_values, load_count);
 }
 
 synth_interface_t synth_interface;
@@ -411,8 +461,12 @@ static float out_l[CHANNEL_BUFFER_SIZE], out_r[CHANNEL_BUFFER_SIZE];
 static volatile int hold_request = 0;
 static volatile int held = 0;
 
-// engine k's module was erased under it (retire, below): nothing of it runs any more
-static bool retired(int k);
+// bank 2 is being written (synth_bank2_writing): no module's code runs. No answer is waited for: the
+// main thread sets it only while the synth thread, which outranks it, waits for its next block.
+static volatile int bank2_writing = 0;
+// engine k runs a module's code (from its slot in bank 2)
+static bool runs_module(int k);
+
 
 // 4 KB stack in DTCM: the host's frame and an engine's call (a module's: module_host.hpp kStackSpare)
 static THD_WORKING_AREA(waSynthThread, 4096) __attribute__((section(".ram5_clear")));
@@ -463,16 +517,14 @@ static void synthThread(void* arg) { // THE SYNTH THREAD
 				held = 1;
 			}
 			std::memset(output0, 0, sizeof output0);
+		} else if (bank2_writing && (runs_module(engine_live) || runs_module(entries[voice_request].engine))) {
+			std::memset(output0, 0, sizeof output0); // (the module's instance kept: it plays on after)
 		} else {
 			held = 0;
 			// switch voices between blocks; the new one starts from a clean state with its live edits of
 			// this session (a sound preset loaded onto it starts from one too, synth_presets::load,
 			// and replaces them)
 			int req = voice_request;
-			// every call into the engine below is its module's code when it is a module: a fault in
-			// it, or a call that never returns, is the module's (module_fault.hpp)
-			const int module_slot = retired(entries[req].engine) ? -1 : engines[entries[req].engine].slot;
-			if (module_slot >= 0) modules::running_enter(module_slot);
 			const bool load = load_pending != 0 && load_entry == req;
 			const bool fresh = fresh_entry == req;
 			const bool switched = req != voice_current || load || fresh;
@@ -502,11 +554,14 @@ static void synthThread(void* arg) { // THE SYNTH THREAD
 			const bool written = apply_params(entries[voice_current].engine);
 			if ((switched || written) && engine_live >= 0) read_params(engine_live);
 			engine_process(entries[voice_current].engine, output0);
-			if (engine_live >= 0) active_now = component(engine_live).active_voices(engine_hot.bytes);
-			if (module_slot >= 0) modules::running_leave();
+			if (engine_live >= 0) {
+				const ModuleCall call(engine_live);
+				active_now = component(engine_live).active_voices(engine_hot.bytes);
+			}
 		}
 		awva_fx_process(fx_hot, output0, out_l, out_r);
-		prof_blocks = prof_blocks + 1; // (C++20: no ++ on volatile)
+		// (the profile's sections are the built-in engine's: blocks only it rendered)
+		if (engine_live >= 0 && engines[static_cast<size_t>(engine_live)].slot < 0) prof_blocks = prof_blocks + 1; // (C++20: no ++ on volatile)
 
 		volume_filtered = VOLUME_FILTER * volume_filtered + (1 - VOLUME_FILTER) * volume;
 
@@ -545,11 +600,12 @@ static void synthThread(void* arg) { // THE SYNTH THREAD
 		synth_load.blocks = synth_load.blocks + 1;
 		chSysUnlock();
 
-		// Overload protection: the synth thread outranks buttons, USB console and LEDs,
-		// so a too heavy synth would starve them. Yield a tick to keep the board responsive.
-		if (t_block > SYNTH_BLOCK_CYCLES / 10 * 9) {
-			chThdSleep(1);
-		}
+		// Overload protection: the synth thread outranks buttons, USB console and LEDs. When the next
+		// block's event came while this one rendered, the wait above returns at once and they get no
+		// time: yield them a tick. A block that only ran long but ended before the next event leaves
+		// them the rest of the period at the wait (a sleep then would make the next block start late,
+		// by up to a tick, and miss it).
+		if (chThdGetSelfX()->epending & 1) chThdSleep(1);
 
 		if (chThdShouldTerminateX()) break;
 	}
@@ -571,6 +627,9 @@ static void retire(int k) {
 	Engine& e = engines[static_cast<size_t>(k)];
 	e.c = &retired_component;
 	e.params = 0;
+	e.colour = retired_desc.colour;
+	e.mono = retired_desc.mono;
+	std::strncpy(e.short_name, retired_desc.short_name, sizeof e.short_name - 1);
 	for (int n = e.first; n < e.first + e.count; n++) {
 		VoiceEntry& v = entries[static_cast<size_t>(n)];
 		v.engine_name = retired_desc.id;
@@ -580,6 +639,14 @@ static void retire(int k) {
 }
 
 static bool retired(int k) { return engines[static_cast<size_t>(k)].c == &retired_component; }
+
+static bool runs_module(int k) { return k >= 0 && engines[static_cast<size_t>(k)].slot >= 0 && !retired(k); }
+
+void synth_bank2_writing(int on) {
+	std::atomic_signal_fence(std::memory_order_seq_cst); // (in order with the writes around it)
+	bank2_writing = on;
+	std::atomic_signal_fence(std::memory_order_seq_cst);
+}
 
 class SynthEraseGuard final : public modules::EraseGuard {
 public:
@@ -675,6 +742,11 @@ int synth_current_voice(void) {
 int synth_select_voice(int n) {
 	if (n < 0 || n >= num_entries) return 0;
 	loaded_entry = -1;
+	// a preset load or a fresh open of another entry not taken yet is superseded: the synth thread
+	// takes them only for the entry requested, so they would wait for that entry's next selection
+	// (a load meanwhile "busy", and then applied over the voice's edits of then)
+	if (load_entry != n) load_pending = 0;
+	if (fresh_entry != n) fresh_entry = -1;
 	voice_request = n;
 	return 1;
 }
@@ -694,17 +766,17 @@ static int engine_of(const char* id) {
 
 uint32_t synth_engine_colour(const char* engine) {
 	const int k = engine_of(engine);
-	return k >= 0 ? component(k).desc->colour : 0;
+	return k >= 0 ? engines[static_cast<size_t>(k)].colour : 0;
 }
 
 const char* synth_engine_short_name(const char* engine) {
 	const int k = engine_of(engine);
-	return k >= 0 ? component(k).desc->short_name : nullptr;
+	return k >= 0 ? engines[static_cast<size_t>(k)].short_name : nullptr;
 }
 
 int synth_engine_mono_family(const char* engine) {
 	const int k = engine_of(engine);
-	return k >= 0 ? component(k).desc->mono : static_cast<int>(NSC_MONO_FINGER); // (its descriptor's: nsc_mono_family is awva::MonoFamily)
+	return k >= 0 ? engines[static_cast<size_t>(k)].mono : static_cast<int>(NSC_MONO_FINGER); // (its descriptor's: nsc_mono_family is awva::MonoFamily)
 }
 
 // Stce: "e engines <abi> <slots>", a line per slot with a module ("e ok <first> <count> <rrggbb>
@@ -742,9 +814,13 @@ void synth_profile_print(void* chp) {
 	}
 	blocks = prof_blocks;
 	prof_blocks = 0;
+	const int n = voice_current;
 	chSysUnlock();
-	if (!blocks) return;
-	const VoiceEntry& en = entries[voice_current];
+	if (!blocks || n < 0) {
+		chprintf((BaseSequentialStream*)chp, "profile: none (the built-in engine hasn't played since the last)\r\n");
+		return;
+	}
+	const VoiceEntry& en = entries[static_cast<size_t>(n)];
 	int active = engine_active_voices(en.engine);
 	chprintf((BaseSequentialStream*)chp, "profile over %lu blocks, voice %s%s%s, %d voices active now, cycles per block:\r\n",
 	    blocks, en.engine_name, en.preset_name ? ":" : "", en.preset_name ? en.preset_name : "", active);
@@ -844,7 +920,7 @@ int synth_param_set(int target, int index, float value) {
 	const int count = target == 0 ? engine_param_count(entries[voice_request].engine) : awva_fx_describe()->num_params;
 	if (index >= count) return 0;
 	if (param_head - param_tail >= (uint32_t)PARAM_QUEUE) return 0;
-	param_queue[param_head % PARAM_QUEUE] = {(uint8_t)target, (uint8_t)index, value};
+	param_queue[param_head % PARAM_QUEUE] = {(uint8_t)target, (uint8_t)index, static_cast<int16_t>(voice_request), value};
 	param_head = param_head + 1;
 	return 1;
 }

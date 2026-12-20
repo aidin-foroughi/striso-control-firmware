@@ -79,6 +79,12 @@ void synth_engines_report(void* chp);
 void synth_ump_out_stats(uint32_t* drops, uint32_t* held_back, uint32_t* offs_retried, int* offs_pending);
 // switch to voice n at the next audio block; returns 0 if n is out of range
 int synth_select_voice(int n);
+// (the main thread, around writing bank 2: the preset store, presets.cpp) no module's code runs
+// while on: a module runs from its slot in bank 2, and a read of a bank under an erase or a program
+// stalls until it ends (the synth thread with it, the codec replaying its last block for up to
+// 2.2 s). A module's voice is silent meanwhile and a switch to one waits; the built-in engine plays
+// on. (A slot's erase holds the whole synth instead: module_store.hpp EraseGuard.)
+void synth_bank2_writing(int on);
 // the voice entry from its preset, as its factory preset: its live edits of this session forgotten
 // (synth_select_voice brings them back); 0: no such entry
 int synth_open_voice(int n);

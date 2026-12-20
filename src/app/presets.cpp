@@ -42,6 +42,15 @@ struct StoreFlash {
 	}
 };
 using Store = preset_store::Store<StoreFlash>;
+
+// a store operation that may erase or program: the synth runs no module's code meanwhile
+// (synth_bank2_writing: a module runs from bank 2)
+struct Bank2Writing {
+	Bank2Writing() { synth_bank2_writing(1); }
+	~Bank2Writing() { synth_bank2_writing(0); }
+	Bank2Writing(const Bank2Writing&) = delete;
+	Bank2Writing& operator=(const Bank2Writing&) = delete;
+};
 namespace preset = awva::preset;
 
 Store store;
@@ -311,6 +320,7 @@ __attribute__((noinline)) Stored store_upload() {
 		if (len == 0) return {"too long"};
 	}
 	Stored r;
+	const Bank2Writing writing;
 	const preset_store::Status s = store.add(text, len, &r.id);
 	if (s != preset_store::Status::ok) r.err = preset_store::status_name(s);
 	return r;
@@ -356,7 +366,10 @@ void presets_delete(void* chp, uint16_t id) {
 		chprintf(out, "x err store off\r\n");
 		return;
 	}
-	const preset_store::Status s = store.remove(id);
+	const preset_store::Status s = [id] {
+		const Bank2Writing writing;
+		return store.remove(id);
+	}();
 	if (s == preset_store::Status::ok) chprintf(out, "x ok %u\r\n", static_cast<unsigned>(id));
 	else chprintf(out, "x err %s %u\r\n", preset_store::status_name(s), static_cast<unsigned>(id));
 }

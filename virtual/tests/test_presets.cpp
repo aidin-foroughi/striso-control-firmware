@@ -6,6 +6,8 @@
 // the values and the sound of its factory voice; a saved voice comes back after a reset; a preset
 // of another version of the engine loads by name with the report; and a power cut at any flash
 // write leaves the store as it was before the write or after it, and working.
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -450,4 +452,102 @@ TEST_CASE("presets: live edits survive a voice switch for the session, a preset 
 	b.run_ms(1500);
 	to(cello);
 	CHECK(values(b) == fresh);
+}
+
+TEST_CASE("presets: a parameter write and a preset load the board took before another voice's selection stay with their voice") {
+	vt::Board b;
+	const auto open = [&b](const char* engine, const char* title) {
+		const uint16_t id = id_of(b, engine, title);
+		REQUIRE(id != 0);
+		REQUIRE(lines(b.cmd("O" + le16(id), 60)).size() == 1);
+		return voice_of(b);
+	};
+	const auto to = [&b](int entry) {
+		REQUIRE(sv_select_voice(b.b, entry) == 0);
+		b.run_ms(20);
+		REQUIRE(voice_of(b) == entry);
+	};
+	const auto w = [](int entry) { return "StcW" + le16(static_cast<uint16_t>(entry)); };
+	const int violin = open("bowed", "violin");
+	const std::vector<std::string> violin_fresh = values(b);
+	const int cello = open("bowed", "cello");
+	const std::vector<std::string> cello_fresh = values(b);
+	size_t k = 0;
+	while (k < cello_fresh.size() && cello_fresh[k] == violin_fresh[k]) k++;
+	REQUIRE(k < cello_fresh.size());
+	// Q: parameter k (target 0) to its value in a StcP line
+	const auto q_of = [](const std::string& values_line) {
+		std::istringstream line(values_line);
+		std::string idx, name, group, lo, hi, value;
+		line >> idx >> name >> group >> lo >> hi >> value;
+		const uint32_t bits = std::stoul(value, nullptr, 16);
+		std::string q = "StcQ";
+		q += '\0';
+		q += static_cast<char>(std::stoi(idx));
+		for (int i = 0; i < 4; i++) q += static_cast<char>((bits >> (8 * i)) & 0xff);
+		return q;
+	};
+	const std::string q = q_of(violin_fresh.at(k));
+
+	SUBCASE("a write, then a switch in the same breath: the write is the voice's it was written for") {
+		b.send(q + w(violin), 40); // (both before the next block)
+		REQUIRE(voice_of(b) == violin);
+		CHECK(values(b) == violin_fresh); // (before: cello's write went into violin)
+		to(cello);
+		CHECK(values(b).at(k) == violin_fresh.at(k)); // (before: lost)
+	}
+	SUBCASE("a fresh open, then another voice selected before the block: the open is given up, the voice's edits kept") {
+		to(violin);
+		b.send(q_of(cello_fresh.at(k)), 40); // (cello's value onto violin)
+		const std::vector<std::string> edited = values(b);
+		REQUIRE(edited != violin_fresh);
+		to(cello);
+		b.send("StcO" + le16(id_of(b, "bowed", "violin")) + w(cello), 60);
+		REQUIRE(voice_of(b) == cello);
+		to(violin);
+		CHECK(values(b) == edited); // (before: opened fresh now, its edits forgotten)
+	}
+	SUBCASE("a user preset's load, then another voice selected before the block: the load is given up, the next one isn't busy") {
+		to(violin);
+		REQUIRE(lines(b.send(upload(2, save("mine")), vt::kUploadMs)) == std::vector<std::string>{"F ok 1"});
+		to(cello);
+		b.send("StcO" + le16(1) + w(cello), 60);
+		REQUIRE(voice_of(b) == cello);
+		const std::vector<std::string> l = lines(b.cmd("O" + le16(1), 60));
+		REQUIRE(l.size() == 1);
+		CHECK(l[0].rfind("O ok 1", 0) == 0); // (before: "O err busy" until violin was selected again)
+		CHECK(voice_of(b) == violin);
+	}
+}
+
+TEST_CASE("presets: while the store writes bank 2 no module's code runs: a module's voice is silent through the erase, then plays on, the built-in engine plays through") {
+	for (const bool module : {true, false}) {
+		CAPTURE(module);
+		vt::Board b;
+		if (!module) REQUIRE(sv_test(b.b, SV_TEST_OPEN_VOICE, 0) == 0); // (entry 0: strisy, built in)
+		sv_test(b.b, SV_TEST_MOTION_OFF, 0);
+		b.run_ms(40);
+		REQUIRE(lines(b.cmd("v")).size() > 1);
+		sv_inject_key(b.b, 0, 30, 6000, 3000, 0, 0);
+		b.run_ms(200);
+		const auto peak = [](const std::vector<float>& x, size_t from) {
+			float p = 0.0f;
+			for (size_t i = from; i < x.size(); i++) p = std::max(p, std::fabs(x[i]));
+			return p;
+		};
+		// a save: the store's first write erases its sector first (2.2 s on this board)
+		b.read();
+		const std::string up = upload(2, save("through"));
+		sv_console_write(b.b, reinterpret_cast<const uint8_t*>(up.data()), static_cast<int32_t>(up.size()));
+		std::vector<float> during(48000);
+		sv_render_taps(b.b, static_cast<int32_t>(during.size()), nullptr, during.data(), nullptr);
+		if (module) CHECK(peak(during, 4800) == 0.0f); // (before: it ran, from bank 2 under its erase)
+		else CHECK(peak(during, 4800) > 0.0f);
+		b.run_ms(vt::kUploadMs);
+		CHECK(lines(b.read()) == std::vector<std::string>{"F ok 1"});
+		std::vector<float> after(9600);
+		sv_render_taps(b.b, static_cast<int32_t>(after.size()), nullptr, after.data(), nullptr);
+		CHECK(peak(after, 0) > 0.0f);
+		sv_inject_key(b.b, 0, 30, 0, 0, 0, 0);
+	}
 }

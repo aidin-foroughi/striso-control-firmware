@@ -706,3 +706,14 @@ TEST_CASE("module slots: a library of a few MB (a sanitizer's build) has room in
 	CHECK(has(console(a.b, "z00"), "m erased 0"));
 	CHECK(console(a.b, "o") == kEmpty);
 }
+
+TEST_CASE("module slots: StcP right after a slot's erase, before a voice runs again, answers that there is no profile") {
+	Store s;
+	Board a(s);
+	sv_advance_ms(a.b, 100); // (strisy, the only engine: its blocks profiled)
+	REQUIRE(sv_console_write(a.b, reinterpret_cast<const uint8_t*>("Stcz14StcP"), 10) == 10);
+	sv_advance_ms(a.b, kEraseMs + 200);
+	const std::string r = drain(a.b);
+	CHECK(has(r, "m erased 14\r\n"));
+	CHECK(has(r, "profile: none")); // (before: read entries[-1], the voice of a held synth)
+}
