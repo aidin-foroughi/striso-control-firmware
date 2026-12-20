@@ -158,6 +158,7 @@ The host tests render every engine and preset on the PC: the default and stale-i
 `tools/format.sh` (clang-format) and `tools/tidy.sh` (clang-tidy) cover our C++. CI (`.github/workflows/firmware.yml`) runs all of it on every push, with the virtual board's tests on Windows and macOS, and publishes a release for every `v*` tag (see Releases).
 
 **Before a push, run `ci/local.sh`:** every CI job on the commit, with the same `ci/<job>.sh` scripts as GitHub (Linux in Docker, Windows here, macOS on the Mac named by `git config ci.mac`).
+Jobs from every repository's runs take turns through one queue per machine, a lane each (`ci/local_lib.sh`), so runs at once don't slow each other down. `ci/local.sh --affected [<base>]` runs only the jobs whose inputs changed since `<base>` (default: upstream main), for iterating; the full run is the one before a push.
 
 ### Testing without the hardware: the virtual board
 
