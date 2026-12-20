@@ -75,7 +75,7 @@ The host places three kinds of memory:
 | `Placement::fast` | `FastMemory`: large, touched every sample. | AHB SRAM1/2 (`.ram1_clear`, 256 KB) |
 | `Placement::large` | `LargeMemory`: large, any RAM. | AXI SRAM (`.bss`, 512 KB) |
 
-An engine without a region declares it `NoMemory`. On the PC, `awva::Memory<E>` holds both regions in one object, and `sdk::Engine` puts the engine and its memory on the heap.
+An engine without a region declares it `NoMemory`. On the PC, `awva::Memory<E>` holds both regions in one object.
 
 What each engine needs:
 
@@ -192,51 +192,41 @@ A SET_INTERFACE that changes the alt setting drops the IN data of the old format
 
 `virtual.usb midi2: ...` covers the rule, the descriptors, discovery, the input, and ten keys at once overfilling the queue. `target.key_path` measures the key path and the MIDI 2.0 out for 10 moving keys: 443 and 1500 instructions per block.
 
-### On the PC (`sdk/`)
+### On the PC (awva's programs)
+
+Every engine on the PC is a component (`nsc/nsc.h`): awva's Rust engines linked into awva's programs by name, strisy as its component library (`awva_add_component`: the board's profile, `process_voices`). awva's programs (`rust/awva-sdk` in the submodule, built by the host presets: `awva_programs()`) play them through awva-host, as the plugins and the app do:
 
 | | |
 |---|---|
-| `awva_engine_<name>` | One engine as a table of functions (`sdk::EngineEntry`). `sdk::Engine` is an instance with its memory. |
-| `awva_engines` | Every engine by name: `sdk::engines()`, `find_engine()`, `find_preset()`. |
-| `awva_performances` | The scripted performances of `tools/harness`: `performance.h` is "default" and `perf_<x>.h` is "<x>". |
-| `awva_sdk` | MIDI in (`midi_voices.h`, on the board's mapping `awva/ump.h`), Standard MIDI Files (`smf.h`), the players (`performance.h`: scripted, MIDI file, UMP file), the shell (`shell.h`) and the master effects (`sdk::Effect`: awva's, through `awva_fx.h`). |
 | `awva_render` | The renderer (below). |
-
-The SDK builds on its own, without the firmware tree or ChibiOS: `cmake -S sdk -B build/sdk && cmake --build build/sdk && ctest --test-dir build/sdk`. It needs `dsp/`, `tools/harness/` (the scripted performances and the renderers' helpers) and `third_party/doctest`. On the firmware repository's host presets it is part of the build.
+| `awva_controls` | The controls a MIDI input gives an engine: awva's MIDI side alone (the decoder, the voices, mono, in Rust), as a controls file. |
+| `awva_contract`, `awva_conformance` | The engine contract and the component ABI's conformance, on every engine (strisy as its library). |
 
 #### awva_render
 
 ```
-awva_render --engine va --preset pad --perf default --wav va_pad.wav
+awva_render --engine va --preset pad --ctl build/host/performances/default.ctl --wav va_pad.wav
 awva_render --engine ep --preset 3 --nv 10 --ctl build/host/keys/legato.ctl --fx --wav ep.wav
+awva_render --engine build/host/components/strisy.so --ctl build/host/keys/legato.ctl --wav strisy.wav
 awva_render --engine bowed --midi tune.mid --wav bowed.wav
 awva_render --list
 ```
 
-The firmware's key streams (`tools/harness/keys/<name>.csv`, scripted by `make_keys.py`, in the format `striso record-keys` records) play as controls files: the build writes `build/host/keys/<name>.ctl` (`tools/harness/keys_ctl.cpp`, `key_stream.h`: the keys' voices, pitch and controls as a host makes them). `keys_ctl <stream.csv> <out.ctl>` does the same for any stream.
+(`build/host/cargo/release/awva_render`.) Its input is one controls file (`--ctl`: per block, 10 voices' pitch, pressure, pressure rate and timbre, and the instrument's sustain, acceleration and spin), or MIDI (`--ump`, `--midi`) through the component's own MIDI side. The scripted performances (awva's `tools/harness/performance.h` is "default", `perf_<x>.h` is "<x>") are controls files the build writes, `build/host/performances/<name>.ctl`; so are the firmware's key streams (`tools/harness/keys/<name>.csv`, scripted by `make_keys.py`, in the format `striso record-keys` records): `build/host/keys/<name>.ctl` (`tools/harness/keys_ctl.cpp`, `key_stream.h`: the keys' voices, pitch and controls as a host makes them). `keys_ctl <stream.csv> <out.ctl>` does the same for any stream; `tools/harness/controls_file.h` reads them for the tests.
 
 The log on stderr says exactly what played:
-- the engine and its header;
+- the engine and where it is (its crate, or the library's path);
 - the preset, by number and name, and whether it is the engine's default;
 - the voices and the rate;
-- the input: kind, name, absolute path, size, FNV checksum and length.
+- the input: kind, absolute path, size, FNV checksum and length.
 
-The WAV's INFO chunk says the same. An unknown engine, preset or performance, a file that can't be read, two inputs or too many voices all stop it with exit code 2. It never falls back to something else. stdout gives `hash <FNV-1a 64 of the float bits>`. `--check`, `--expect` and `--golden-name` make it the golden render test (`tests/CMakeLists.txt`).
+The WAV's INFO chunk says the same. An unknown engine, preset or library, a file that can't be read, no input or two, or too many voices all stop it with exit code 2. It never falls back to something else. stdout gives `hash <FNV-1a 64 of the float bits>`. `--check`, `--expect` and `--golden-name` make it the golden render test (`tests/CMakeLists.txt`).
 
-`render_custom` is the same renderer with one engine and one performance compiled together with extra flags (test hooks, `-DBRASS_RL=...`). Use it through `tools/harness/render_strisy.sh`.
-
-#### The shell
-
-`sdk::Shell` is one engine plus the master effects, played by MIDI/MPE or by key signals. It renders any number of frames per call. A VST3 or CLAP plugin wraps it:
-- `midi()` for its events;
-- `process(left, right, frames)` for its audio callback;
-- `engine()` for presets and parameters.
-
-The engines run 32-sample blocks, and a MIDI event takes effect at the next block (within 0.67 ms at 48 kHz). A plugin passes each event's sample offset in its block, `midi(status, d1, d2, offset)`. The event then goes in before the engine block that frame falls in, whatever the plugin's block size, so a plugin doesn't have to split its block at the events.
+strisy with extra compiler flags: `tools/harness/render_strisy.sh` (its library built with them, `strisy_custom`, and awva_render).
 
 #### MIDI in and the voices
 
-Two pure units (no HAL, no heap) are the one copy of how MIDI in plays the internal synth. The board's `synth_control.cpp` runs them, and so does the SDK (`sdk::MidiVoices`, used by the shell and the renderer's MIDI files).
+Two pure units (no HAL, no heap) are how MIDI in plays the internal synth: the board's `synth_control.cpp` runs them. awva's PC components run their Rust port (awva's MIDI side, `rust/awva-component/src/midi`), and the test below holds the two to the same controls.
 
 **`awva/ump.h`, `ump::Decoder`: the notes and the instrument's messages.**
 - The MPE lower zone: per member channel, its bend times the bend range, pressure and CC74.
@@ -261,16 +251,16 @@ The rules are the unit's. What follows from them is the host's: the board reconf
 
 MIDI is taken in 2 ms steps, as on the board: the voices' level decay and the strike fade first, then the step's messages.
 
-`virtual.midi in: ...` feeds MIDI files through both the board and the shell, and requires bit-identical engine controls:
-- an expressive file: MPE and master-channel notes, bends, pressures, the pedal;
+`virtual.midi in: ...` feeds MIDI performances (`virtual/tests/midi/*.ump`) through the board and through awva's MIDI side (`awva_controls`), and requires bit-identical engine controls:
+- an expressive one: MPE and master-channel notes, bends, pressures, the pedal;
 - a crowded one: 16 notes over 10 voices, so released and held voices are taken.
 
 ## Tests
 
 | | |
 |---|---|
-| `contract.<engine>.*` | `sdk/tests/contract.cpp` on every engine. Info; init (silent, idle, a note sounds); release (silent within the declared tail, in every preset); reset; determinism; independence of instances; fuzz of controls and parameters in every preset; the parameter table and write rules; presets and switching while notes sound; voice stealing (note jumps, instant re-strikes, every voice at once); undeclared inputs make no difference; CPU smoke. |
-| `contract.fx.*` | The same for the master effects. |
-| `sdk.*` | The helpers (fastpow2, tan0, the SVF, write_param, track_key, EngineSet), the MIDI mapping and files, the shell. |
+| `contract.<engine>.*`, `contract16.<engine>.*` | awva's engine contract (`awva_contract`) on every engine, strisy as its embedded library: the declaration, init, release, reset, determinism, independence, fuzz, the parameters and their text, presets, voice stealing, inputs, the FTZ guard and subnormals, memory, rates, re-press, slur, tuning. |
+| `conformance.<engine>.*` | The component ABI's checks (`awva_conformance`) on every engine's library. |
+| `sdk.*` | The board's MIDI 2.0 out (`ump_out.h`); awva's C++ host kit (the decoder, the voice allocator, mono, the helpers) and the C++ shim. |
 | `awva_render.*` | The log names engine, preset and input; bad arguments are refused. |
 | `render.*`, `target.*`, `virtual.render.*` | The golden checksums: host, QEMU (the board's arithmetic) and through the virtual board's firmware. All three go through the contract. |

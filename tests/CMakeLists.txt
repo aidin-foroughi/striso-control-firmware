@@ -12,19 +12,18 @@
 #               their output against the numpy scripts' they replaced
 #   config_page     the board's information page (CONFIG.HTM): three non-empty parts, no script
 #   render.<voice>[.p<preset>].<performance>   every engine and preset renders the default
-#               performance and the key streams (tools/harness/keys, as controls files) through the SDK's
-#               renderer (sdk/: awva_render, the engines' contract): finite, peak <= 8, and the
-#               golden checksum (tests/golden/renders.txt) so any change of the DSP's output is
-#               caught. After an intended change: tools/update_goldens.sh
+#               performance and the key streams (tools/harness/keys), each as a controls file, through
+#               awva's renderer (awva_render: strisy as its component library, an awva engine by name):
+#               finite, peak <= 2 (the output's scale), and the golden checksum (tests/golden/renders.txt)
+#               so any change of the DSP's output is caught. After an intended change: tools/update_goldens.sh
 
 include("${PROJECT_SOURCE_DIR}/third_party/doctest/cmake/doctest.cmake")
 
-# --- the SDK's tests of what stays in the firmware (the engines repo has the rest) ---------------------
-# the board's MIDI 2.0 output edge (ump_out.h); named sdk.* as when it was in sdk/ (the engines'
-# memory, init_writes_memory: each awva crate's own test)
-add_executable(striso_board_sdk_tests "${AWVA_DIR}/sdk/tests/main.cpp" test_ump_out.cpp)
+# --- the board's MIDI 2.0 output edge (ump_out.h) -----------------------------------------------------
+# named sdk.* as when it was in awva's sdk/
+add_executable(striso_board_sdk_tests main.cpp test_ump_out.cpp)
 target_include_directories(striso_board_sdk_tests PRIVATE "${PROJECT_SOURCE_DIR}/third_party/doctest")
-target_link_libraries(striso_board_sdk_tests PRIVATE awva_sdk awva_engines awva_performances)
+target_link_libraries(striso_board_sdk_tests PRIVATE awva::dsp awva_host_options)
 doctest_discover_tests(striso_board_sdk_tests TEST_PREFIX "sdk." PROPERTIES LABELS unit)
 
 # --- doctest unit tests ----------------------------------------------------------------------------
@@ -358,11 +357,17 @@ function(_render_test name)
       list(APPEND args --expect missing)
     endif()
   endif()
-  add_test(NAME ${name} COMMAND awva_render ${args})
+  add_test(NAME ${name} COMMAND "${AWVA_RENDER}" ${args})
   set_tests_properties(${name} PROPERTIES LABELS render)
 endfunction()
 
 foreach(v IN LISTS AWVA_ENGINES)
+  # (awva's engines by name; strisy, the firmware's own, as its component library)
+  if(AWVA_ENGINE_${v}_RUST)
+    set(eng ${v})
+  else()
+    set(eng "$<TARGET_FILE:nsc_${v}>")
+  endif()
   set(npresets "${AWVA_ENGINE_${v}_PRESETS}")
   if(npresets)  # (not "n": if(n) is the constant N, false)
     math(EXPR last "${npresets} - 1")
@@ -381,19 +386,19 @@ foreach(v IN LISTS AWVA_ENGINES)
       set(tag "${v}.p${p}")
       set(parg --preset ${p})
     endif()
-    _render_test(render.${tag}.default --engine ${v} --perf default ${parg})
+    _render_test(render.${tag}.default --engine "${eng}" --ctl "${AWVA_PERFORMANCE_DIR}/default.ctl" ${parg})
     foreach(k IN LISTS STRISO_KEY_STREAMS) # the key streams (tools/harness/keys), as controls files
       get_filename_component(kn "${k}" NAME_WE)
-      _render_test(render.${tag}.keys_${kn} --engine ${v} ${parg} --ctl "${CMAKE_BINARY_DIR}/keys/${kn}.ctl")
+      _render_test(render.${tag}.keys_${kn} --engine "${eng}" ${parg} --ctl "${CMAKE_BINARY_DIR}/keys/${kn}.ctl")
     endforeach()
   endforeach()
-  if(v IN_LIST AWVA_PERFORMANCES) # its own performance, tools/harness/perf_<v>.h
-    _render_test(render.${v}.perf --engine ${v} --perf ${v})
+  if(v IN_LIST AWVA_PERFORMANCES) # its own performance, awva's tools/harness/perf_<v>.h
+    _render_test(render.${v}.perf --engine "${eng}" --ctl "${AWVA_PERFORMANCE_DIR}/${v}.ctl")
   endif()
 endforeach()
 # master effects on the default performance (stereo)
-_render_test(render.strisy.fx --engine strisy --perf default --fx)
-_render_test(render.va.p5.fx --engine va --perf default --preset 5 --fx)
+_render_test(render.strisy.fx --engine "$<TARGET_FILE:nsc_strisy>" --ctl "${AWVA_PERFORMANCE_DIR}/default.ctl" --fx)
+_render_test(render.va.p5.fx --engine va --ctl "${AWVA_PERFORMANCE_DIR}/default.ctl" --preset 5 --fx)
 
 
 # synth_control.cpp on the PC: review scenarios and the key streams through the message path

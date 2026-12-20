@@ -1,10 +1,11 @@
 // keys_ctl <stream.csv> <out.ctl>: a key stream (key_stream.h) as awva_render's controls file
-// (--ctl), so the host renders play the firmware's key streams through the SDK's own renderer:
+// (--ctl; controls_file.h), so the host renders play the firmware's key streams through awva's
+// renderer:
 //   awva_render --engine <name> --nv 10 --ctl out.ctl
 // The file is float32 blocks of 48 kHz, 32 frames: per voice (10) pitch, pressure, pressure rate,
 // timbre, then the instrument (sustain, acceleration in g, spin x y z) at rest. Every block holds
-// each voice's last event up to it (key_player.h does the same), the voices at rest before their
-// first; the length is the stream's and 2 s more, as virtual_render's --rec.
+// each voice's last event up to it, the voices at rest before their first; the length is the
+// stream's and 2 s more, as virtual_render's --rec.
 #include <cstdio>
 #include <vector>
 

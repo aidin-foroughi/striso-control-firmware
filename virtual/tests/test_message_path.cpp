@@ -2,8 +2,9 @@
 // scanner sends them (sv_inject_key: event_send, the control thread, synth_message, synth_control's
 // voice allocation, pitch, sensitivities), rendered by the board's synth thread. The controls the
 // engine got each block (the board's controls tap) are then replayed on the same engine here,
-// straight, as the host renderers drive it (the SDK's registry: strisy compiled in, an awva engine
-// its component; on the board a module in a slot): its output must be the board's, bit for bit.
+// straight, as the host renderers drive it (its component library, process_voices in the host's
+// floating-point mode; on the board strisy is compiled in, an awva engine a module in a slot): its
+// output must be the board's, bit for bit.
 // So the DSP on the board's path is exactly the DSP the goldens check; what differs from the
 // goldens' key-stream renders is only how controls come from keys (the renderers' stand-in for
 // synth_control, key_stream.h, against synth_control itself), shown as a message.
@@ -16,8 +17,8 @@
 
 #include "board.h"
 #include "doctest/doctest.h"
-#include "awva_sdk/engines.h"
 #include "key_stream.h"
+#include "nsc/load.h"
 
 namespace {
 
@@ -70,17 +71,27 @@ BoardRender render_keys(const std::string& engine, const std::vector<Row>& rows,
 	return out;
 }
 
-// the same engine, straight, on the board's controls (its first preset, as the board's entry)
+// the same engine, straight, on the board's controls (its first preset, as the board's entry): its
+// component library (awva's components folder: strisy's and every awva engine's)
 std::vector<float> replay(const std::string& engine, const BoardRender& br) {
-	const awva::sdk::EngineEntry* entry = awva::sdk::find_engine(engine);
-	REQUIRE(entry != nullptr);
-	awva::sdk::Engine e(*entry);
-	e.init(SR, NV);
-	if (e.num_presets() > 0) e.set_preset(0);
+#if defined(_WIN32)
+	const std::string lib = std::string(NSC_COMPONENT_DIR) + "/" + engine + ".dll";
+#elif defined(__APPLE__)
+	const std::string lib = std::string(NSC_COMPONENT_DIR) + "/" + engine + ".dylib";
+#else
+	const std::string lib = std::string(NSC_COMPONENT_DIR) + "/" + engine + ".so";
+#endif
+	nsc_library l{};
+	nsc_instance in{};
+	REQUIRE(nsc_load(lib.c_str(), &l) == 0);
+	REQUIRE(nsc_instance_new(l.c, &in) == 0);
+	const nsc_config cfg = {SR, 0, NV};
+	REQUIRE(l.c->init(in.state, in.stream, in.bulk, &cfg) == 0);
+	REQUIRE(l.c->mode(in.state, NSC_MODE_KEEP_DENORMALS, 1) == 1); // (the host renderers' mode, and the board's)
+	if (l.c->desc->num_presets > 0) l.c->set_preset(in.state, 0);
 	const size_t nblocks = br.engine.size() / BLOCK;
 	std::vector<float> out(br.engine.size());
-	awva::NoteControls vc[NV];
-	for (awva::NoteControls& c : vc) c = awva::note_at_rest;
+	nsc_voice vc[NV] = {};
 	for (size_t b = 0; b < nblocks; b++) {
 		const float* c = &br.controls[b * NV * 5];
 		for (int v = 0; v < NV; v++) {
@@ -91,12 +102,12 @@ std::vector<float> replay(const std::string& engine, const BoardRender& br) {
 			vc[v].gate = vc[v].pressure > 0.0f;
 		}
 		const float* g = &br.globals[b * 8];
-		const awva::InstrumentControls gc = {g[7], {g[0], {g[4], g[5], g[6]}}};
-		float buf[BLOCK];
-		float* const o[1] = {buf};
-		e.process(vc, gc, o);
-		std::memcpy(out.data() + b * BLOCK, buf, sizeof buf);
+		const nsc_globals gc = {g[7], g[0], {g[4], g[5], g[6]}};
+		float* const o[1] = {out.data() + b * BLOCK};
+		l.c->process_voices(in.state, vc, &gc, o);
 	}
+	nsc_instance_free(&in);
+	nsc_unload(&l);
 	return out;
 }
 

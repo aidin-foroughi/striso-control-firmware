@@ -1,7 +1,7 @@
 // The key scanner's stream as a file, and the per-voice controls a host makes of it: the firmware's
 // own key streams (tools/harness/keys/*.csv, scripted: make_keys.py) and any stream
 // striso record-keys writes. Header only, HAL free; the host renderers' --rec, the controls file
-// for awva_render (keys_ctl.cpp), the key Player (key_player.h) and the tests read it.
+// for awva_render (keys_ctl.cpp) and the tests read it.
 //
 // A row: t,src,id,pres,velo,x,y. t in seconds; src 0 is a key (other sources are the board's other
 // messages); id the button, 0 .. 67 in the key scanner's order (src/synth/tuning.h); pres, velo

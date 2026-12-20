@@ -10,15 +10,14 @@
 # Not tests/test_config_store.cpp: bugprone-unchecked-optional-access and bugprone-assert-side-effect
 # hang clang-tidy 15 on it (research/STATUS.md backlog).
 # Without bugprone-unchecked-optional-access everywhere (both .clang-tidy, ours and awva's): clang-tidy
-# 15's dataflow analysis for it doesn't terminate on awva's sdk/tools/awva_render.cpp at awva f701fcc
-# (step 9; alone it ran 1 h 50 min), as on test_config_store.cpp; every other check takes seconds
-# there. Bring it back with a clang-tidy that bounds the analysis (LLVM 16 and later).
+# 15's dataflow analysis for it didn't terminate on awva's C++ renderer (sdk/tools/awva_render.cpp at
+# awva f701fcc, step 9; alone it ran 1 h 50 min; awva's programs are Rust now), as on
+# test_config_store.cpp; every other check takes seconds there. Bring it back with a clang-tidy that bounds the analysis (LLVM 16 and later).
 # One header filter for every file, ours and awva's: .clang-tidy's (it has awva's paths). awva's own
-# 'sdk/' matched its C header nsc.h as awva/sdk/../component/include (the include directory of the
-# Rust engines' contract tests, sdk/tests/contract_memory.cpp): C typedefs that modernize-use-using flags.
-# Each file has a time limit (tools/clang_tidy_timeout.sh, TIDY_FILE_TIMEOUT, 900 s: awva's
-# sdk/tests/contract.cpp takes about 300 s alone): a check that doesn't terminate fails the gate in
-# minutes, naming the file.
+# 'sdk/' matched its C header nsc.h as awva/sdk/../component/include: C typedefs that
+# modernize-use-using flags.
+# Each file has a time limit (tools/clang_tidy_timeout.sh, TIDY_FILE_TIMEOUT, 900 s): a check that
+# doesn't terminate fails the gate in minutes, naming the file.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 source "$HERE/docker_env.sh"
@@ -29,7 +28,7 @@ cmake --preset host > /dev/null
 cmake --build --preset host --target striso_dsp_headers > /dev/null
 F=($(q "$@"))
 if [ \${#F[@]} -eq 0 ]; then
-  F=(\$(ls build/host/tests/generated/header_*.cpp) awva/sdk/src/*.cpp awva/sdk/tools/*.cpp awva/sdk/tests/*.cpp build/host/sdk/generated/engine_*.cpp build/host/sdk/generated/engines.cpp tools/harness/keys_ctl.cpp tests/test_tuning.cpp tests/test_key_scanner.cpp tests/scan_replay.cpp tests/test_event_queue.cpp tests/messaging/test_messaging_model.cpp src/app/messaging.cpp src/app/control_thread.cpp tests/test_console.cpp src/app/console.cpp tests/test_preset_loader.cpp tests/test_settings_keys.cpp tests/test_led_view.cpp tests/test_config_uf2.cpp tests/aux_jack/test_jack_detector.cpp tests/led/test_led.cpp src/drivers/led.cpp tests/motion/test_motion_filter.cpp src/drivers/motion_filter.cpp tests/scan_seq/test_scan_seq.cpp src/app/config_store.cpp tests/config_page.cpp virtual/board/fw_app.cpp)
+  F=(\$(ls build/host/tests/generated/header_*.cpp) awva/sdk/tests/*.cpp tools/harness/keys_ctl.cpp tests/test_tuning.cpp tests/test_key_scanner.cpp tests/scan_replay.cpp tests/test_event_queue.cpp tests/messaging/test_messaging_model.cpp src/app/messaging.cpp src/app/control_thread.cpp tests/test_console.cpp src/app/console.cpp tests/test_preset_loader.cpp tests/test_settings_keys.cpp tests/test_led_view.cpp tests/test_config_uf2.cpp tests/aux_jack/test_jack_detector.cpp tests/led/test_led.cpp src/drivers/led.cpp tests/motion/test_motion_filter.cpp src/drivers/motion_filter.cpp tests/scan_seq/test_scan_seq.cpp src/app/config_store.cpp tests/config_page.cpp virtual/board/fw_app.cpp)
 fi
 # run-clang-tidy takes each file as a pattern and checks what matches in compile_commands.json:
 # a file that matches nothing would be skipped and the run would pass, so it is an error

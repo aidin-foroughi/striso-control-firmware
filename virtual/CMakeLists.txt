@@ -84,12 +84,10 @@ target_include_directories(striso_virtual
     "${_fw}/app" "${_fw}/drivers" "${_fw}/usb" "${_fw}/synth"
     "${PROJECT_SOURCE_DIR}/board"
     ${STRISO_DSP_INCLUDE_DIRS}
-    "${AWVA_DIR}/sdk/include"
     "${STRISO_DEFAULTS_DIR}"
     "${_gen}")
 target_compile_definitions(striso_virtual PRIVATE STRISO_VIRTUAL_BUILD
-  STRISO_BANK2_WRITES=1 CORTEX_USE_FPU=TRUE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS
-  ${STRISO_BOARD_COMPONENT}) # (the built-in engines as the board's: embedded components)
+  STRISO_BANK2_WRITES=1 CORTEX_USE_FPU=TRUE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
 set_target_properties(striso_virtual PROPERTIES
   C_EXTENSIONS ON CXX_EXTENSIONS ON
   C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON

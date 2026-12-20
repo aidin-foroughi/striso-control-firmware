@@ -1,0 +1,41 @@
+# expressive: MPE notes with their bend, pressure and timbre; the master
+# channel's notes with the mod wheel and poly pressure; the instrument's bend, a new bend range,
+# the pedal; releases with velocities, re-strikes of the same keys.
+# MIDI 1.0 in UMP (type 2), each moment of the performance 40 ms (1920 frames at 48 kHz) after
+# the last, the first at 40 ms: virtual/tests/test_midi_controls.cpp sends each to the board and
+# compares its controls 40 ms later with awva_controls' (awva's MIDI side) of this file.
+1920 20913c64
+3840 20d15a00
+5760 20b14a50
+7680 20e10048
+9600 20924046
+9600 2093436e
+11520 20d31e00
+13440 20e27f3f
+15360 20903040
+15360 20903740
+17280 20b00164
+19200 20a03778
+21120 20e00060
+23040 20b16500
+23040 20b16400
+23040 20b1060c
+24960 20e10030
+26880 20b0407f
+28800 20813c32
+30720 20803000
+32640 2094487f
+32640 20954a14
+34560 2090325a
+36480 20964c64
+38400 20d67f00
+40320 20b64a00
+42240 20824000
+42240 2083437f
+44160 20844801
+44160 20854a40
+46080 20903700
+46080 2080321e
+48000 20864c5a
+49920 20b04000
+49920 20e00040

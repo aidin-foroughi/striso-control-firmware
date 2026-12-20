@@ -16,7 +16,7 @@
 #include <vector>
 
 #include "../../src/app/bank2_flash.h"
-#include "awva_sdk/performance.h"
+#include "controls_file.h"
 #include "doctest/doctest.h"
 #include "nsc/package.h"
 #include "store_arch.h"
@@ -26,7 +26,6 @@
 namespace {
 
 namespace fs = std::filesystem;
-namespace sdk = awva::sdk;
 namespace dsp = awva;
 constexpr int SR = 48000, NV = 10, BLK = 32;
 
@@ -225,7 +224,7 @@ std::vector<int> entries_of(sv_board* b, const std::string& engine) {
 
 bool has(const std::string& s, const std::string& what) { return s.find(what) != std::string::npos; }
 
-void render_pair(Board& a, int ea, Board& x, int ex, sdk::Player& player, double seconds, const std::string& what) {
+void render_pair(Board& a, int ea, Board& x, int ex, const striso::controls::File& player, double seconds, const std::string& what) {
 	a.to_block();
 	x.to_block();
 	sv_select_voice(a.b, ea);
@@ -235,7 +234,7 @@ void render_pair(Board& a, int ea, Board& x, int ex, sdk::Player& player, double
 	const int blocks = static_cast<int>(seconds * SR / BLK);
 	std::vector<float> oa(static_cast<size_t>(blocks) * BLK), ox(oa.size());
 	for (int k = 0; k < blocks; k++) {
-		player.block(k, vc.data(), g);
+		player.apply(static_cast<size_t>(k), vc.data(), NV, g);
 		for (int v = 0; v < NV; v++) {
 			const float c[5] = {vc[v].pitch, vc[v].pressure, vc[v].pressure_rate, 0.0f, vc[v].timbre};
 			sv_set_engine_controls(a.b, v, c);
@@ -301,12 +300,10 @@ TEST_CASE("module slots: install, list, persist, load at boot, render bit for bi
 	REQUIRE(!e.empty());
 	REQUIRE(f.size() == e.size());
 	CHECK(e[0] == static_cast<int>(entries_of(a.b, "strisy").size()));
-	for (size_t p = 0; p < e.size(); p++) {
-		std::string err;
-		auto pl = sdk::scripted_player("default", NV, SR, &err);
-		REQUIRE(pl != nullptr);
-		render_pair(a, e[p], factory, f[p], *pl, 3.0, "accordion preset " + std::to_string(p) + ": slot 0 vs the factory store's slot 6");
-	}
+	const striso::controls::File perf = striso::controls::read(AWVA_PERFORMANCE_DIR "/default.ctl");
+	REQUIRE(perf.blocks() > 0);
+	for (size_t p = 0; p < e.size(); p++)
+		render_pair(a, e[p], factory, f[p], perf, 3.0, "accordion preset " + std::to_string(p) + ": slot 0 vs the factory store's slot 6");
 	CHECK(console(a.b, "z00") == "m erased 0\r\n");
 	CHECK(console(a.b, "o") == kEmpty);
 }

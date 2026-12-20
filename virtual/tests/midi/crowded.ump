@@ -1,0 +1,38 @@
+# crowded: 16 notes over 10 voices: a chord held while others come and go,
+# then more held notes than voices (released and held voices taken by the allocator's rule).
+# MIDI 1.0 in UMP (type 2), each moment of the performance 40 ms (1920 frames at 48 kHz) after
+# the last, the first at 40 ms: virtual/tests/test_midi_controls.cpp sends each to the board and
+# compares its controls 40 ms later with awva_controls' (awva's MIDI side) of this file.
+1920 20913078
+1920 2092346e
+1920 20933764
+1920 20943b5a
+3840 20953e50
+3840 20964146
+3840 2097433c
+5760 20984532
+5760 20994728
+5760 209a481e
+7680 20853e14
+9600 20864140
+11520 209b4a64
+13440 209c4c7f
+15360 209d4d7f
+17280 209e4f05
+19200 20d27f00
+21120 209f515a
+23040 20813000
+23040 20843b00
+24960 20953e64
+26880 20823400
+26880 20833700
+26880 20874300
+26880 20884500
+26880 20894700
+26880 208a4800
+26880 208b4a00
+26880 208c4c00
+26880 208d4d00
+26880 208e4f00
+26880 208f5100
+26880 20853e00

@@ -56,27 +56,30 @@ add_custom_target(striso_config_editor DEPENDS "${_gen}/config_editor/config_edi
 # the synth: strisy built in, every other engine a module
 set(_synth_src "${STRISO_SYNTH_STRISY_SRC}")
 
-# the engines' declared defaults (cmake/StrisoDefaults.cmake) by awva_defaults: a host tool built
-# from this repository in host mode (it knows strisy and every awva engine), in this build
-# directory. It follows the engine list (one of its configure arguments: a new or removed engine
-# configures it again) and builds at every build (an incremental build of the one tool).
+# the engines' declared defaults (cmake/StrisoDefaults.cmake), measured on the host: a host build
+# of this repository (STRISO_HOST_SDK: awva's build alone) in this build directory makes them. It
+# follows the engine list (one of its configure arguments: a new or removed engine configures it
+# again) and builds at every build (incrementally).
 include(ExternalProject)
 set(_host "${CMAKE_BINARY_DIR}/host_tools")
 string(REPLACE ";" "," _host_engines "${AWVA_ENGINES}")
+set(STRISO_DEFAULTS_DIR "${_host}/generated/defaults")
+set(_defaults "")
+foreach(v IN LISTS STRISO_BUILT_IN_ENGINES)
+  list(APPEND _defaults "${STRISO_DEFAULTS_DIR}/defaults_${v}.h")
+endforeach()
 ExternalProject_Add(striso_host_tools
   SOURCE_DIR "${PROJECT_SOURCE_DIR}"
   BINARY_DIR "${_host}"
   CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cc -DCMAKE_CXX_COMPILER=c++
              -DSTRISO_HOST_TESTS=OFF -DSTRISO_VIRTUAL=OFF -DSTRISO_HOST_SDK=ON
              "-DSTRISO_FIRMWARE_ENGINES=${_host_engines}" --no-warn-unused-cli
-  BUILD_COMMAND "${CMAKE_COMMAND}" --build "${_host}" --target awva_defaults
+  BUILD_COMMAND "${CMAKE_COMMAND}" --build "${_host}" --target striso_engine_defaults
   BUILD_ALWAYS ON
-  BUILD_BYPRODUCTS "${_host}/sdk/component/awva_defaults"
+  BUILD_BYPRODUCTS ${_defaults}
   INSTALL_COMMAND ""
   EXCLUDE_FROM_ALL ON)
-set(STRISO_AWVA_DEFAULTS "${_host}/sdk/component/awva_defaults")
-include(StrisoDefaults)
-striso_engine_defaults("${STRISO_AWVA_DEFAULTS}" striso_host_tools "${STRISO_AWVA_DEFAULTS}")
+add_custom_target(striso_engine_defaults DEPENDS striso_host_tools)
 
 # --- ChibiOS --------------------------------------------------------------------------------------
 chibios_import(CHIBIOS_DIR "${STRISO_CHIBIOS_DIR}" CONFDIR "${STRISO_CONF_DIR}" BOARDMK "${STRISO_BOARD_MK}")
@@ -156,8 +159,8 @@ _fw_objects(fw_app_c SOURCES ${STRISO_FW_C_SOURCES}
 _fw_objects(fw_app_cxx SOURCES ${CHIBIOS_CPPSRC} ${STRISO_FW_CXX_SOURCES}
   OPTIONS ${_mcflags} ${_opt} ${_cppopt} ${_cppwarn} DEFINES ${_defs})
 _fw_objects(fw_synth SOURCES "${_synth_src}"
-  OPTIONS ${_mcflags} ${_opt_synth} ${_cppopt} ${_cppwarn} DEFINES ${_defs} ${STRISO_BOARD_COMPONENT}
-  INCLUDES "${STRISO_DSP_INCLUDE_DIR}/striso_dsp" "${AWVA_INCLUDE_DIR}/awva" "${AWVA_DIR}/sdk/include" "${STRISO_DEFAULTS_DIR}")
+  OPTIONS ${_mcflags} ${_opt_synth} ${_cppopt} ${_cppwarn} DEFINES ${_defs}
+  INCLUDES "${STRISO_DSP_INCLUDE_DIR}/striso_dsp" "${AWVA_INCLUDE_DIR}/awva" "${STRISO_DEFAULTS_DIR}")
 add_dependencies(fw_synth striso_engine_defaults)
 
 # --- the firmware ---------------------------------------------------------------------------------

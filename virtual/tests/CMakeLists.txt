@@ -11,7 +11,7 @@
 # makes its own (test_packages.h). The renders boot on a store of their engine alone.
 include("${PROJECT_SOURCE_DIR}/third_party/doctest/cmake/doctest.cmake")
 
-add_executable(striso_virtual_tests main.cpp test_api.cpp test_message_path.cpp test_protocol.cpp test_midi_in.cpp test_midi_shell.cpp test_state.cpp test_ump_in.cpp test_usb_midi2.cpp test_external_engines.cpp test_presets.cpp test_presets_loaded.cpp test_voice_keys.cpp test_module_slots.cpp test_module_faults.cpp)
+add_executable(striso_virtual_tests main.cpp test_api.cpp test_message_path.cpp test_protocol.cpp test_midi_in.cpp test_midi_controls.cpp test_state.cpp test_ump_in.cpp test_usb_midi2.cpp test_external_engines.cpp test_presets.cpp test_presets_loaded.cpp test_voice_keys.cpp test_module_slots.cpp test_module_faults.cpp)
 target_include_directories(striso_virtual_tests PRIVATE
   "${PROJECT_SOURCE_DIR}/third_party/doctest"
   "${AWVA_HARNESS_DIR}"
@@ -22,9 +22,13 @@ target_compile_definitions(striso_virtual_tests PRIVATE
   "STRISO_KEYS_DIR=\"${STRISO_KEYS_DIR}\""
   "STRISO_TRANSCRIPTS=\"${CMAKE_CURRENT_SOURCE_DIR}/transcripts\""
   "NSC_COMPONENT_DIR=\"${AWVA_COMPONENT_DIR}\""
-  "AWVA_PRESETS_DIR=\"${AWVA_DIR}/presets\"")
-add_dependencies(striso_virtual_tests nsc_components)
-target_link_libraries(striso_virtual_tests PRIVATE striso_virtual awva::dsp awva_sdk awva_performances awva_engines awva_host_options)
+  "AWVA_PRESETS_DIR=\"${AWVA_DIR}/presets\""
+  "AWVA_PERFORMANCE_DIR=\"${AWVA_PERFORMANCE_DIR}\""
+  "STRISO_KEYS_CTL_DIR=\"${CMAKE_BINARY_DIR}/keys\""
+  "STRISO_MIDI_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/midi\""
+  "STRISO_MIDI_CTL_DIR=\"${CMAKE_CURRENT_BINARY_DIR}/midi\"")
+add_dependencies(striso_virtual_tests nsc_components awva_performance_files key_ctls striso_midi_controls)
+target_link_libraries(striso_virtual_tests PRIVATE striso_virtual awva::dsp awva_host_options ${CMAKE_DL_LIBS})
 target_compile_options(striso_virtual_tests PRIVATE -O2 -ffp-contract=off)
 target_compile_definitions(striso_virtual_tests PRIVATE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
 if(APPLE)
@@ -33,6 +37,19 @@ endif()
 # next to the library (Windows finds DLLs there)
 set_target_properties(striso_virtual_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")
 doctest_discover_tests(striso_virtual_tests TEST_PREFIX "virtual." PROPERTIES LABELS virtual)
+
+# the MIDI performances' controls by awva's MIDI side (test_midi_controls.cpp): awva_controls at the
+# board's scan (500 Hz), 10 voices, of midi/<name>.ump into midi/<name>.ctl
+set(_midi_ctls "")
+foreach(m expressive crowded)
+  set(_c "${CMAKE_CURRENT_BINARY_DIR}/midi/${m}.ctl")
+  add_custom_command(OUTPUT "${_c}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/midi"
+    COMMAND "${AWVA_CONTROLS}" --ump "${CMAKE_CURRENT_SOURCE_DIR}/midi/${m}.ump" --control-hz 500 --nv 10 --out "${_c}"
+    DEPENDS awva_programs "${CMAKE_CURRENT_SOURCE_DIR}/midi/${m}.ump" VERBATIM)
+  list(APPEND _midi_ctls "${_c}")
+endforeach()
+add_custom_target(striso_midi_controls DEPENDS ${_midi_ctls})
 
 # the renderer of virtual.render.* and virtual.switch.* (below, after the packages)
 add_executable(virtual_render virtual_render.cpp perf_default.cpp)
@@ -83,7 +100,7 @@ function(_test_package name target)
   if(A_MANIFEST)
     set(_mk "${CMAKE_COMMAND}" -E copy "${A_MANIFEST}" "${_m}")
   else()
-    set(_mk nsc_manifest "$<TARGET_FILE:${target}>" "${_m}")
+    set(_mk "${AWVA_MANIFEST}" "$<TARGET_FILE:${target}>" "${_m}")
   endif()
   set(_pre "")
   if(A_PRESETS)
@@ -102,7 +119,7 @@ function(_test_package name target)
     ${_host}
     COMMAND "${AWVA_PACKAGER}" package "${_pkgdir}/${name}.awvapkg" ${_images}
             --manifest "${_m}" --label "${name}" ${_pre}
-    DEPENDS ${target} nsc_manifest awva_package_tool "${AWVA_PACKAGER}" ${A_MANIFEST} VERBATIM)
+    DEPENDS ${target} awva_programs awva_package_tool "${AWVA_PACKAGER}" ${A_MANIFEST} VERBATIM)
   set(_pkgs ${_pkgs} "${_pkgdir}/${name}.awvapkg" PARENT_SCOPE)
 endfunction()
 # the engines the board has as modules, in the order the board's install puts them into its slots

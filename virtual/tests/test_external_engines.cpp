@@ -2,7 +2,7 @@
 // an awva engine reaches it: test_packages.h; only strisy is compiled in): they are listed after
 // strisy, and the accordion and the bowed render the same from any slot (bit for bit), through the
 // board's synth thread (its voice controls, their gates), over every preset and the scripted
-// performances, and the key streams (tools/harness/keys). (That a module plays as its engine does
+// performances, and the key streams (tools/harness/keys), each as its controls file. (That a module plays as its engine does
 // on the PC, bit for bit: test_message_path.cpp.)
 #include <algorithm>
 #include <cmath>
@@ -16,8 +16,8 @@
 #include <vector>
 
 #include "doctest/doctest.h"
-#include "awva_sdk/performance.h"
-#include "key_player.h"
+#include "controls_file.h"
+#include "key_stream.h"
 #include "nsc/load.h"
 #include "nsc/nsc.h"
 #include "striso_virtual.h"
@@ -25,7 +25,6 @@
 
 namespace {
 
-namespace sdk = awva::sdk;
 namespace dsp = awva;
 constexpr int SR = 48000, NV = 10, BLK = 32;
 
@@ -81,7 +80,7 @@ struct Board {
 	}
 };
 
-void render_pair(Board& a, int ea, Board& x, int ex, sdk::Player& player, double seconds, const std::string& what) {
+void render_pair(Board& a, int ea, Board& x, int ex, const striso::controls::File& player, double seconds, const std::string& what) {
 	a.to_block();
 	x.to_block();
 	sv_select_voice(a.b, ea);
@@ -91,7 +90,7 @@ void render_pair(Board& a, int ea, Board& x, int ex, sdk::Player& player, double
 	const int blocks = static_cast<int>(seconds * SR / BLK);
 	std::vector<float> oa(static_cast<size_t>(blocks) * BLK), ox(oa.size());
 	for (int k = 0; k < blocks; k++) {
-		player.block(k, vc.data(), g);
+		player.apply(static_cast<size_t>(k), vc.data(), NV, g);
 		for (int v = 0; v < NV; v++) {
 			const float c[5] = {vc[v].pitch, vc[v].pressure, vc[v].pressure_rate, 0.0f, vc[v].timbre};
 			sv_set_engine_controls(a.b, v, c);
@@ -154,20 +153,19 @@ TEST_CASE("external engines: accordion and bowed loaded render the same from any
 		REQUIRE(ex.size() == e.size());
 		const size_t presets = e.size();
 		for (size_t p = 0; p < presets; p++) {
-			for (const char* perf : {"default", id}) {
-				std::string err;
-				auto pl = sdk::scripted_player(perf, NV, SR, &err);
-				if (!pl) continue;
-				render_pair(a, e[p], x, ex[p], *pl, 4.0, std::string(id) + " preset " + std::to_string(p) + " " + perf);
+			for (const std::string perf : {std::string("default"), std::string(id)}) { // (the engine's own performance: awva's perf_<id>.h)
+				const striso::controls::File pl = striso::controls::read((std::string(AWVA_PERFORMANCE_DIR) + "/" + perf + ".ctl").c_str());
+				REQUIRE(pl.blocks() > 0);
+				render_pair(a, e[p], x, ex[p], pl, 4.0, std::string(id) + " preset " + std::to_string(p) + " " + perf);
 			}
 		}
 		const std::vector<std::string> streams = striso::keys::stream_files(STRISO_KEYS_DIR);
 		REQUIRE(!streams.empty());
 		for (const std::string& f : streams) {
-			std::string err;
-			auto pl = striso::keys::player(f.c_str(), NV, SR, &err);
-			REQUIRE(pl != nullptr);
-			render_pair(a, e[0], x, ex[0], *pl, 6.0, std::string(id) + " " + std::filesystem::path(f).filename().string());
+			const std::string name = std::filesystem::path(f).stem().string();
+			const striso::controls::File pl = striso::controls::read((std::string(STRISO_KEYS_CTL_DIR) + "/" + name + ".ctl").c_str());
+			REQUIRE(pl.blocks() > 0);
+			render_pair(a, e[0], x, ex[0], pl, 6.0, std::string(id) + " " + name);
 		}
 	}
 }
@@ -265,19 +263,18 @@ TEST_CASE("external engines: strisy plays the highest note bent fully up (its pe
 	const auto aligned = [](std::vector<uint8_t>& m) { return static_cast<void*>(m.data() + (64 - reinterpret_cast<uintptr_t>(m.data()) % 64) % 64); };
 	const nsc_config cfg = {SR, 0, NV};
 	REQUIRE(lib.c->init(aligned(state), aligned(fast), aligned(large), &cfg) == 0);
-	// note 127 at full velocity on every channel, bent fully up and pressed fully, for 1 s
-	std::vector<nsc_event> ev;
-	for (uint32_t ch = 0; ch < 16; ch++) {
-		ev.push_back({0, -1, {0x40900000u | ch << 16 | 127u << 8, 0xffff0000u, 0, 0}});
-		ev.push_back({0, -1, {0x40e00000u | ch << 16, 0xffffffffu, 0, 0}});
-		ev.push_back({0, -1, {0x40d00000u | ch << 16, 0xffffffffu, 0, 0}});
-	}
+	// every voice on note 127 bent fully up (MPE's 48 semitones), struck and pressed fully, for 1 s
+	// (the board's own controls: an embedded component plays process_voices)
+	std::vector<nsc_voice> vc(NV);
+	for (nsc_voice& v : vc) v = {127.0f + 48.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 1};
+	const nsc_globals g = {0.0f, 1.0f, {0.0f, 0.0f, 0.0f}};
 	std::vector<float> buf(static_cast<size_t>(d.channels) * NSC_BLOCK);
 	std::vector<float*> o(static_cast<size_t>(d.channels));
 	for (int c = 0; c < d.channels; c++) o[static_cast<size_t>(c)] = &buf[static_cast<size_t>(c) * NSC_BLOCK];
 	bool finite = true;
 	for (int b = 0; b < SR / NSC_BLOCK; b++) {
-		lib.c->process(aligned(state), NSC_BLOCK, b == 0 ? ev.data() : nullptr, b == 0 ? static_cast<int32_t>(ev.size()) : 0, o.data());
+		lib.c->process_voices(aligned(state), vc.data(), &g, o.data());
+		for (nsc_voice& v : vc) v.pressure_rate = 0.0f; // (the strike, then held)
 		for (float x : buf) finite = finite && std::isfinite(x);
 	}
 	CHECK(finite);

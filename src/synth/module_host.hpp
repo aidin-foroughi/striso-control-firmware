@@ -6,8 +6,8 @@
 // (Stco's first line, "slot limits ..."), so a packager or a host reads them from the board
 // instead of copying them; awva's packager (awva-package module --limits) reads these lines in the
 // firmware's own module build (tools/target_render/modules.cmake): a module over them fails its
-// build. Every engine on the board is an embedded component (nsc/shim.h AWVA_COMPONENT_EMBEDDED: no
-// MIDI side, no preset files).
+// build. Every engine on the board is an embedded component (no MIDI side, no preset files: the C++
+// shim's, nsc/shim.h, and an awva module's AWVA_COMPONENT_EMBEDDED profile).
 //   kStateArena  the hot region (DTCM): the largest is the built-in strisy's, 19.4 KB (a module's:
 //                1-10 KB)
 //   kFastArena   the stream region (AHB SRAM1/2): bowed's 100 KB
@@ -26,7 +26,7 @@ namespace modules {
 
 // The board's slots (research/board_slot_layout.md): 15, three to each of bank 2's sectors 2..6, of
 // 43,680 bytes (a whole number of flash words, 3 to a 128 KB sector less 32 bytes). An embedded
-// engine's image (nsc/shim.h AWVA_COMPONENT_EMBEDDED) is 4-31 KB; the slot's last kFaultAt bytes
+// engine's image (an awva module's embedded profile) is 4-31 KB; the slot's last kFaultAt bytes
 // are its trailer (module_store.hpp).
 constexpr uint32_t kSlotBytes = 43680;
 constexpr int kSlotsPerSector = 3, kFirstSector = 2;
