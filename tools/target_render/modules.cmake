@@ -14,6 +14,15 @@
 #   target_modules         all of them (also part of target_renders)
 
 set(_mdir "${PROJECT_SOURCE_DIR}/tools/module")
+# the image room module.ld links into is a slot's (module_host.hpp kSlotImage): an image over it
+# fails its link, not its install
+file(STRINGS "${_mdir}/module.ld" _ld_len REGEX "IMAGE \\(rx\\).*LENGTH = [0-9]+")
+file(STRINGS "${PROJECT_SOURCE_DIR}/src/synth/module_host.hpp" _slot_image REGEX "constexpr uint32_t kSlotImage = [0-9]+")
+string(REGEX REPLACE ".*LENGTH = ([0-9]+).*" "\\1" _ld_len "${_ld_len}")
+string(REGEX REPLACE ".*kSlotImage = ([0-9]+).*" "\\1" _slot_image "${_slot_image}")
+if(NOT _ld_len OR NOT _ld_len STREQUAL _slot_image)
+  message(FATAL_ERROR "tools/module/module.ld's IMAGE LENGTH (${_ld_len}) is not module_host.hpp's kSlotImage (${_slot_image})")
+endif()
 # the packager (awva's awva_package_tool: rust/awva-package, built by cargo with the modules' own
 # home in the build: a container's user may not write the image's)
 set(AWVA_CARGO_ENV "CARGO_HOME=${CMAKE_BINARY_DIR}/cargo-home")

@@ -98,12 +98,8 @@ bool wait_idle(uint32_t ms, bool sleep) {
 	return true;
 }
 
-// the caches after a change of flash: the data over the range, all instructions (a module runs
-// in place)
-void caches(Sector s, uint32_t off, uint32_t n) {
-	SCB_InvalidateDCache_by_Addr(at<uint32_t>(s, off), static_cast<int32_t>(n));
-	SCB_InvalidateICache();
-}
+// the data cache after a change of flash, over the range
+void dcache(Sector s, uint32_t off, uint32_t n) { SCB_InvalidateDCache_by_Addr(at<uint32_t>(s, off), static_cast<int32_t>(n)); }
 #endif
 
 } // namespace
@@ -111,19 +107,6 @@ void caches(Sector s, uint32_t off, uint32_t n) {
 Status read(Sector s, uint32_t off, void* dst, uint32_t n) {
 	if (!in_range(s, off, n)) return Status::range;
 	return flash::guarded_read(address(s) + off, dst, n, FLASH->SR2, FLASH->CCR2) ? Status::ok : Status::ecc;
-}
-
-Status blank(Sector s, bool* erased) {
-	*erased = false;
-	uint8_t w[kWord];
-	for (uint32_t off = 0; off < kSectorBytes; off += kWord) {
-		const Status st = read(s, off, w, kWord);
-		if (st != Status::ok) return st;
-		for (const uint8_t b : w)
-			if (b != 0xff) return Status::ok;
-	}
-	*erased = true;
-	return Status::ok;
 }
 
 #if defined(STRISO_BANK2_WRITES) && STRISO_BANK2_WRITES
@@ -147,7 +130,8 @@ Status erase(Sector s) {
 		FLASH->CCR2 = kClearAll;
 		lock();
 	}
-	caches(s, 0, kSectorBytes);
+	dcache(s, 0, kSectorBytes);
+	SCB_InvalidateICache(); // (a module runs in place: none of its old instructions are kept)
 	return finish(op, ok ? Status::ok : Status::flash, !idle ? "busy" : ok ? "ok" :
 	                                                                         "error",
 	    t0, sr2);
@@ -178,7 +162,7 @@ Status program(Sector s, uint32_t off, const uint8_t (&word)[kWord]) {
 		FLASH->CCR2 = kClearAll;
 		lock();
 	}
-	caches(s, off, kWord);
+	dcache(s, off, kWord);
 	return finish(op, ok ? Status::ok : Status::flash, !idle ? "busy" : ok ? "ok" :
 	                                                                         "error",
 	    t0, sr2);

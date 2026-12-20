@@ -6,7 +6,8 @@ ENTRY(nsc_entry)
 
 MEMORY
 {
-  IMAGE (rx) : ORIGIN = 0x00000000, LENGTH = 128K - 256
+  /* a slot's image: src/synth/module_host.hpp kSlotImage (modules.cmake checks they agree) */
+  IMAGE (rx) : ORIGIN = 0x00000000, LENGTH = 43360
 }
 
 SECTIONS

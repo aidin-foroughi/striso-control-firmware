@@ -79,18 +79,6 @@ Status read(Sector s, uint32_t off, void* dst, uint32_t n) {
 	return Status::ok;
 }
 
-Status blank(Sector s, bool* erased) {
-	*erased = false;
-	if (!in_range(s, 0, kSectorBytes)) return Status::range;
-	for (uint32_t off = 0; off < kSectorBytes; off += kWord) {
-		if (bad(s, off)) return Status::ecc;
-		for (uint32_t i = 0; i < kWord; i++)
-			if (at(s, off)[i] != 0xff) return Status::ok;
-	}
-	*erased = true;
-	return Status::ok;
-}
-
 Status erase(Sector s) {
 	if (!in_range(s, 0, kSectorBytes)) return Status::range;
 	LastOp& op = start(last_erase, s, 0);

@@ -1,12 +1,15 @@
 // Flash bank 2 of the H743: the one flash the application writes (doc/preset_store.md, research/
 // board_engine_modules.md). The map:
 //   sectors 0-1  0x08100000  the sound preset store (preset_store.hpp), the two taking turns
-//   sectors 2-6  0x08140000  engine-module slots, one module per sector
+//   sectors 2-6  0x08140000  engine-module slots, three to a sector (module_host.hpp), each
+//                            module run in place from its slot
 //   sector 7     0x081e0000  devspec: serial and factory calibration. NOT A Sector: no call here
 //                            can name it.
 // Bank 1 (bootloader, config, app) is never reached: the board's driver (bank2_flash.cpp) uses
 // bank 2's registers only (KEYR2, CR2, SR2, CCR2), and the app is linked into bank 1 only
-// (ld/STM32H743xI_uf2.ld), so writing here never stalls the code that runs.
+// (ld/STM32H743xI_uf2.ld). A read of bank 2 while it is erased or programmed stalls until that
+// ends: the firmware's own code never does, but a module runs from its slot here, so no module's
+// code runs while bank 2 is written (module_store.hpp EraseGuard, synth_bank2_writing).
 //
 // THE BOARD WRITES ONLY WITH THE BUILD OPTION STRISO_BANK2_WRITES (off by default): without it
 // erase() and program() return off and touch no flash register. Reads are guarded either way: a
@@ -63,14 +66,14 @@ inline constexpr uint32_t kProgramTimeoutMs = 20;
 
 // n bytes at off of sector s
 [[nodiscard]] Status read(Sector s, uint32_t off, void* dst, uint32_t n);
-// sector s erased (every word 0xff and readable): *erased
-[[nodiscard]] Status blank(Sector s, bool* erased);
 // sector s to 0xff: one sector erase (1 to 4 s on the board; the calling thread sleeps meanwhile)
 [[nodiscard]] Status erase(Sector s);
 // one erased flash word at off (a multiple of kWord) of sector s
 [[nodiscard]] Status program(Sector s, uint32_t off, const uint8_t (&word)[kWord]);
-// After erase() and program() the data cache over the range is invalidated, and so is the whole
-// instruction cache (a module executes in place from its sector).
+// After erase() and program() the data cache over the range is invalidated; after erase() the
+// whole instruction cache too (a module executes in place from its sector). A program() needs no
+// instruction cache invalidated: nothing runs code from a word between its sector's erase and
+// its program (the synth held), and a slot's new module runs only from the next boot.
 //
 // Before anything is written, erase() and program() refuse (Status::flash) when the controller's
 // state isn't the one this map assumes: the banks swapped (OPTSR SWAP_BANK: bank 2's registers

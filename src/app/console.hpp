@@ -35,9 +35,6 @@ namespace console {
 
 enum Flags : uint8_t {
 	kNone = 0,
-	// Destroys state or resets the board: C (every key's calibration), B (into the UF2 bootloader),
-	// D. R7 proposes a confirmation payload for them; that changes the protocol, so it is not done.
-	kDangerous = 1u << 0,
 	// The binary stream is turned off and its unsent output dropped before the reply (V: a host
 	// that connects asks for the version first, and must not get a stream left on before it).
 	kStopsStream = 1u << 1,
@@ -67,8 +64,8 @@ struct Command {
 template <class H>
 inline constexpr Command<typename H::Out> kCommands[] = {
 	// code  payload  handler                  flags          reply
-	{'D',    0, &H::dfu,                    kDangerous},   // "Resetting to DFU mode..." (no DFU)
-	{'B',    0, &H::bootloader,             kDangerous},   // a line, then the UF2 bootloader
+	{'D',    0, &H::dfu,                    kNone},        // "Resetting to DFU mode..." (no DFU)
+	{'B',    0, &H::bootloader,             kNone},        // a line, then the UF2 bootloader
 	{'S',    0, &H::stream_on,              kNone},        // none: the binary stream on
 	{'s',    0, &H::stream_off,             kNone},        // "Stcs": the stream and the monitor off
 	{'M',    0, &H::monitor_on,             kNone},        // none: the stream and the MIDI monitor on
@@ -101,7 +98,7 @@ inline constexpr Command<typename H::Out> kCommands[] = {
 	{'t',    3, &H::audio_target,           kNone},        // 3 digits: "usb audio target ..."
 	{'l',    1, &H::audio_latency,          kNone},        // '1' a marker, else an echo
 	{'u',    0, &H::audio_tone,             kNone},        // the test tone on/off
-	{'C',    0, &H::calibration_reset,      kDangerous},   // every key's calibration to the default
+	{'C',    0, &H::calibration_reset,      kNone},        // every key's calibration to the default
 	{'E',    0, &H::scanner_stats,          kNone},        // the key scanner's counters
 	{'Z',    0, &H::scanner_keys,           kNone},        // every button's calibration state
 	{'R',    2, &H::scanner_record,         kNone},        // 2 digits: record seconds, 00 dump
@@ -113,7 +110,7 @@ inline constexpr Command<typename H::Out> kCommands[] = {
 	{'O',    2, &H::preset_open,            kNone},        // id (LE): the sound loaded, "O ok <id> ..." | "O err <why>"
 	{'i',    5, &H::module_install,         kStreams},     // dest ('s' slot), length (LE), then the package: "m ..." lines
 	{'o',    0, &H::module_slots,           kNone},        // the engine-module slots: "slot <k> ..." lines, "slot end"
-	{'z',    2, &H::module_erase,           kDangerous},   // slot, 2 digits: "m erased <k>" | "m err <why>"
+	{'z',    2, &H::module_erase,           kNone},        // slot, 2 digits: "m erased <k>" | "m err <why>"
 	{'e',    0, &H::engines,                kNone},        // the slots' engines: "e ..." lines, "e end"
 	{'b',    0, &H::bank2_state,            kNone},        // bank 2's flash controller, read only: two "bank2 ..." lines
 };

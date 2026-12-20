@@ -90,6 +90,7 @@ TEST_CASE("bank2 program: one flash word onto erased flash, then refused over it
 	uint8_t w[bank2::kWord];
 	for (uint32_t i = 0; i < bank2::kWord; i++) w[i] = static_cast<uint8_t>(0xa0 + i);
 	const auto erases = diag().erase.count, programs = diag().program.count;
+	const int icache = fm::caches().icache;
 	CHECK(bank2::program(Sector::module_3, 0x40, w) == Status::ok);
 	INFO(joined(fm::log()));
 	CHECK(joined(fm::violations()) == "");
@@ -103,9 +104,10 @@ TEST_CASE("bank2 program: one flash word onto erased flash, then refused over it
 	uint8_t r[bank2::kWord];
 	CHECK(bank2::read(Sector::module_3, 0x40, r, sizeof r) == Status::ok);
 	CHECK(std::memcmp(r, w, sizeof w) == 0);
-	bool erased = true;
-	CHECK(bank2::blank(Sector::module_3, &erased) == Status::ok);
-	CHECK_FALSE(erased);
+	// the data cache over the word, the instruction cache not (only an erase needs it)
+	CHECK(fm::caches().icache == icache);
+	CHECK(fm::caches().dcache_from == bank2::address(Sector::module_3) + 0x40);
+	CHECK(fm::caches().dcache_bytes == bank2::kWord);
 }
 
 TEST_CASE("bank2 writes are refused before any register is written: a sector write protected, the banks swapped") {

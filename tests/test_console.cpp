@@ -174,8 +174,6 @@ TEST_CASE("console table: every command of the protocol, its payload length") {
 TEST_CASE("console table: the flags") {
 	for (const auto& e : console::kCommands<TestCommands>) {
 		CAPTURE(e.code);
-		const bool dangerous = e.code == 'C' || e.code == 'B' || e.code == 'D' || e.code == 'z';
-		CHECK(((e.flags & console::kDangerous) != 0) == dangerous);
 		CHECK(((e.flags & console::kStopsStream) != 0) == (e.code == 'V'));
 		CHECK(((e.flags & console::kHighBytes) != 0) == (e.code == 0x80));
 		CHECK(((e.flags & console::kStreams) != 0) == (e.code == 'F' || e.code == 'i'));
