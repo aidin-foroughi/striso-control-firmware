@@ -4,8 +4,10 @@
  * The "read_buttons" thread sends the injected key and control messages with event_send, where
  * the real scanner does (update_button, the aux buttons), so the firmware's own path runs from
  * there: the message queue (its lane), the control thread (synth_message, the binary stream),
- * synth_control's key handling. A release (pres 0) is retried while the lane is full, as the
- * scanner retries a refused note-off.
+ * synth_control's key handling. A release (pres 0) the lane refuses is retried at the next ticks,
+ * as the scanner retries a refused note-off (key_scanner.hpp off_pending): until it is sent the
+ * key's later messages wait behind it, and every other key and the UMP input go on meanwhile; any
+ * other message the lane refuses is dropped, as the scanner's.
  *
  * The calibration is button_read.c's: the boot calibration and StcC's reset are key_calibration.c's
  * (ks_boot_calibration, ks_reset_calibration) into the scanner's ks_cal, the per-key sensitivity
@@ -49,6 +51,9 @@ static unsigned in_head, in_tail;
 static uint32_t ump_inbox[UMP_INBOX];
 static unsigned ump_head, ump_tail;
 static thread_t* tpReadButtons;
+/* a refused release and the messages of its key after it, in order (the next ticks retry them) */
+static inmsg_t waiting[INBOX];
+static int n_waiting;
 scan_cal_t ks_cal[SCAN_BUTTONS];
 static int32_t c_force_factory[N_BUTTONS];
 static int32_t zero_offset[N_BUTTONS];
@@ -98,23 +103,45 @@ static void ump_drain(void) {
 	ump_tail += (unsigned)UmpInMsgHandler(MIDI_DEVICE_USB_DEVICE, w, n);
 }
 
+static int is_release(const inmsg_t* m) { return m->size == 6 && m->msg[2] == 0; }
+static int same_key(const inmsg_t* a, const inmsg_t* b) { return a->msg[0] == b->msg[0] && a->msg[1] == b->msg[1]; }
+
+/* m sent, or, a release the lane refused, kept to retry (with what comes after it of its key) */
+static void send_or_wait(const inmsg_t* m, int behind) {
+	if (behind || (!event_send(m->msg[0], m->msg[1], m->size - 2, &m->msg[2]) && is_release(m))) {
+		if (n_waiting < INBOX) waiting[n_waiting++] = *m;
+	}
+}
+
+/* the waiting messages again, in order: one behind a release of its key still refused waits on */
+static void retry_waiting(void) {
+	const int n = n_waiting;
+	n_waiting = 0;
+	for (int i = 0; i < n; i++) {
+		int behind = 0;
+		for (int j = 0; j < n_waiting && !behind; j++) behind = same_key(&waiting[j], &waiting[i]);
+		send_or_wait(&waiting[i], behind);
+	}
+}
+
 static THD_WORKING_AREA(waThreadReadButtons, 256);
 static void ThreadReadButtons(void* arg) {
 	(void)arg;
 	chRegSetThreadName("read_buttons");
 	while (TRUE) {
+		retry_waiting();
 		while (in_tail != in_head) {
-			inmsg_t m = inbox[in_tail % INBOX];
+			const inmsg_t m = inbox[in_tail % INBOX];
 			in_tail++;
-			if (m.size == 6 && m.msg[2] == 0) {
-				while (!event_send(m.msg[0], m.msg[1], 4, &m.msg[2])) { // note off messages are more important so keep trying
-					chThdSleep(1);
-				}
-			} else {
-				event_send(m.msg[0], m.msg[1], m.size - 2, &m.msg[2]);
-			}
+			int behind = 0;
+			for (int j = 0; j < n_waiting && !behind; j++) behind = same_key(&waiting[j], &m);
+			send_or_wait(&m, behind);
 		}
 		ump_drain();
+		if (n_waiting) {
+			chThdSleep(1); /* (the next tick's retry) */
+			continue;
+		}
 		chSysLock();
 		tpReadButtons = chThdGetSelfX();
 		chSchGoSleepS(CH_STATE_SUSPENDED);

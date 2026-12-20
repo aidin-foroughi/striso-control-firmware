@@ -120,6 +120,8 @@ void clean_stale_copies() {
 	});
 }
 
+void unload(Module& m);
+
 bool load(Module& m) {
 	static std::atomic<uint32_t> counter{0};
 	clean_stale_copies();
@@ -155,6 +157,7 @@ bool load(Module& m) {
 #endif
 	m.api = f ? f() : nullptr;
 	if (!m.api || m.api->version != SV_FW_API_VERSION) {
+		unload(m); // (the copy loaded and on disk: gone again)
 		last_error = "striso_virtual: the copy has no matching svfw_api";
 		return false;
 	}
@@ -217,7 +220,9 @@ std::vector<uint8_t> config_uf2(const uint8_t* flash) {
 
 // --- boards -------------------------------------------------------------------------------------------
 
-enum class Phase { running, rebooting, bootloader };
+// failed: the board's code couldn't be loaded at a reset (error says why): it stays off, silent,
+// and every render says so (SV_ELOAD) without trying again
+enum class Phase { running, rebooting, bootloader, failed };
 
 } // namespace
 
@@ -226,6 +231,7 @@ struct sv_board {
 	sv_shared* shared = nullptr;
 	Module mod;
 	Phase phase = Phase::rebooting;
+	std::string error; // (failed) why
 	uint64_t time = 0, phase_until = 0, last_poll = 0;
 	int32_t resets = 0;
 	uint32_t generation = 0;
@@ -251,6 +257,7 @@ struct sv_board {
 	std::unique_ptr<float[]> ring = std::make_unique<float[]>(2 * size_t{kRing});
 	std::atomic<uint32_t> ring_w{0}, ring_r{0};
 	std::atomic<uint64_t> ring_tag{0};
+	uint64_t ring_tag_taken = 0; // (the output's thread's) the tag it last went on from
 	std::atomic<int32_t> want_rate{0}, block{0};
 	std::atomic<uint32_t> reads{0};
 	std::counting_semaphore<> wake{0};
@@ -368,6 +375,10 @@ bool poll_drive(sv_board* b) {
 
 int32_t advance_locked(sv_board* b, int32_t frames, float* usb, float* engine, float* fx) {
 	int32_t done = 0;
+	if (b->phase == Phase::failed) {
+		last_error = b->error; // (on the caller's thread)
+		return SV_ELOAD;
+	}
 	while (done < frames) {
 		const int32_t left = frames - done;
 		float* u = usb ? usb + 2 * done : nullptr;
@@ -389,7 +400,11 @@ int32_t advance_locked(sv_board* b, int32_t frames, float* usb, float* engine, f
 		done += n;
 		b->time += static_cast<uint64_t>(n);
 		if (b->phase == Phase::rebooting && b->time >= b->phase_until) {
-			if (!boot(b)) return SV_ELOAD;
+			if (!boot(b)) {
+				b->phase = Phase::failed;
+				b->error = last_error;
+				return SV_ELOAD;
+			}
 		} else if (b->phase == Phase::bootloader && b->time - b->last_poll >= 2400) {
 			b->last_poll = b->time;
 			poll_drive(b);
@@ -626,8 +641,10 @@ SV_API int32_t sv_audio_source(void* board, float* stereo, int32_t frames, int32
 		return 0;
 	}
 	uint32_t r = b->ring_r.load(std::memory_order_relaxed);
-	const uint32_t from = static_cast<uint32_t>(tag);
-	if (static_cast<int32_t>(from - r) > 0) r = from; // (frames of the rate before)
+	if (tag != b->ring_tag_taken) { // (a new rate, or a new start: the frames before it are dropped, once)
+		b->ring_tag_taken = tag;
+		r = static_cast<uint32_t>(tag);
+	}
 	const uint32_t w = b->ring_w.load(std::memory_order_acquire);
 	const uint32_t n = std::min(static_cast<uint32_t>(frames), w - r);
 	for (uint32_t k = 0; k < n; k++) {
