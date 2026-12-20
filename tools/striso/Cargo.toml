@@ -30,3 +30,7 @@ futures-timer = "3"
 serde_json = { version = "1", features = ["preserve_order"] }
 regex = "1"
 
+[dev-dependencies]
+# the tests' temporary folders (here and in tests/), removed with their contents
+tempfile = "3"
+

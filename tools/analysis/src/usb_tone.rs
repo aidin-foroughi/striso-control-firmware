@@ -57,6 +57,10 @@ pub fn check(name: &str, wav: &Wav) -> (Vec<String>, usize) {
 		}
 		bad += events.len();
 	}
+	if wav.channels < 2 {
+		out.push("  channel 1: no tone (a mono recording: the 500 Hz channel isn't in it)".into());
+		bad += 1;
+	}
 	out.push(format!("result: {}", if bad == 0 { "CLEAN".into() } else { format!("{bad} problems") }));
 	(out, bad)
 }
@@ -82,4 +86,16 @@ fn frequency(x: &[f64], sr: f64, f0: f64) -> (f64, f64) {
 	let t: Vec<f64> = (0..blocks).map(|b| (b as f64 + 0.5) * n as f64 / sr).collect();
 	let slope = np::slope(&t, &np::unwrap(&phase));
 	(f0 + slope / (2.0 * PI), 2.0 * np::mean(&mag))
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn a_mono_recording_is_not_clean() {
+		let s: Vec<f64> = (0..96000).map(|i| 0.5 * (2.0 * PI * 1000.0 * f64::from(i) / 48000.0).sin()).collect();
+		let (r, bad) = check("mono", &Wav { rate: 48000, channels: 1, samples: s });
+		assert!(bad >= 1 && !r.iter().any(|l| l.contains("CLEAN")), "{r:?}"); // (before: CLEAN)
+	}
 }

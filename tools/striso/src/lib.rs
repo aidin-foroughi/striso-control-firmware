@@ -10,7 +10,6 @@ pub mod link;
 pub mod modules;
 pub mod record;
 pub mod smoke;
-pub mod testing;
 pub mod uf2;
 
 use std::path::{Path, PathBuf};
@@ -112,7 +111,12 @@ fn option(args: &mut Vec<String>, name: &str) -> Result<Option<String>, String> 
 }
 
 fn seconds(args: &[String], i: usize, default: f64) -> Result<f64, String> {
-	args.get(i).map_or(Ok(default), |s| s.parse().map_err(|_| format!("not a number of seconds: {s}")))
+	args.get(i).map_or(Ok(default), |s| parse_seconds(s))
+}
+
+/// A number of seconds: finite and not negative (a Duration of anything else panics).
+fn parse_seconds(s: &str) -> Result<f64, String> {
+	s.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).ok_or_else(|| format!("not a number of seconds: {s}"))
 }
 
 fn usage() -> String {
@@ -212,7 +216,7 @@ pub fn run(argv: &[String], out: &mut dyn std::io::Write) -> Result<(), String> 
 		"slots" => modules::show_slots(open()?.as_mut(), out)?,
 		"smoke" => {
 			let scan =
-				option(&mut args, "--scan-seconds")?.map_or(Ok(10.0), |s| s.parse::<f64>().map_err(|_| format!("--scan-seconds {s}")))?;
+				option(&mut args, "--scan-seconds")?.map_or(Ok(10.0), |s| parse_seconds(&s).map_err(|e| format!("--scan-seconds: {e}")))?;
 			let all = flag(&mut args, "--switch-all");
 			let mut l = open()?;
 			let mut emit = |s: String| {
@@ -312,4 +316,18 @@ pub fn run(argv: &[String], out: &mut dyn std::io::Write) -> Result<(), String> 
 		_ => return Err(usage()),
 	}
 	Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn seconds_are_finite_and_not_negative() {
+		assert_eq!(parse_seconds("2.5"), Ok(2.5));
+		assert_eq!(parse_seconds("0"), Ok(0.0));
+		for bad in ["-1", "NaN", "inf", "-inf", "x", ""] {
+			assert!(parse_seconds(bad).is_err(), "{bad}"); // (before: a Duration of it panicked)
+		}
+	}
 }

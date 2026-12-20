@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use striso::link::{Link, VirtualLink};
-use striso::testing::TempDir;
 use striso::{flash, modules, smoke, uf2};
+use tempfile::TempDir;
 
 fn env_path(name: &str) -> Option<PathBuf> {
 	match std::env::var(name) {
@@ -32,7 +32,7 @@ fn lib() -> Option<PathBuf> {
 /// The library, and a copy of the factory store (in a directory removed after the test).
 fn board() -> Option<(PathBuf, TempDir, PathBuf)> {
 	let (lib, factory) = (lib()?, env_path("STRISO_FACTORY_STORE")?);
-	let d = TempDir::new("store");
+	let d = tempfile::Builder::new().prefix("striso_cli_store_").tempdir().unwrap();
 	let store = d.path().join("factory.store");
 	std::fs::copy(factory, &store).unwrap();
 	Some((lib, d, store))
@@ -98,7 +98,7 @@ fn the_smoke_tests_console_checks_pass() {
 /// The build's packages of the engines in `ids` in a directory of their own.
 fn packages(ids: &[&str]) -> Option<TempDir> {
 	let from = env_path("STRISO_TEST_PACKAGES")?;
-	let d = TempDir::new("packages");
+	let d = tempfile::Builder::new().prefix("striso_cli_packages_").tempdir().unwrap();
 	for i in ids {
 		std::fs::copy(from.join(format!("{i}.awvapkg")), d.path().join(format!("{i}.awvapkg"))).unwrap();
 	}
@@ -222,7 +222,7 @@ fn the_command_exits_as_it_says() {
 	let o = Command::new(exe).output().unwrap();
 	assert_eq!(o.status.code(), Some(2));
 	assert!(String::from_utf8_lossy(&o.stderr).contains("Usage: striso"));
-	let tmp = TempDir::new("exe");
+	let tmp = tempfile::Builder::new().prefix("striso_cli_exe_").tempdir().unwrap();
 	let f = tmp.path().join("x.uf2");
 	std::fs::write(&f, b"not a uf2").unwrap();
 	let o = Command::new(exe).args(["check-uf2", s(&f)]).output().unwrap();

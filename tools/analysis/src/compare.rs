@@ -10,9 +10,11 @@ fn db(x: f64) -> f64 {
 	if x > 0.0 { 10.0 * x.log10() } else { f64::INFINITY }
 }
 
-/// The report on `test` against `refr` (mono renders, compared over the shorter's length).
+/// The report on `test` against `refr` (mono renders, compared over the shorter's length; renders
+/// of different lengths are said to differ, whatever their common part).
 pub fn compare(refr: &[f64], test: &[f64], perceptual: bool) -> Vec<String> {
 	let n = refr.len().min(test.len());
+	let lengths = (refr.len() != test.len()).then(|| format!("!! LENGTHS DIFFER: ref {} samples, test {}", refr.len(), test.len()));
 	let (refr, test) = (&refr[..n], &test[..n]);
 	let err: Vec<f64> = test.iter().zip(refr).map(|(t, r)| t - r).collect();
 	let mut out =
@@ -33,9 +35,12 @@ pub fn compare(refr: &[f64], test: &[f64], perceptual: bool) -> Vec<String> {
 			}
 		}
 		out.push(format!("worst 0.5s segment SNR {} dB at t={}s", f(worst.0, 1), f(worst.1, 1)));
-	} else {
+	} else if lengths.is_none() {
 		out.push("bit-identical".into());
+	} else {
+		out.push(format!("the first {n} samples bit-identical"));
 	}
+	out.extend(lengths);
 	if perceptual {
 		out.extend(perceptual_lines(refr, test));
 	}
@@ -89,4 +94,20 @@ fn perceptual_lines(refr: &[f64], test: &[f64]) -> [String; 2] {
 		fs(np::mean(&d), 2)
 	);
 	[loudness, bands]
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn renders_of_different_lengths_are_not_identical() {
+		let a = vec![0.25; 1000];
+		assert!(compare(&a, &a, false).contains(&"bit-identical".to_string()));
+		let r = compare(&a, &a[..600], false); // (before: "bit-identical")
+		assert!(
+			!r.contains(&"bit-identical".to_string()) && r.iter().any(|l| l == "!! LENGTHS DIFFER: ref 1000 samples, test 600"),
+			"{r:?}"
+		);
+	}
 }

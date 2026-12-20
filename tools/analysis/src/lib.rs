@@ -57,6 +57,12 @@ fn number(s: &str) -> Result<f64, String> {
 }
 
 /// Runs a command line (without the program's name), its report to `out`. Ok: the exit status
+/// A render's WAV copy: the same name with .wav for its extension (never the render itself).
+fn wav_beside(p: &Path) -> Result<PathBuf, String> {
+	let w = p.with_extension("wav");
+	if w == p { Err(format!("{}: is a .wav already (--wav writes the renders' .wav copies)", p.display())) } else { Ok(w) }
+}
+
 /// (1: the check found problems); Err: the message for stderr.
 pub fn run(argv: &[String], out: &mut dyn std::io::Write) -> Result<i32, String> {
 	let mut args = argv.to_vec();
@@ -78,7 +84,7 @@ pub fn run(argv: &[String], out: &mut dyn std::io::Write) -> Result<i32, String>
 				let n = refr.len().min(test.len());
 				// scaled as the board plays them at its usual volume: (63/127)^2 ~ 0.25
 				for (p, x) in [(r, &refr), (t, &test)] {
-					audio::write_wav16(Path::new(&p.replace(".f32", ".wav")), &x[..n], 0.25)?;
+					audio::write_wav16(&wav_beside(Path::new(p))?, &x[..n], 0.25)?;
 				}
 			}
 		}
@@ -98,7 +104,7 @@ pub fn run(argv: &[String], out: &mut dyn std::io::Write) -> Result<i32, String>
 		}
 		("decay", a) => {
 			let [x, t] = &a[..] else { return Err("decay <X.f32> <T_END>".into()) };
-			lines = fx::decay(&audio::load_stereo(&path(x))?, number(t)?);
+			lines = fx::decay(&audio::load_stereo(&path(x))?, number(t)?)?;
 		}
 		("corr", a) if !a.is_empty() => {
 			for x in a.iter() {
@@ -119,4 +125,16 @@ pub fn run(argv: &[String], out: &mut dyn std::io::Write) -> Result<i32, String>
 	let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
 	out.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
 	Ok(status)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn a_renders_wav_copy_is_beside_it_never_it() {
+		assert_eq!(wav_beside(Path::new("out.f32s/ref.f32")).unwrap(), Path::new("out.f32s/ref.wav")); // (before: out.wavs/ref.wav)
+		assert_eq!(wav_beside(Path::new("ref.raw")).unwrap(), Path::new("ref.wav")); // (before: ref.raw, overwritten)
+		assert!(wav_beside(Path::new("ref.wav")).is_err());
+	}
 }

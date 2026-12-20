@@ -217,22 +217,39 @@ pub fn tone(x: &[f64], f0: f64, t_from: f64) -> Result<Vec<String>, String> {
 	Ok(out)
 }
 
-/// The RMS of every second after the input stopped at `t_end` s, and whether it ever grows.
-pub fn decay(x: &[f64], t_end: f64) -> Vec<String> {
+/// The RMS of every second after the input stopped at `t_end` s, and whether it ever grows; Err:
+/// fewer than two whole seconds after it (nothing to tell).
+pub fn decay(x: &[f64], t_end: f64) -> Result<Vec<String>, String> {
 	let sr = SR as usize;
 	let frames = x.len() / 2;
 	let rms: Vec<f64> =
 		((t_end * SR) as usize..(frames + 1).saturating_sub(sr)).step_by(sr).map(|k| np::mean_sq(&x[2 * k..2 * (k + sr)]).sqrt()).collect();
 	let levels: Vec<String> = rms.iter().map(|&r| f(20.0 * np::py_max(&[r, 1e-30]).log10(), 0)).collect();
+	if rms.len() < 2 {
+		return Err(format!("decay: {} whole seconds after {t_end} s: two are needed to tell a decay", rms.len()));
+	}
 	let grows = rms.windows(2).any(|p| p[0] > 1e-6 && p[1] > p[0] * 1.05);
-	vec![
+	Ok(vec![
 		format!("RMS per second after the input stopped: {} dB", levels.join(" ")),
 		if grows { "!! LEVEL GROWS after the input stopped" } else { "monotonic decay" }.into(),
-	]
+	])
 }
 
 /// The correlation of the channels (1: mono).
 pub fn corr(x: &[f64]) -> f64 {
 	let (l, r) = np::split(x);
 	correlation(&l, &r)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn a_decay_needs_two_seconds_after_the_input() {
+		let x = vec![0.0; 2 * 3 * 48000];
+		assert!(decay(&x, 0.5).is_ok());
+		assert!(decay(&x, 2.5).is_err()); // (before: "monotonic decay" over nothing)
+		assert!(decay(&x, 9.0).is_err());
+	}
 }

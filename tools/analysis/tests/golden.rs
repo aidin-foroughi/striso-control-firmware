@@ -1,7 +1,8 @@
 //! Every command on synthetic renders and recordings (made here, the same bytes every run),
 //! against the output of the numpy scripts the commands replaced (tools/harness/compare.py,
 //! fx_analyze.py, fx_suite.sh's correlation, tools/usbaudio/analyze_tone.py at
-//! 0853122, numpy 2.2.6) on the same files: the same text, every number as they printed it.
+//! 0853122, numpy 2.2.6) on the same files: the same text, every number as they printed it. One
+//! departure: usb-tone counts a mono recording's missing 500 Hz channel (the script passed it).
 use std::f64::consts::PI;
 use std::path::{Path, PathBuf};
 
@@ -339,7 +340,8 @@ exit 1
   note: not 48000 Hz: the host resampled (set the project / device rate to 48000 Hz)
   channel 0 (left): -6.02 dBFS (expect -6.02), 1000.0208 Hz = +20.84 ppm vs 1000 Hz, residual floor 2.9e-07, glitches 1
     glitch at    1.1338 s (0:01.1338), size 2.12e-02
-result: 1 problems
+  channel 1: no tone (a mono recording: the 500 Hz channel isn't in it)
+result: 2 problems
 exit 1
 "
 	);

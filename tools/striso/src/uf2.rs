@@ -11,6 +11,10 @@ pub const MAGIC_END: u32 = 0x0AB1_6F30;
 pub const FAMILY: u32 = 0xA21E_1295;
 /// The flags' "family id present" bit.
 pub const FLAG_FAMILY: u32 = 0x2000;
+/// The flags' "not main flash" bit (a block the bootloader skips).
+pub const FLAG_NOT_MAIN_FLASH: u32 = 0x0001;
+/// A block's payload room.
+pub const MAX_PAYLOAD: u32 = 476;
 
 /// The application: bank 1 from the app's start (ld/STM32H743xI_uf2.ld); below it the bootloader
 /// and the config, above it bank 2 (the preset store, the module slots, the devspec).
@@ -33,24 +37,40 @@ fn header(d: &[u8], i: usize) -> [u32; 8] {
 	std::array::from_fn(|k| u32_at(d, o + 4 * k))
 }
 
-/// Refuses anything that is not a Striso app image confined to the app region (the bootloader,
-/// the config, bank 2: the preset store, the module slots and the devspec are never written).
-pub fn check_uf2(data: &[u8]) -> Result<(), String> {
+/// Every block of a UF2 whole, as the bootloader takes them: the magics at both ends, the Striso
+/// family (its flag set), main flash, its number and the file's count (a file cut short or put
+/// together from two is refused), a payload that fits (of `size` bytes when given), and inside
+/// `lo..hi`. `what` names the file in the refusals ("" or "config ").
+fn check_blocks(data: &[u8], what: &str, lo: u32, hi: u32, size: Option<u32>) -> Result<(), String> {
 	if data.is_empty() || !data.len().is_multiple_of(512) {
-		return Err("REFUSED: not a UF2 file (size is not a multiple of 512)".into());
+		return Err(format!("REFUSED: not a {what}UF2 file (its size is not a whole number of 512-byte blocks)"));
 	}
-	for i in 0..data.len() / 512 {
-		let [m0, m1, _, addr, size, _, _, family] = header(data, i);
-		if (m0, m1) != (MAGIC0, MAGIC1) || family != FAMILY {
-			return Err(format!("REFUSED: block {i} is not a Striso UF2 block"));
+	let total = (data.len() / 512) as u32;
+	for i in 0..total {
+		let [m0, m1, flags, addr, len, n, count, family] = header(data, i as usize);
+		let end = u32_at(data, i as usize * 512 + 508);
+		if (m0, m1, end) != (MAGIC0, MAGIC1, MAGIC_END) || flags & FLAG_FAMILY == 0 || family != FAMILY {
+			return Err(format!("REFUSED: {what}block {i} is not a Striso UF2 block"));
 		}
-		if !(APP_START <= addr && u64::from(addr) + u64::from(size) <= u64::from(APP_END)) {
-			return Err(format!(
-				"REFUSED: block {i} writes 0x{addr:08X}, outside the app region 0x{APP_START:08X}-0x{APP_END:08X} (bootloader/settings/preset store protection)"
-			));
+		if flags & FLAG_NOT_MAIN_FLASH != 0 || len > MAX_PAYLOAD || size.is_some_and(|s| len != s) {
+			return Err(format!("REFUSED: {what}block {i} is not a main-flash block of the size it should be"));
+		}
+		if n != i || count != total {
+			return Err(format!("REFUSED: {what}block {i} is out of order (block {n} of {count}, in a file of {total})"));
+		}
+		if !(lo <= addr && u64::from(addr) + u64::from(len) <= u64::from(hi)) {
+			return Err(format!("REFUSED: {what}block {i} writes 0x{addr:08X}, outside 0x{lo:08X}-0x{hi:08X}"));
 		}
 	}
 	Ok(())
+}
+
+/// Refuses anything that is not a whole Striso app image confined to the app region (the
+/// bootloader, the config, bank 2: the preset store, the module slots and the devspec are never
+/// written).
+pub fn check_uf2(data: &[u8]) -> Result<(), String> {
+	check_blocks(data, "", APP_START, APP_END, None)
+		.map_err(|e| if e.contains("outside") { e + " (the app region: bootloader/settings/preset store protection)" } else { e })
 }
 
 /// The firmware version a UF2 carries (`striso_control_<...>_v<...>`, what the board reports).
@@ -58,6 +78,23 @@ pub fn uf2_version(data: &[u8]) -> Option<String> {
 	static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"striso_control_([\x21-\x7e]+_v[\x21-\x7e]+)").expect("a regex"));
 	let payload: Vec<u8> = (0..data.len() / 512).flat_map(|i| data[i * 512 + 32..i * 512 + 288].iter().copied()).collect();
 	RE.captures(&payload).map(|c| String::from_utf8_lossy(&c[1]).into_owned())
+}
+
+/// The flash `lo..hi` as the UF2's blocks hold it; None when a byte of it is in no block.
+pub fn flash_range(data: &[u8], lo: u32, hi: u32) -> Option<Vec<u8>> {
+	let mut out = vec![0u8; (hi - lo) as usize];
+	let mut have = vec![false; out.len()];
+	for i in 0..data.len() / 512 {
+		let [_, _, _, addr, size, ..] = header(data, i);
+		for k in 0..size.min(MAX_PAYLOAD) {
+			let a = addr.wrapping_add(k);
+			if (lo..hi).contains(&a) {
+				out[(a - lo) as usize] = data[i * 512 + 32 + k as usize];
+				have[(a - lo) as usize] = true;
+			}
+		}
+	}
+	have.iter().all(|&h| h).then_some(out)
 }
 
 /// The blocks with `lo <= address < hi` that are not erased flash, renumbered into a UF2 of their
@@ -81,27 +118,10 @@ pub fn uf2_extract(data: &[u8], lo: u32, hi: u32) -> Vec<u8> {
 	out
 }
 
-/// Refuses a config UF2 that is not whole Striso-family blocks, in order, each inside the config
-/// sector (the board builds it, Stcc; this is the copier's own check before the drive).
+/// Refuses a config UF2 that is not whole Striso-family blocks of 256 bytes, in order, each inside
+/// the config sector (the board builds it, Stcc; this is the copier's own check before the drive).
 pub fn check_config_uf2(data: &[u8]) -> Result<(), String> {
-	if data.is_empty() || !data.len().is_multiple_of(512) {
-		return Err("REFUSED: the config UF2 isn't whole 512-byte blocks".into());
-	}
-	let total = (data.len() / 512) as u32;
-	for i in 0..total {
-		let [m0, m1, flags, addr, size, n, count, family] = header(data, i as usize);
-		let end = u32_at(data, i as usize * 512 + 508);
-		if (m0, m1, end) != (MAGIC0, MAGIC1, MAGIC_END) || flags & FLAG_FAMILY == 0 || family != FAMILY {
-			return Err(format!("REFUSED: config block {i} is not a Striso UF2 block"));
-		}
-		if n != i || count != total || size != 256 {
-			return Err(format!("REFUSED: config block {i} is out of order"));
-		}
-		if !(CONFIG_START <= addr && u64::from(addr) + u64::from(size) <= u64::from(CONFIG_END)) {
-			return Err(format!("REFUSED: config block {i} writes 0x{addr:08X}, outside the config sector"));
-		}
-	}
-	Ok(())
+	check_blocks(data, "config ", CONFIG_START, CONFIG_END, Some(256))
 }
 
 /// The config UF2 of a Stcc reply (`c uf2 <bytes>`, hex lines, `c end`), checked.
@@ -207,6 +227,19 @@ pub mod tests {
 		assert!(refused(check_uf2(&app(0xFFFF_FF00, &[b'x'; 256]))), "an address that wraps");
 		assert!(refused(check_uf2(&block(APP_START, b"x", 0, 1, 0x1234_5678))), "another family");
 		assert!(refused(check_uf2(&a[..100])), "a truncated file");
+		let two = [block(APP_START, b"x", 0, 2, FAMILY), block(APP_START + 256, b"y", 1, 2, FAMILY)].concat();
+		assert!(check_uf2(&two).is_ok(), "two blocks");
+		assert!(refused(check_uf2(&two[..512])), "cut at a block's end: one block of two");
+		assert!(refused(check_uf2(&[two[512..].to_vec(), two[..512].to_vec()].concat())), "out of order");
+		let mut end = a.clone();
+		end[508] ^= 1;
+		assert!(refused(check_uf2(&end)), "a bad end magic");
+		let mut not_main = a.clone();
+		not_main[8] |= 1;
+		assert!(refused(check_uf2(&not_main)), "not main flash");
+		let mut long = a.clone();
+		long[16..20].copy_from_slice(&477u32.to_le_bytes());
+		assert!(refused(check_uf2(&long)), "a payload past the block's room");
 		assert!(refused(check_uf2(&[])), "an empty file");
 		let mut bad = a.clone();
 		bad[0] ^= 1;

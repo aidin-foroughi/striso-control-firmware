@@ -101,13 +101,12 @@ pub fn record_keys(link: &mut dyn Link, seconds: f64, out_path: &Path, out: &mut
 	let mut st = KeyStream::new();
 	let _ = writeln!(out, "recording {seconds:.0} s, play now...");
 	let _ = out.flush();
-	if let Err(e) = stream_for(link, seconds, &mut st) {
-		let _ = writeln!(out, "{e}: keeping what was recorded");
-	}
+	let cut = stream_for(link, seconds, &mut st).err();
 	let rows = st.rows.borrow();
 	std::fs::write(out_path, csv(&rows)).map_err(|e| format!("{}: {e}", out_path.display()))?;
 	let _ = writeln!(out, "{} key messages, ~{} note starts -> {}", rows.len(), note_starts(&rows), out_path.display());
-	Ok(())
+	// (what came before a cut is kept, and the run fails: the recording is short)
+	cut.map_or(Ok(()), |e| Err(format!("{e}: the recording stopped early (what came before it is kept)")))
 }
 
 /// FNV-1a, 32 bit: the board's hash of a recording.

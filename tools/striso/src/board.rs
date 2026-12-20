@@ -1,11 +1,11 @@
 //! The board's console commands the tool reads and sets: its version, the synth's load, the voice
 //! list and the voice, the live parameters (striso-proto parses what the board says).
-use std::sync::LazyLock;
 use std::time::Duration;
 
-use regex::Regex;
-
-use striso_proto::protocol::{LoadReading, parse_load, parse_param_line, parse_params_header, parse_voice_line, set_param_command};
+use striso_proto::protocol::{
+	LoadReading, Target, conform_value, parse_load, parse_param_line, parse_params_header, parse_version, parse_voice_line,
+	set_param_command,
+};
 use striso_proto::{Param, VoiceEntry, select_voice_command};
 
 use crate::link::Link;
@@ -14,13 +14,9 @@ pub const SHORT: Duration = Duration::from_millis(300);
 
 /// The firmware version the board reports (StcV's `<...>_v<version>`), None without a reply.
 pub fn version(link: &mut dyn Link) -> Option<String> {
-	version_in(&link.command(b"V", SHORT))
-}
-
-/// The version word in a StcV reply (as the UF2 carries it: "<date>_v<describe>[_<voice>]").
-pub fn version_in(reply: &str) -> Option<String> {
-	static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\S*_v[\w.\-]+").expect("a regex"));
-	RE.find(reply).map(|m| m.as_str().to_string())
+	let reply = link.command(b"V", SHORT);
+	let fw = parse_version(reply.lines().next()?).fw;
+	(!fw.is_empty()).then_some(fw)
 }
 
 /// The synth's DSP load over `seconds` (StcL twice: the first resets the counters); Err: the
@@ -79,20 +75,21 @@ pub fn select_voice(link: &mut dyn Link, which: &str) -> Result<String, String> 
 	Ok(link.command(&c[3..], SHORT).trim().to_string())
 }
 
-/// The live parameters' targets: voice (p), effects (f), touch (g), keys (k).
+/// The live parameters' targets by name (striso-proto's Target): voice (p), effects (f), touch (g),
+/// keys (k).
 pub fn target(name: &str) -> Option<i32> {
 	match name {
-		"voice" => Some(0),
-		"fx" => Some(1),
-		"touch" => Some(2),
-		"keys" => Some(3),
+		"voice" => Some(Target::VOICE),
+		"fx" => Some(Target::FX),
+		"touch" => Some(Target::TOUCH),
+		"keys" => Some(Target::KEYS),
 		_ => None,
 	}
 }
 
-/// A target's parameter list: its header line and the parameters.
+/// A target's (Target::*) parameter list: its header line and the parameters.
 pub fn params(link: &mut dyn Link, target: i32) -> (String, Vec<Param>) {
-	let c = [b"pfgk"[target.clamp(0, 3) as usize]];
+	let c = [b"pfgk"[target.clamp(Target::VOICE, Target::KEYS) as usize]];
 	let r = link.command(&c, Duration::from_millis(500));
 	let head = r.lines().find(|l| parse_params_header(l).is_some()).unwrap_or("").to_string();
 	(head, r.lines().filter_map(parse_param_line).collect())
@@ -105,11 +102,26 @@ pub fn set_param(link: &mut dyn Link, target: i32, which: &str, value: &str) -> 
 	if matched.len() != 1 {
 		return Err(format!("no parameter '{which}'; available: {:?}", ps.iter().map(|p| &p.name).collect::<Vec<_>>()));
 	}
-	let v: f64 = value.parse().map_err(|_| format!("not a number: {value}"))?;
-	let c = set_param_command(target, matched[0].index, v);
+	let p = matched[0];
+	let v = value.parse::<f64>().ok().filter(|v| v.is_finite()).ok_or_else(|| format!("not a number: {value}"))?;
+	let c = set_param_command(target, p.index, v);
 	let reply = link.command(&c[3..], Duration::from_millis(100));
 	let r = reply.trim();
-	Ok(if r.is_empty() { format!("{} = {value}", matched[0].name) } else { r.to_string() })
+	if !r.is_empty() {
+		return Ok(r.to_string());
+	}
+	Ok(set_line(p, v))
+}
+
+/// What a set gave the parameter: the value as the board takes it (clamped to its range, an
+/// integer's rounded: striso-proto's conform_value, as apply_params), said when it isn't the one asked.
+fn set_line(p: &Param, asked: f64) -> String {
+	let v = conform_value(p, asked);
+	if (v - asked).abs() <= f64::EPSILON * asked.abs().max(1.0) * 4.0 {
+		format!("{} = {}", p.name, g(v))
+	} else {
+		format!("{} = {} (asked {}; its range is {} .. {})", p.name, g(v), g(asked), g(p.min), g(p.max))
+	}
 }
 
 /// A parameter as `params` prints it.
@@ -123,7 +135,7 @@ pub fn param_line(p: &Param) -> String {
 }
 
 /// A number as Python's `:g` prints it (6 significant digits, no trailing zeros).
-pub fn g(x: f64) -> String {
+pub(crate) fn g(x: f64) -> String {
 	gn(x, 6)
 }
 
@@ -167,5 +179,14 @@ mod tests {
 		assert_eq!(g(1234567.0), "1.23457e+06");
 		assert_eq!(g4(0.123456), "0.1235");
 		assert_eq!(g(-2.0), "-2");
+	}
+
+	#[test]
+	fn a_set_says_the_value_the_board_takes() {
+		let p = Param::new(3, "cutoff", "filter", 20.0, 20000.0, 1000.0, 0);
+		assert_eq!(set_line(&p, 440.0), "cutoff = 440");
+		assert_eq!(set_line(&p, 99999.0), "cutoff = 20000 (asked 99999; its range is 20 .. 20000)"); // (before: "cutoff = 99999")
+		let i = Param::new(3, "cutoff", "filter", 0.0, 8.0, 1.0, 1);
+		assert_eq!(set_line(&i, 2.6), "cutoff = 3 (asked 2.6; its range is 0 .. 8)");
 	}
 }

@@ -29,8 +29,48 @@ pub const BOARD_TAG: &str = pkg::BOARD_TAG;
 /// clarinet), then reed and sine: slots 0..9 on an empty board.
 pub const DEFAULT_ORDER: [&str; 10] = ["va", "modal", "bowed", "wind", "ep", "brass", "accordion", "clarinet", "reed", "sine"];
 
-/// What happens after a stopped install.
-pub const INSTALL_RECOVERY: &str = "recovery: nothing else was written. A slot whose install stopped lists as 'partial' (or 'disabled: ...') and is never run; the board keeps working with what it had. Fix the cause and run the same command again: it replaces a slot that holds the same engine and fills partial ones first.";
+/// What happens after a stopped install (`slot`: the one it went to, and what that held before).
+pub fn install_recovery(why: &str, slot: Option<i32>, was: Option<&ModuleSlot>) -> String {
+	let lost = match (slot, was) {
+		(Some(k), Some(w)) if matches!(w.state, SlotState::Ok | SlotState::Disabled) => format!(
+			" Slot {k} held {} {}: if the stop came after its erase (program failed, read-back crc, erase failed), that module is gone and the slot lists as 'partial'.",
+			w.id.as_deref().unwrap_or("-"),
+			w.version.as_deref().unwrap_or("-")
+		),
+		_ => String::new(),
+	};
+	let sector = if why.contains("erase failed") {
+		" Its sector's other two slots are programmed back from RAM after an erase; one that couldn't be is retired and lists as 'partial'."
+	} else {
+		""
+	};
+	format!(
+		"recovery: nothing else was written.{lost}{sector} A slot whose install stopped lists as 'partial' (or 'disabled: ...') and is never run; the other slots keep their modules. Fix the cause and run the same command again: it replaces a slot that holds the same engine and fills partial ones first."
+	)
+}
+
+/// A firmware backup that stands for this board's bank 2, which an install erases: CURRENT.UF2 of
+/// the board's drive (every byte of bank 2: the preset store, the slots, the devspec), of the
+/// firmware the board runs (its version exactly) and of this board (the devspec's UID is the one
+/// StcV reports). Ok: the backup's version.
+pub fn check_backup(data: &[u8], stcv: &str) -> Result<String, String> {
+	use crate::uf2::{FLASH_END, PRESETS_START, SETTINGS_START};
+	let version = crate::uf2::uf2_version(data).ok_or("it isn't a firmware UF2 (no version in it)")?;
+	let board = striso_proto::protocol::parse_version(stcv);
+	if version != board.fw {
+		return Err(format!("the backup is {version}, the board runs {}", if board.fw.is_empty() { "?" } else { &board.fw }));
+	}
+	let bank2 = crate::uf2::flash_range(data, PRESETS_START, FLASH_END)
+		.ok_or("it doesn't hold all of bank 2 (0x08100000-0x08200000): back the board up with striso backup (its CURRENT.UF2)")?;
+	let d = &bank2[(SETTINGS_START - PRESETS_START) as usize..];
+	let uid = |i: usize| u32::from_le_bytes([d[4 * i], d[4 * i + 1], d[4 * i + 2], d[4 * i + 3]]);
+	let backup_uid = format!("{:08X}{:08X}{:08X}", uid(2), uid(1), uid(0));
+	let board_uid = board.line.split_whitespace().nth(1).unwrap_or("");
+	if !backup_uid.eq_ignore_ascii_case(board_uid) {
+		return Err(format!("the backup is of the board {backup_uid}, this one is {}", if board_uid.is_empty() { "?" } else { board_uid }));
+	}
+	Ok(version)
+}
 
 /// An engine package's checked fields.
 #[derive(Clone, Debug)]
@@ -178,7 +218,7 @@ pub fn predict_slots<'a>(slots: &BTreeMap<i32, ModuleSlot>, pkgs: &'a [Package])
 			.iter()
 			.filter(|(_, s)| matches!(s.state, SlotState::Ok | SlotState::Disabled) && s.id.as_deref() == Some(&p.id))
 			.map(|(k, _)| *k)
-			.next_back();
+			.next();
 		let pick = same.or_else(|| held.iter().find(|(_, s)| matches!(s.state, SlotState::Empty | SlotState::Partial)).map(|(k, _)| *k));
 		plan.push((p, pick, pick.and_then(|k| held.get(&k).cloned())));
 		if let Some(k) = pick {
@@ -519,23 +559,18 @@ pub fn install_modules(
 	}
 	if !o.virtual_board {
 		if let Some(b) = &o.backup {
-			let bv = if b.is_file() { std::fs::read(b).ok().and_then(|d| crate::uf2::uf2_version(&d)) } else { None };
-			let Some(bv) = bv else { return Err(format!("REFUSED, nothing written: {} isn't a firmware UF2 backup", b.display())) };
-			if ver.is_empty() || !ver.contains(&bv) {
-				return Err(format!(
-					"REFUSED, nothing written: the backup is {bv}, the board runs {}",
-					if ver.is_empty() { "?" } else { &ver }
-				));
-			}
+			let data = std::fs::read(b).map_err(|e| format!("REFUSED, nothing written: {}: {e}", b.display()))?;
+			let bv = check_backup(&data, &ver).map_err(|e| format!("REFUSED, nothing written: {}: {e}", b.display()))?;
 			let _ = writeln!(out, "backup: {} ({bv})", b.display());
 		} else if !o.backup_done {
 			return Err("REFUSED, nothing written: no firmware backup: --backup <CURRENT.UF2 backup> or --backup-done".into());
 		}
 	}
 	let mut done: Vec<&str> = Vec::new();
-	for (p, k, _) in &plan {
+	for (p, k, was) in &plan {
 		if let Err(why) = install_one(link, p, *k, out) {
-			if why.starts_with("m err erase failed") && done.is_empty() {
+			let diag = link.command(b"b", Duration::from_millis(500));
+			if why.starts_with("m err erase failed") && done.is_empty() && diag.contains("bank2 writes off") {
 				return Err(format!(
 					"STOPPED at {}: {why}\nthis firmware doesn't write bank 2 (built without STRISO_BANK2_WRITES): flash the image with bank-2 writes on, then run this again. Nothing was changed.",
 					p.id
@@ -549,13 +584,12 @@ pub fn install_modules(
 				if done.is_empty() { "none".into() } else { done.join(", ") },
 				rest.join(", ")
 			);
-			let diag = link.command(b"b", Duration::from_millis(500));
 			let _ = writeln!(
 				out,
 				"bank 2's flash controller now (read only, Stcb):\n  {}",
 				diag.trim().lines().collect::<Vec<_>>().join("\n  ")
 			);
-			return Err(INSTALL_RECOVERY.into());
+			return Err(install_recovery(&why, *k, was.as_ref()));
 		}
 		done.push(&p.id);
 	}
@@ -632,6 +666,26 @@ pub mod tests {
 			.expect("a package")
 	}
 
+	/// The fake board's UID, as StcV prints it (uid[2], uid[1], uid[0]).
+	const FAKE_UID: &str = "000000030000000200000001";
+
+	/// A board's CURRENT.UF2: the app's version, and all of bank 2 with the devspec's UID (words 0..2).
+	fn current_uf2(version: &str, uid: [u32; 3]) -> Vec<u8> {
+		use crate::uf2::{APP_START, FAMILY, FLASH_END, PRESETS_START, SETTINGS_START};
+		let n = 1 + (FLASH_END - PRESETS_START) / 256;
+		let mut out = crate::uf2::tests::block(APP_START, format!("striso_control_{version}\r\n").as_bytes(), 0, n, FAMILY);
+		for (i, a) in (PRESETS_START..FLASH_END).step_by(256).enumerate() {
+			let mut p = vec![0xFF; 256];
+			if a == SETTINGS_START {
+				for (k, w) in uid.iter().enumerate() {
+					p[4 * k..4 * k + 4].copy_from_slice(&w.to_le_bytes());
+				}
+			}
+			out.extend(crate::uf2::tests::block(a, &p, i as u32 + 1, n, FAMILY));
+		}
+		out
+	}
+
 	#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 	pub enum Mode {
 		#[default]
@@ -659,6 +713,8 @@ pub mod tests {
 		/// bytes written after a stream the board ended (it reads them as commands)
 		pub stray: usize,
 		pub faulted: Option<i32>,
+		/// a firmware built without bank-2 writes (Stcb says so)
+		pub writes_off: bool,
 		t: Duration,
 	}
 
@@ -724,7 +780,7 @@ pub mod tests {
 			} else if !b.starts_with(b"Stc") {
 				self.stray += b.len();
 			} else if b == b"StcV" {
-				self.out += "Striso_v2.2.4-strisy\r\n";
+				self.out += &format!("Striso_v2.2.4-strisy {FAKE_UID} virtual\r\n");
 			} else if b == b"Stco" {
 				self.out +=
 					&format!("slot limits hot 24576 stream 102400 bulk 163840 stack 3072 voices 10 abi 8 image {}\r\n", self.image_limit);
@@ -749,7 +805,7 @@ pub mod tests {
 					self.out += &format!("{} {n} {eid}\r\n", if n == 0 { '*' } else { ' ' });
 				}
 			} else if b == b"Stcb" {
-				self.out += "bank2 writes on cr2 00000031\r\n";
+				self.out += &format!("bank2 writes {} cr2 00000031\r\n", if self.writes_off { "off" } else { "on" });
 			}
 			Ok(())
 		}
@@ -821,7 +877,7 @@ pub mod tests {
 	}
 
 	fn run_install(board: &Shared, args: InstallOptions, ids: &[&str]) -> Result<(), String> {
-		let tmp = crate::testing::TempDir::new("install");
+		let tmp = tempfile::Builder::new().prefix("striso_cli_install_").tempdir().unwrap();
 		for i in ids {
 			std::fs::write(
 				tmp.path().join(format!("{i}.awvapkg")),
@@ -873,26 +929,30 @@ pub mod tests {
 		assert!(r.starts_with("not written") && b.0.borrow().installs == 0, "{r}");
 		let r = run_install(&b, InstallOptions { yes: true, ..Default::default() }, &IDS).unwrap_err();
 		assert!(r.starts_with("REFUSED") && r.contains("backup") && b.0.borrow().installs == 0, "{r}");
-		let tmp = crate::testing::TempDir::new("notuf2");
+		let tmp = tempfile::Builder::new().prefix("striso_cli_notuf2_").tempdir().unwrap();
 		let f = tmp.path().join("x.uf2");
 		std::fs::write(&f, b"not a uf2").unwrap();
 		let r = run_install(&b, InstallOptions { yes: true, backup: Some(f), ..Default::default() }, &IDS).unwrap_err();
 		assert!(r.starts_with("REFUSED") && b.0.borrow().installs == 0, "{r}");
-		// a backup of another firmware than the board's
 		let f = tmp.path().join("other.uf2");
-		std::fs::write(
-			&f,
-			crate::uf2::tests::block(crate::uf2::APP_START, b"striso_control_2026-01-01_v1.0.0\r\n", 0, 1, crate::uf2::FAMILY),
-		)
-		.unwrap();
-		let r = run_install(&b, InstallOptions { yes: true, backup: Some(f.clone()), ..Default::default() }, &IDS).unwrap_err();
-		assert!(r.starts_with("REFUSED") && r.contains("the backup is 2026-01-01_v1.0.0") && b.0.borrow().installs == 0, "{r}");
-		// the board's own
-		std::fs::write(
-			&f,
+		let refused_with = |data: Vec<u8>, why: &str| {
+			std::fs::write(&f, data).unwrap();
+			let r = run_install(&b, InstallOptions { yes: true, backup: Some(f.clone()), ..Default::default() }, &IDS).unwrap_err();
+			assert!(r.starts_with("REFUSED") && r.contains(why) && b.0.borrow().installs == 0, "{r}");
+		};
+		// a backup of another firmware than the board's
+		refused_with(current_uf2("2026-01-01_v1.0.0", [1, 2, 3]), "the backup is 2026-01-01_v1.0.0");
+		// the board's version, but one its prefix: no longer taken for it
+		refused_with(current_uf2("Striso_v2.2.4-strisy-dirty", [1, 2, 3]), "the board runs Striso_v2.2.4-strisy");
+		// the version alone (the release image, the build's UF2): not this board's bank 2
+		refused_with(
 			crate::uf2::tests::block(crate::uf2::APP_START, b"striso_control_Striso_v2.2.4-strisy\r\n", 0, 1, crate::uf2::FAMILY),
-		)
-		.unwrap();
+			"doesn't hold all of bank 2",
+		);
+		// another board's CURRENT.UF2
+		refused_with(current_uf2("Striso_v2.2.4-strisy", [9, 2, 3]), "the backup is of the board 000000030000000200000009");
+		// the board's own
+		std::fs::write(&f, current_uf2("Striso_v2.2.4-strisy", [1, 2, 3])).unwrap();
 		run_install(&b, InstallOptions { yes: true, backup: Some(f), ..Default::default() }, &IDS).unwrap();
 	}
 
@@ -911,10 +971,17 @@ pub mod tests {
 
 	#[test]
 	fn stops_at_the_first_error() {
-		let b = board(|b| b.mode = Mode::EraseFailed);
+		let b = board(|b| {
+			b.mode = Mode::EraseFailed;
+			b.writes_off = true;
+		});
 		let r = run_install(&b, yes(), &IDS).unwrap_err();
 		assert!(r.contains("STRISO_BANK2_WRITES") && r.contains("Nothing was changed"), "{r}");
 		assert_eq!((b.0.borrow().installs, b.0.borrow().writes), (1, 0));
+		// with the writes on, an erase that failed may have taken modules: never "nothing changed"
+		let b = board(|b| b.mode = Mode::EraseFailed);
+		let r = run_install(&b, yes(), &IDS).unwrap_err();
+		assert!(r.starts_with("recovery:") && !r.contains("Nothing was changed") && r.contains("programmed back"), "{r}");
 		let b = board(|b| b.mode = Mode::BadCrc);
 		let r = run_install(&b, yes(), &IDS).unwrap_err();
 		assert!(r.starts_with("recovery:"), "{r}");
@@ -929,6 +996,39 @@ pub mod tests {
 		let b = board(|b| b.mode = Mode::NoProgress);
 		let r = run_install(&b, yes(), &IDS).unwrap_err();
 		assert!(r.starts_with("recovery:") && b.0.borrow().installs == 1, "{r}");
+	}
+
+	fn slot(k: i32, id: Option<&str>) -> ModuleSlot {
+		ModuleSlot {
+			slot: k,
+			state: if id.is_some() { SlotState::Ok } else { SlotState::Empty },
+			id: id.map(str::to_string),
+			version: id.map(|_| "6e18fbb".to_string()),
+			abi: id.map(|_| 8),
+			bytes: id.map(|_| 9000),
+			reason: None,
+		}
+	}
+
+	#[test]
+	fn the_plan_takes_the_slot_the_firmware_takes_among_duplicates() {
+		// (module_store.cpp pick_slot: the first slot that holds the engine)
+		let slots: BTreeMap<i32, ModuleSlot> =
+			[slot(0, None), slot(2, Some("va")), slot(5, Some("va"))].into_iter().map(|s| (s.slot, s)).collect();
+		let tmp = tempfile::Builder::new().prefix("striso_cli_dup_").tempdir().unwrap();
+		let f = tmp.path().join("va.awvapkg");
+		std::fs::write(&f, make_package("va", "6e18fbb", 8, 9000, BOARD_TAG)).unwrap();
+		let p = parse_package(std::fs::read(&f).unwrap(), BOARD_TAG, &f).unwrap();
+		let plan = predict_slots(&slots, std::slice::from_ref(&p));
+		assert_eq!(plan[0].1, Some(2)); // (before: 5)
+	}
+
+	#[test]
+	fn the_recovery_names_the_module_a_stopped_reinstall_took() {
+		let r = install_recovery("m err read-back crc", Some(1), Some(&slot(1, Some("modal"))));
+		assert!(r.contains("Slot 1 held modal 6e18fbb") && r.contains("is gone"), "{r}"); // (before: "the board keeps working with what it had")
+		let r = install_recovery("m err crc", Some(4), Some(&slot(4, None)));
+		assert!(!r.contains("held") && !r.contains("programmed back"), "{r}");
 	}
 
 	#[test]
@@ -956,7 +1056,7 @@ pub mod tests {
 
 	#[test]
 	fn a_dry_run_reads_the_packages_only() {
-		let tmp = crate::testing::TempDir::new("dry");
+		let tmp = tempfile::Builder::new().prefix("striso_cli_dry_").tempdir().unwrap();
 		std::fs::write(tmp.path().join("va.awvapkg"), make_package("va", "6e18fbb", 8, 20000, BOARD_TAG)).unwrap();
 		let mut bad = make_package("modal", "6e18fbb", 8, 20000, BOARD_TAG);
 		bad[500] ^= 0xFF;

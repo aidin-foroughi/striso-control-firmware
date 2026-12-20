@@ -19,14 +19,20 @@ pub struct Folders {
 impl Folders {
 	/// STRISO_BACKUP_DIR, STRISO_RELEASES_DIR, else `<checkout>/../backup` and `<checkout>/../firmware`.
 	pub fn from_env() -> Self {
-		let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-		let checkout = checkout.canonicalize().unwrap_or(checkout);
-		let dir = |var: &str, default: &str| match std::env::var(var) {
-			Ok(v) if !v.is_empty() => PathBuf::from(v),
-			_ => checkout.parent().map_or_else(|| PathBuf::from(default), |p| p.join(default)),
-		};
-		Self { backups: dir("STRISO_BACKUP_DIR", "backup"), releases: dir("STRISO_RELEASES_DIR", "firmware") }
+		let env = |var: &str| std::env::var(var).ok().filter(|v| !v.is_empty()).map(PathBuf::from);
+		let beside = beside_checkout(Path::new(env!("CARGO_MANIFEST_DIR")));
+		Self {
+			backups: env("STRISO_BACKUP_DIR").unwrap_or_else(|| beside.join("backup")),
+			releases: env("STRISO_RELEASES_DIR").unwrap_or_else(|| beside.join("firmware")),
+		}
 	}
+}
+
+/// The folder the checkout is in, from the tool's own folder (`<checkout>/tools/striso`): taken
+/// apart by its components, not canonicalized (on Windows that gives `\\?\D:\...`, which a
+/// path joined to it, or a shell, doesn't take).
+fn beside_checkout(manifest: &Path) -> PathBuf {
+	manifest.ancestors().nth(3).map_or_else(|| PathBuf::from(".."), Path::to_path_buf)
 }
 
 /// What to do when a flash went wrong: the bootloader is never written, so the board can always be
@@ -34,8 +40,8 @@ impl Folders {
 pub fn recovery(releases: &Path, msg: &str) -> String {
 	let bar = "!".repeat(72);
 	format!(
-		"\n{bar}\n!! {msg}\n!! The bootloader is untouched, so the board can always be recovered:\n!!   unplug, hold the square button, plug in, then run\n!!   striso flash {}/<official release>.uf2\n{bar}",
-		releases.display()
+		"\n{bar}\n!! {msg}\n!! The bootloader is untouched, so the board can always be recovered:\n!!   unplug, hold the square button, plug in, then run\n!!   striso flash {}\n{bar}",
+		releases.join("<official release>.uf2").display()
 	)
 }
 
@@ -128,9 +134,9 @@ pub fn flash(link: &mut dyn Link, path: &Path, do_backup: bool, folders: &Folder
 	}
 	let name = path.file_name().map_or("FIRMWARE.UF2".into(), |n| n.to_string_lossy().into_owned());
 	let _ = writeln!(out, "flashing {name} ({})", expected.as_deref().unwrap_or("no version in it"));
-	write_to_drive(&drive, &name, &data)?;
-	wait_reboot(link)?;
 	let fail = |msg: &str| recovery(&folders.releases, msg);
+	write_to_drive(&drive, &name, &data).map_err(|e| fail(&format!("THE IMAGE WASN'T WRITTEN TO THE DRIVE: {e}")))?;
+	wait_reboot(link).map_err(|_| fail("THE FLASHED FIRMWARE NEVER CAME UP ON USB (60 s): it may fault before its USB starts."))?;
 	// the console's reply: within 15 s of the board's return
 	let t0 = link.clock();
 	let mut got = None;
@@ -141,30 +147,39 @@ pub fn flash(link: &mut dyn Link, path: &Path, do_backup: bool, folders: &Folder
 			link.sleep(Duration::from_millis(200));
 		}
 	}
-	let Some(got) = got else { return Err(fail("FLASHED FIRMWARE IS NOT RESPONDING on the USB console.")) };
+	let Some(got) = got else {
+		// (a console another program holds, Striso Live's, answers nothing either: the reason says)
+		let why = link.connect().err().map_or(String::new(), |e| format!(" ({e})"));
+		return Err(fail(&format!("FLASHED FIRMWARE IS NOT RESPONDING on the USB console{why}.")));
+	};
 	let _ = writeln!(out, "running: {got}");
 	if let Some(e) = &expected
-		&& !e.contains(got.as_str())
-		&& !got.contains(e.as_str())
+		&& got != *e
 	{
 		return Err(fail(&format!("VERSION MISMATCH: expected {e}, board reports {got}")));
 	}
-	if let Ok(l) = board::load(link, 1.0) {
-		let _ = writeln!(out, "{}", board::load_line(&l));
-		if l.peak_pct() > 90.0 {
-			let _ = writeln!(out, "{}", fail("SYNTH IS OVERLOADED (>90% CPU): audio will glitch, flash a lighter build."));
-		}
+	health(link, out).map_err(|e| fail(&e))?;
+	Ok(())
+}
+
+/// The health check after a flash: the synth's load (under 90% at its peak) and the synth thread's
+/// stack (256 bytes or more never used), each read and printed; Err: what failed, or what couldn't
+/// be read.
+fn health(link: &mut dyn Link, out: &mut dyn std::io::Write) -> Result<(), String> {
+	let l = board::load(link, 1.0).map_err(|r| format!("NO LOAD READING from the board (StcL: {:?}).", r.trim()))?;
+	let _ = writeln!(out, "{}", board::load_line(&l));
+	if l.peak_pct() > 90.0 {
+		return Err("SYNTH IS OVERLOADED (>90% CPU): audio will glitch, flash a lighter build.".into());
 	}
 	// the stack check: ChibiOS fills stacks with 0x55, the 'unused' column counts untouched bytes
-	for line in link.command(b"I", SHORT).lines() {
-		let cols: Vec<&str> = line.split_whitespace().collect();
-		if cols.len() >= 8 && cols[cols.len() - 1] == "SYNTH" {
-			let unused: i64 = cols[3].parse().unwrap_or(0);
-			let _ = writeln!(out, "synth thread stack: {unused} bytes never used");
-			if unused < 256 {
-				return Err(fail(&format!("SYNTH THREAD STACK NEARLY FULL ({unused} bytes left): flash the official release.")));
-			}
-		}
+	let threads = link.command(b"I", SHORT);
+	let synth = threads.lines().map(|l| l.split_whitespace().collect::<Vec<_>>()).find(|c| c.len() >= 8 && c[c.len() - 1] == "SYNTH");
+	let Some(unused) = synth.and_then(|c| c[3].parse::<i64>().ok()) else {
+		return Err(format!("NO SYNTH THREAD in the board's thread list (StcI: {:?}).", threads.trim()));
+	};
+	let _ = writeln!(out, "synth thread stack: {unused} bytes never used");
+	if unused < 256 {
+		return Err(format!("SYNTH THREAD STACK NEARLY FULL ({unused} bytes left): flash the official release."));
 	}
 	Ok(())
 }
@@ -229,7 +244,7 @@ mod tests {
 
 	#[test]
 	fn a_backup_is_the_drive_and_its_parts() {
-		let tmp = crate::testing::TempDir::new("backup");
+		let tmp = tempfile::Builder::new().prefix("striso_cli_backup_").tempdir().unwrap();
 		let drive = tmp.path().join("drive");
 		std::fs::create_dir_all(&drive).unwrap();
 		let current: Vec<u8> = [
@@ -259,11 +274,23 @@ mod tests {
 
 	#[test]
 	fn the_recovery_names_the_releases() {
-		let r = recovery(Path::new("/x/firmware"), "VERSION MISMATCH");
+		let releases = Path::new("/x/firmware");
+		let r = recovery(releases, "VERSION MISMATCH");
+		let release = releases.join("<official release>.uf2");
 		assert!(
 			r.contains("!! VERSION MISMATCH")
 				&& r.contains("hold the square button")
-				&& r.contains("striso flash /x/firmware/<official release>.uf2")
+				&& r.contains(&format!("striso flash {}\n", release.display())),
+			"{r}"
 		);
+	}
+
+	#[test]
+	fn the_default_folders_are_beside_the_checkout_as_written() {
+		// (before: canonicalized, `\\?\D:\...` on Windows, which a path joined to it doesn't read)
+		let manifest = Path::new("/work").join("fw").join("tools").join("striso");
+		assert_eq!(beside_checkout(&manifest), Path::new("/work"));
+		let f = Folders::from_env();
+		assert!(!f.releases.to_string_lossy().starts_with(r"\\?\"), "{}", f.releases.display());
 	}
 }
