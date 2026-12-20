@@ -16,6 +16,24 @@ name = "analysis"
 version = "1.0.0"
 
 [[package]]
+name = "awva-component"
+version = "0.0.0"
+dependencies = [
+ "awva-dsp",
+]
+
+[[package]]
+name = "awva-dsp"
+version = "0.0.0"
+
+[[package]]
+name = "awva-package"
+version = "0.0.0"
+dependencies = [
+ "awva-component",
+]
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -414,7 +432,7 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 name = "striso"
 version = "1.0.0"
 dependencies = [
- "crc32fast",
+ "awva-package",
  "futures",
  "futures-timer",
  "nusb",

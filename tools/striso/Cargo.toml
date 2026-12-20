@@ -1,7 +1,8 @@
 # striso: the board tool (USB console, flashing and backups, the engine modules' install, the board
 # checks and recordings). The board's protocol and its USB console are Striso Live's crates
 # (striso-proto, striso-usb, striso-virtual), pinned to one commit of its repository: a bump is its
-# own change, with ci/local.sh on every OS.
+# own change, with ci/local.sh on every OS. The package format is awva's crate awva-package, from the
+# awva submodule (the commit the board's loader is built from).
 [package]
 name = "striso"
 version = "1.0.0"
@@ -20,10 +21,12 @@ path = "src/main.rs"
 striso-proto = { git = "https://github.com/aidin-foroughi/striso-live", rev = "1f2e338f62f1c8e97c7c5b5e3a05eb3a19bd1093" }
 striso-usb = { git = "https://github.com/aidin-foroughi/striso-live", rev = "1f2e338f62f1c8e97c7c5b5e3a05eb3a19bd1093" }
 striso-virtual = { git = "https://github.com/aidin-foroughi/striso-live", rev = "1f2e338f62f1c8e97c7c5b5e3a05eb3a19bd1093" }
+# the engine package's reader (awva's: the format's one implementation, nsc/package.h its C++ side),
+# from the awva the firmware pins (the submodule: one pin for the board's loader and this tool)
+awva-package = { path = "../../awva/rust/awva-package" }
 nusb = "0.2"
 futures = "0.3"
 futures-timer = "3"
-crc32fast = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
 regex = "1"
 

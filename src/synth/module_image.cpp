@@ -133,7 +133,7 @@ void hang() {
 // The stack check's budgets for a module's code (cmake/firmware_checks.cmake): never called, their
 // frames stand for what a module's call may take. On the synth thread: kStackSpare (a module's
 // measured stack_bytes is checked against it at its install and at boot). On the main thread at
-// boot: its nsc_entry, which only returns its constant component table (nsc_pack.py refuses
+// boot: its nsc_entry, which only returns its constant component table (awva-package refuses
 // anything else).
 static_assert(modules::kStackSpare == 3072, "module_audio_budget's frame is kStackSpare");
 extern "C" __attribute__((naked, used, noinline)) void module_audio_budget(void) {

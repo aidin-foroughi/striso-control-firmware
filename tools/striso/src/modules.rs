@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::Duration;
 
+use awva_package as pkg;
 use regex::Regex;
 use striso_proto::modules::{ModuleLine, ModuleSlot, SlotState, crc32, module_install_head, parse_module_line, parse_module_slot};
 use striso_proto::protocol::parse_voice_line;
@@ -23,12 +24,10 @@ use striso_proto::protocol::parse_voice_line;
 use crate::link::{Link, latin1};
 
 /// The board's image tag (armv7e-m, FPv5-D16, soft-float calling).
-pub const BOARD_TAG: &str = "armv7em-fpv5-d16-softfp";
+pub const BOARD_TAG: &str = pkg::BOARD_TAG;
 /// The order of the old image's voice list with every engine built in (strisy, then va ...
 /// clarinet), then reed and sine: slots 0..9 on an empty board.
 pub const DEFAULT_ORDER: [&str; 10] = ["va", "modal", "bowed", "wind", "ep", "brass", "accordion", "clarinet", "reed", "sine"];
-const MODULE_MAGIC: u32 = 0x4D43_534E;
-const PACKAGE_MAGIC: u32 = 0x5043_534E;
 
 /// What happens after a stopped install.
 pub const INSTALL_RECOVERY: &str = "recovery: nothing else was written. A slot whose install stopped lists as 'partial' (or 'disabled: ...') and is never run; the board keeps working with what it had. Fix the cause and run the same command again: it replaces a slot that holds the same engine and fills partial ones first.";
@@ -51,77 +50,51 @@ pub struct Package {
 	pub path: PathBuf,
 }
 
-fn u32_at(d: &[u8], o: usize) -> u32 {
-	u32::from_le_bytes([d[o], d[o + 1], d[o + 2], d[o + 3]])
-}
-
-fn crc(d: &[u8]) -> u32 {
-	crc32fast::hash(d)
-}
-
-/// A C string field (up to its first NUL).
-fn c_str(b: &[u8]) -> String {
-	latin1(b.split(|&c| c == 0).next().unwrap_or(&[]))
-}
-
-/// Reads and checks an engine package (nsc/package.h): its header and section table crcs, every
-/// section's crc, the module image for `tag` and its header. Err names what is wrong.
+/// Reads and checks an engine package with awva's package crate (the format's one reader, the
+/// board's checks in the board's words: nsc/package.h is its C++ side): the container and every
+/// section's crc, then the image for `tag`: its module header against the board (integrity, ABI,
+/// architecture, float ABI, entry, channels) and its relocation list. Err names what is wrong.
 pub fn read_package(path: &Path, tag: &str) -> Result<Package, String> {
 	let data = std::fs::read(path).map_err(|e| e.to_string())?;
 	parse_package(data, tag, path)
 }
 
 pub fn parse_package(data: Vec<u8>, tag: &str, path: &Path) -> Result<Package, String> {
-	if data.len() < 64 || u32_at(&data, 0) != PACKAGE_MAGIC {
-		return Err("not an engine package (no NSCP header)".into());
+	pkg::check_file(&data)?;
+	if pkg::find_section(&data, pkg::KIND_IMAGE, Some(tag)).is_none() {
+		return Err(format!("no image for this board ({tag})"));
 	}
-	if crc(&data[..60]) != u32_at(&data, 60) {
-		return Err("package header crc".into());
-	}
-	let abi = u32_at(&data, 8);
-	let (n, table, size, table_crc) =
-		(u32_at(&data, 16) as usize, u32_at(&data, 20) as usize, u32_at(&data, 24) as usize, u32_at(&data, 28));
-	if size != data.len() {
-		return Err(format!("the file has {} bytes, its header says {size}", data.len()));
-	}
-	if !(1..=32).contains(&n) || table + 48 * n > data.len() || crc(&data[table..table + 48 * n]) != table_crc {
-		return Err("section table".into());
-	}
-	let (mut image, mut manifest) = (None, None);
-	for i in 0..n {
-		let e = table + 48 * i;
-		let kind = u32_at(&data, e);
-		let stag = c_str(&data[e + 4..e + 36]);
-		let (off, sz, scrc) = (u32_at(&data, e + 36) as usize, u32_at(&data, e + 40) as usize, u32_at(&data, e + 44));
-		if off.checked_add(sz).is_none_or(|end| end > data.len()) || crc(&data[off..off + sz]) != scrc {
-			return Err(format!("section {i} ({stag}) crc"));
+	// the board's (or a virtual board's PC image: its tag is its arch); its own limits come with its
+	// slot listing (Stco), checked by the plan
+	let target = if tag == BOARD_TAG {
+		pkg::Target {
+			tag: tag.into(),
+			arch: "armv7em".into(),
+			fpu: "fpv5-d16".into(),
+			float_abi: "softfp".into(),
+			hot_max: u32::MAX,
+			stream_max: u32::MAX,
+			bulk_max: u32::MAX,
+			stack_max: u32::MAX,
+			voices: 1,
 		}
-		if kind == 2 && stag == tag {
-			image = Some((off, sz));
-		} else if kind == 1 {
-			manifest = serde_json::from_slice::<serde_json::Value>(&data[off..off + sz]).ok();
-		}
-	}
-	let Some((off, sz)) = image else { return Err(format!("no image for this board ({tag})")) };
-	let h = &data[off..off + sz.min(256)];
-	if h.len() < 256 || u32_at(h, 0) != MODULE_MAGIC || crc(&h[..252]) != u32_at(h, 252) {
-		return Err("module header".into());
-	}
-	let m_abi = u32_at(h, 8);
-	if m_abi != abi {
-		return Err(format!("its module says ABI {m_abi}, the package {abi}"));
-	}
-	let presets = manifest.as_ref().and_then(|m| m.get("presets")).and_then(|p| p.as_array()).map(Vec::len);
+	} else {
+		pkg::Target::pc(tag)
+	};
+	let (h, _) = pkg::image_for(&data, &target)?;
+	let presets = pkg::find_section(&data, pkg::KIND_MANIFEST, None)
+		.and_then(|m| serde_json::from_slice::<serde_json::Value>(m.of(&data)).ok())
+		.and_then(|m| m.get("presets").and_then(|p| p.as_array()).map(Vec::len));
 	Ok(Package {
-		id: c_str(&h[116..148]),
-		version: c_str(&h[212..244]),
-		abi: m_abi,
-		image_size: u32_at(h, 72),
-		stack: u32_at(h, 84),
-		hot: u32_at(h, 88),
-		stream: u32_at(h, 92),
-		bulk: u32_at(h, 96),
-		max_voices: u32_at(h, 100) as i32,
+		id: pkg::field_text(&h.id),
+		version: pkg::field_text(&h.version),
+		abi: h.abi,
+		image_size: h.image_size,
+		stack: h.stack_bytes,
+		hot: h.hot_bytes,
+		stream: h.stream_bytes,
+		bulk: h.bulk_bytes,
+		max_voices: h.max_voices,
 		presets,
 		bytes: data,
 		path: path.to_path_buf(),
@@ -632,42 +605,31 @@ pub mod tests {
 	use std::cell::RefCell;
 	use std::rc::Rc;
 
-	/// An engine package (nsc/package.h) with one image section for `tag`.
+	/// An engine package with one image section for `tag`, written by awva's package crate.
 	pub fn make_package(eid: &str, version: &str, abi: u32, image_size: u32, tag: &str) -> Vec<u8> {
-		let mut h = vec![0u8; 256];
-		h[0..4].copy_from_slice(&MODULE_MAGIC.to_le_bytes());
-		h[4..6].copy_from_slice(&1u16.to_le_bytes());
-		h[6..8].copy_from_slice(&256u16.to_le_bytes());
-		h[8..12].copy_from_slice(&abi.to_le_bytes());
-		for (k, v) in [image_size, 0, 1, 400, 4000, 0, 0].iter().enumerate() {
-			h[72 + 4 * k..76 + 4 * k].copy_from_slice(&v.to_le_bytes());
+		let mut h = pkg::ModuleHeader {
+			abi,
+			image_size,
+			entry_offset: 1,
+			stack_bytes: 400,
+			hot_bytes: 4000,
+			max_voices: 10,
+			channels: 1,
+			..Default::default()
+		};
+		for (f, v) in [
+			(&mut h.arch[..], "armv7em"),
+			(&mut h.fpu[..], "fpv5-d16"),
+			(&mut h.float_abi[..], "softfp"),
+			(&mut h.id[..], eid),
+			(&mut h.version[..], version),
+		] {
+			pkg::put_field(f, v).expect("fits");
 		}
-		h[100..104].copy_from_slice(&10i32.to_le_bytes());
-		h[116..116 + eid.len()].copy_from_slice(eid.as_bytes());
-		h[212..212 + version.len()].copy_from_slice(version.as_bytes());
-		let c = crc(&h[..252]);
-		h[252..256].copy_from_slice(&c.to_le_bytes());
-		let mut image = h;
-		image.extend((0..image_size).map(|i| (i.wrapping_mul(7) & 0xFF) as u8));
-		let (table_at, data_at) = (64u32, 64u32 + 48);
-		let mut sec = Vec::new();
-		sec.extend_from_slice(&2u32.to_le_bytes());
-		let mut t = [0u8; 32];
-		t[..tag.len()].copy_from_slice(tag.as_bytes());
-		sec.extend_from_slice(&t);
-		for v in [data_at, image.len() as u32, crc(&image)] {
-			sec.extend_from_slice(&v.to_le_bytes());
-		}
-		let mut head = vec![0u8; 64];
-		head[0..4].copy_from_slice(&PACKAGE_MAGIC.to_le_bytes());
-		head[4..6].copy_from_slice(&1u16.to_le_bytes());
-		head[6..8].copy_from_slice(&64u16.to_le_bytes());
-		for (k, v) in [abi, 0, 1, table_at, data_at + image.len() as u32, crc(&sec)].iter().enumerate() {
-			head[8 + 4 * k..12 + 4 * k].copy_from_slice(&v.to_le_bytes());
-		}
-		let c = crc(&head[..60]);
-		head[60..64].copy_from_slice(&c.to_le_bytes());
-		[head, sec, image].concat()
+		let image: Vec<u8> = (0..image_size).map(|i| (i.wrapping_mul(7) & 0xFF) as u8).collect();
+		let manifest = format!("{{\"format\": \"awva-package/2\", \"id\": \"{eid}\", \"presets\": []}}");
+		pkg::write_package(abi, 0, &[(pkg::KIND_MANIFEST, "manifest", manifest.as_bytes()), (pkg::KIND_IMAGE, tag, &h.seal(&image))])
+			.expect("a package")
 	}
 
 	#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -706,8 +668,9 @@ pub mod tests {
 		}
 
 		fn finish(&mut self) {
-			let h = &self.rx[112..112 + 256];
-			let (eid, ver, size) = (c_str(&h[116..148]), c_str(&h[212..244]), u32_at(h, 72));
+			let at = pkg::find_section(&self.rx, pkg::KIND_IMAGE, None).expect("an image").offset as usize;
+			let h = pkg::ModuleHeader::read(&self.rx[at..at + pkg::MODULE_HEADER]);
+			let (eid, ver, size) = (pkg::field_text(&h.id), pkg::field_text(&h.version), h.image_size);
 			if self.mode == Mode::EraseFailed {
 				self.out += "m write 0\r\nm err erase failed\r\n";
 				return;
@@ -741,7 +704,7 @@ pub mod tests {
 				self.rx.extend_from_slice(b);
 				let got = self.rx.len();
 				if got / 4096 != before / 4096 && got < self.need && self.mode != Mode::NoProgress {
-					let mut c = crc(&self.rx[..got]);
+					let mut c = pkg::crc32(0, &self.rx[..got]);
 					if self.mode == Mode::BadCrc && self.installs == 2 {
 						c ^= 1;
 					}
@@ -754,7 +717,7 @@ pub mod tests {
 				return Ok(());
 			}
 			if b.starts_with(b"Stcis") {
-				self.need = u32_at(b, 5) as usize;
+				self.need = pkg::rd32(b, 5) as usize;
 				self.rx.clear();
 				self.installs += 1;
 				self.out += "m begin ok armv7em-fpv5-d16-softfp 15\r\n";
@@ -1006,7 +969,7 @@ pub mod tests {
 			..Default::default()
 		};
 		let r = install_modules(&o, &mut || Err("no board in a dry run".into()), &mut Vec::new()).unwrap_err();
-		assert!(r.starts_with("REFUSED") && r.contains("modal.awvapkg: section 0"), "{r}");
+		assert!(r.starts_with("REFUSED") && r.contains("modal.awvapkg: section armv7em-fpv5-d16-softfp: crc"), "{r}");
 		std::fs::write(tmp.path().join("modal.awvapkg"), make_package("modal", "6e18fbb", 8, 20000, BOARD_TAG)).unwrap();
 		let mut out = Vec::new();
 		install_modules(&o, &mut || Err("no board in a dry run".into()), &mut out).unwrap();
@@ -1027,11 +990,12 @@ pub mod tests {
 		);
 		let mut short = d.clone();
 		short.pop();
-		assert!(parse_package(short, BOARD_TAG, Path::new("x")).unwrap_err().contains("its header says"));
+		assert!(parse_package(short, BOARD_TAG, Path::new("x")).unwrap_err().contains(", header says"));
 		let mut head = d.clone();
 		head[10] ^= 1;
 		assert_eq!(parse_package(head, BOARD_TAG, Path::new("x")).unwrap_err(), "package header crc");
-		assert!(parse_package(b"nothing".to_vec(), BOARD_TAG, Path::new("x")).unwrap_err().contains("no NSCP header"));
+		assert_eq!(parse_package(b"nothing".to_vec(), BOARD_TAG, Path::new("x")).unwrap_err(), "not a package (short)");
+		assert!(parse_package(make_package("va", "1", 7, 100, BOARD_TAG), BOARD_TAG, Path::new("x")).unwrap_err().starts_with("abi 7"));
 	}
 
 	#[test]

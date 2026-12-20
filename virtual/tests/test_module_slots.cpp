@@ -4,7 +4,7 @@
 // and rendering bit for bit as the same engine from another slot (the factory store's); and every refusal, with the firmware's
 // own words, before anything is erased (a damaged image too: it is received and checked before its
 // slot is erased, D4). The packages are the components' libraries as this PC's
-// image (virtual/tests/CMakeLists.txt, awva's component/tools/nsc_pack.py); the refusals use them re-signed
+// image (virtual/tests/CMakeLists.txt, awva's packager awva-package); the refusals use them re-signed
 // with one field changed (the checks would see nothing else).
 #include <algorithm>
 #include <chrono>

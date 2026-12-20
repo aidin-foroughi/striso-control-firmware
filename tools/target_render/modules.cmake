@@ -2,7 +2,7 @@
 # awva engine (Rust) built as a board module by cargo with its board target
 # (awva/rust/.cargo/config.toml), linked by tools/module/module.ld (non-PIC, linked at 0, no
 # writable data; its addresses Thumb-2 MOVW/MOVT pairs and words, which the loader relocates:
-# nsc/package.h), packaged (awva's component/tools/nsc_pack.py), then installed into a slot by the
+# nsc/package.h), packaged (awva's packager awva-package, rust/awva-package), then installed into a slot by the
 # firmware's installer, opened in place by its loader at boot and rendered on QEMU by
 # render_module.cpp. ctest -L target_module: each render must be its golden
 # (tests/golden/target_renders.txt, target.<engine>...), bit for bit: its PC render (Rust never
@@ -14,25 +14,17 @@
 #   target_modules         all of them (also part of target_renders)
 
 set(_mdir "${PROJECT_SOURCE_DIR}/tools/module")
-set(_pack "${AWVA_DIR}/component/tools/nsc_pack.py") # (the package format's, awva's)
+# the packager (awva's awva_package_tool: rust/awva-package, built by cargo with the modules' own
+# home in the build: a container's user may not write the image's)
+set(AWVA_CARGO_ENV "CARGO_HOME=${CMAKE_BINARY_DIR}/cargo-home")
+awva_package_tool()
 set(_mout "${CMAKE_BINARY_DIR}/modules")
 file(MAKE_DIRECTORY "${_mout}")
 
-# the version a module reports (nsc_desc.version): AWVA_MODULE_VERSION, else git describe of awva
-# (from inside Docker a worktree's submodule has no reachable .git: tools/build.sh-style callers
-# pass it)
-set(AWVA_MODULE_VERSION "" CACHE STRING "the modules' version (default: git describe of the awva submodule)")
-set(_mver "${AWVA_MODULE_VERSION}")
-if(NOT _mver)
-  find_package(Git QUIET)
-  if(GIT_FOUND)
-    execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${AWVA_DIR}" describe --always --dirty
-      OUTPUT_VARIABLE _mver OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-  endif()
-  if(NOT _mver)
-    set(_mver "unknown")
-  endif()
-endif()
+# the version a module reports (nsc_desc.version): awva's (its tools/commit.cmake: AWVA_VERSION when
+# given, as from inside Docker a worktree's submodule has no reachable .git; else git describe of
+# the awva submodule)
+awva_commit(_ _mver)
 
 set(_modules "")
 set(_module_engines "")
@@ -55,19 +47,20 @@ if(AWVA_RUST_ENGINES)
     # (cargo every build: it knows what changed; its own home in the build: a container's user may
     # not write the image's)
     add_custom_target(nsc_module_${v}
-      COMMAND "${CMAKE_COMMAND}" -E env "AWVA_VERSION=${_mver}" "CARGO_HOME=${CMAKE_BINARY_DIR}/cargo-home"
+      COMMAND "${CMAKE_COMMAND}" -E env "AWVA_VERSION=${_mver}" ${AWVA_CARGO_ENV}
               "${STRISO_CARGO}" rustc --quiet --release --locked --offline -p awva-${v} --target thumbv7em-none-eabi
               --features ${_features} --crate-type staticlib --target-dir "${_cargo}" -j 4
       COMMAND "${CMAKE_C_COMPILER}" ${_mcflags} -nostartfiles -nostdlib -static -Wl,-q -Wl,--gc-sections
               -Wl,--undefined=nsc_entry "-T${_mdir}/module.ld" -Wl,--no-warn-rwx-segments -o "${_mout}/${v}.elf"
               -Wl,--start-group "${_lib}" -Wl,--end-group
-      COMMAND "${Python3_EXECUTABLE}" "${_pack}" module "${_mout}/${v}.elf" "${_mout}/${v}.nscm"
-              --objdump "${CMAKE_OBJDUMP}" --stackcheck "${STRISO_STACKCHECK}" --nsc-h "${AWVA_DIR}/component/include/nsc/nsc.h"
+      COMMAND "${AWVA_PACKAGER}" module "${_mout}/${v}.elf" "${_mout}/${v}.nscm"
+              --objdump "${CMAKE_OBJDUMP}" --stackcheck "${STRISO_STACKCHECK}" --python "${Python3_EXECUTABLE}"
               --limits "${PROJECT_SOURCE_DIR}/src/synth/module_host.hpp"
-      COMMAND "${Python3_EXECUTABLE}" "${_pack}" package "${_mout}/${v}.awvapkg" --image "armv7em-fpv5-d16-softfp=${_mout}/${v}.nscm"
+      COMMAND "${AWVA_PACKAGER}" package "${_mout}/${v}.awvapkg" --image "armv7em-fpv5-d16-softfp=${_mout}/${v}.nscm"
       WORKING_DIRECTORY "${AWVA_DIR}/rust"
       BYPRODUCTS "${_lib}" "${_mout}/${v}.elf" "${_mout}/${v}.nscm" "${_mout}/${v}.awvapkg"
       COMMENT "the ${v} module (Rust)" VERBATIM)
+    add_dependencies(nsc_module_${v} awva_package_tool)
     list(APPEND _modules nsc_module_${v})
     list(APPEND _module_engines ${v})
   endforeach()
@@ -87,11 +80,11 @@ foreach(f init first later hang)
             -mword-relocations -ffunction-sections -fdata-sections "-I${AWVA_DIR}/component/include"
             -DFAULT_AT=${_fault_at} "-DFAULT_ID=\"fault_${f}\"" -nostartfiles -nostdlib -static -Wl,-q -Wl,--gc-sections
             -Wl,--undefined=nsc_entry "-T${_mdir}/module.ld" -Wl,--no-warn-rwx-segments -o "${_fe}" "${_fault_src}"
-    COMMAND "${Python3_EXECUTABLE}" "${_pack}" module "${_fe}" "${_mout}/fault_${f}.nscm"
-            --objdump "${CMAKE_OBJDUMP}" --stackcheck "${STRISO_STACKCHECK}" --nsc-h "${AWVA_DIR}/component/include/nsc/nsc.h"
+    COMMAND "${AWVA_PACKAGER}" module "${_fe}" "${_mout}/fault_${f}.nscm"
+            --objdump "${CMAKE_OBJDUMP}" --stackcheck "${STRISO_STACKCHECK}" --python "${Python3_EXECUTABLE}"
             --limits "${PROJECT_SOURCE_DIR}/src/synth/module_host.hpp"
-    COMMAND "${Python3_EXECUTABLE}" "${_pack}" package "${_mout}/fault_${f}.awvapkg" --image "armv7em-fpv5-d16-softfp=${_mout}/fault_${f}.nscm"
-    DEPENDS "${_fault_src}" "${_mdir}/module.ld" "${_pack}"
+    COMMAND "${AWVA_PACKAGER}" package "${_mout}/fault_${f}.awvapkg" --image "armv7em-fpv5-d16-softfp=${_mout}/fault_${f}.nscm"
+    DEPENDS "${_fault_src}" "${_mdir}/module.ld" awva_package_tool "${AWVA_PACKAGER}"
     BYPRODUCTS "${_fe}" "${_mout}/fault_${f}.nscm"
     COMMENT "the fault_${f} test module" VERBATIM)
   list(APPEND _fault_packages "${_mout}/fault_${f}.awvapkg")

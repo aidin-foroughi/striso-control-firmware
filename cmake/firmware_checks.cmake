@@ -112,7 +112,7 @@ set(_indirect
   # (nsc/nsc.h) on the synth thread only: the built-in ones' are the component shim's
   # (nsc::Shim<E>), a module's are budgeted (src/synth/module_image.cpp: module_audio_budget, the
   # board's kStackSpare). At boot the main thread calls each engine's entry: the built-ins', and a
-  # module's nsc_entry (nsc_pack.py: one constant returned), budgeted as module_entry_budget.
+  # module's nsc_entry (awva-package: one constant returned), budgeted as module_entry_budget.
   "--indirect=_ZL11synthThreadPv=_ZN3nsc4ShimI.*E(4init|4mode|10set_preset|14process_voices|9set_param|5param|13active_voices|11load_values)E.*,_ZL12retired_init.*,module_audio_budget"
   "--indirect=start_synth_thread=_Z14built_in_entryI.*,module_entry_budget"
   "--indirect=_ZN7modules8load_allEv=module_entry_budget"

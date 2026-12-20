@@ -46,7 +46,7 @@ if(APPLE)
 endif()
 
 # --- engine packages: how every loaded engine reaches the virtual board -------------------------
-# A package (awva's component/tools/nsc_pack.py, docs/packages.md there) with this PC's image, installed
+# A package (awva's packager awva-package, docs/packages.md there) with this PC's image, installed
 # into a slot (Stci) as Striso Live installs it, under the tag the virtual board takes
 # (board/module_store_host.cpp). The libraries are built with the board's MIDI sizes, as the
 # board's modules are (tools/target_render/modules.cmake), so they fit the board's arenas the
@@ -72,7 +72,7 @@ if(APPLE AND "arm64" IN_LIST CMAKE_OSX_ARCHITECTURES AND "x86_64" IN_LIST CMAKE_
   set(_ptags arm64-macos x86_64-macos)
 endif()
 set(_pkgdir "${CMAKE_CURRENT_BINARY_DIR}/packages")
-set(_pack "${AWVA_DIR}/component/tools/nsc_pack.py")
+awva_package_tool()
 set(_pkgs "")
 set(_board_midi ${STRISO_PACKAGE_MIDI})
 # packages/<name>.awvapkg from library target <target>; MANIFEST <json>: a fixture's own (nsc_manifest
@@ -92,7 +92,7 @@ function(_test_package name target)
   set(_host "")
   set(_images "")
   foreach(t IN LISTS _ptags)
-    list(APPEND _host COMMAND "${Python3_EXECUTABLE}" "${_pack}" host "$<TARGET_FILE:${target}>" "${_m}" ${t}
+    list(APPEND _host COMMAND "${AWVA_PACKAGER}" host "$<TARGET_FILE:${target}>" "${_m}" ${t}
             "${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}" "${_pkgdir}/${name}.${t}.nscm")
     list(APPEND _images --image "${t}=${_pkgdir}/${name}.${t}.nscm")
   endforeach()
@@ -100,9 +100,9 @@ function(_test_package name target)
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${_pkgdir}"
     COMMAND ${_mk}
     ${_host}
-    COMMAND "${Python3_EXECUTABLE}" "${_pack}" package "${_pkgdir}/${name}.awvapkg" ${_images}
+    COMMAND "${AWVA_PACKAGER}" package "${_pkgdir}/${name}.awvapkg" ${_images}
             --manifest "${_m}" --label "${name}" ${_pre}
-    DEPENDS ${target} nsc_manifest "${_pack}" ${A_MANIFEST} VERBATIM)
+    DEPENDS ${target} nsc_manifest awva_package_tool "${AWVA_PACKAGER}" ${A_MANIFEST} VERBATIM)
   set(_pkgs ${_pkgs} "${_pkgdir}/${name}.awvapkg" PARENT_SCOPE)
 endfunction()
 # the engines the board has as modules, in the order the board's install puts them into its slots
@@ -124,19 +124,19 @@ foreach(t IN LISTS _ptags)
   list(APPEND _all_images --image "${t}=${_pkgdir}/accordion.${t}.nscm")
 endforeach()
 add_custom_command(OUTPUT "${_pkgdir}/accordion_all.awvapkg"
-  COMMAND "${Python3_EXECUTABLE}" "${_pack}" host "$<TARGET_FILE:package_lib_accordion>" "${_pkgdir}/accordion.json" armv7em
+  COMMAND "${AWVA_PACKAGER}" host "$<TARGET_FILE:package_lib_accordion>" "${_pkgdir}/accordion.json" armv7em
           "stand-in" "${_pkgdir}/accordion_board.nscm"
-  COMMAND "${Python3_EXECUTABLE}" "${_pack}" package "${_pkgdir}/accordion_all.awvapkg" --label "accordion, every target"
+  COMMAND "${AWVA_PACKAGER}" package "${_pkgdir}/accordion_all.awvapkg" --label "accordion, every target"
           --image "armv7em-fpv5-d16-softfp=${_pkgdir}/accordion_board.nscm" ${_all_images}
           --manifest "${_pkgdir}/accordion.json" --presets "${AWVA_DIR}/presets/accordion"
-  DEPENDS "${_pkgdir}/accordion.awvapkg" "${_pack}" VERBATIM)
+  DEPENDS "${_pkgdir}/accordion.awvapkg" awva_package_tool "${AWVA_PACKAGER}" VERBATIM)
 list(APPEND _pkgs "${_pkgdir}/accordion_all.awvapkg")
 # a presets-only package (new presets for a built-in engine: no image, nothing for a slot)
 add_custom_command(OUTPUT "${_pkgdir}/bowed_presets.awvapkg"
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${_pkgdir}"
-  COMMAND "${Python3_EXECUTABLE}" "${_pack}" package "${_pkgdir}/bowed_presets.awvapkg" --engine bowed
+  COMMAND "${AWVA_PACKAGER}" package "${_pkgdir}/bowed_presets.awvapkg" --engine bowed
           --label "bowed presets" --presets "${AWVA_DIR}/presets/bowed"
-  DEPENDS "${_pack}" VERBATIM)
+  DEPENDS awva_package_tool "${AWVA_PACKAGER}" VERBATIM)
 list(APPEND _pkgs "${_pkgdir}/bowed_presets.awvapkg")
 # the fixtures under another id (fixtures/nsc_renamed.cpp: the base library's own code): modal2, a
 # modal no other engine shadows, for the preset tests; loadedva, the va's, for the voice-key tests
@@ -172,16 +172,16 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/fixture_junk.lib" "not a library")
 set(_junk_host "")
 set(_junk_images "")
 foreach(t IN LISTS _ptags)
-  list(APPEND _junk_host COMMAND "${Python3_EXECUTABLE}" "${_pack}" host "${CMAKE_CURRENT_BINARY_DIR}/fixture_junk.lib"
+  list(APPEND _junk_host COMMAND "${AWVA_PACKAGER}" host "${CMAKE_CURRENT_BINARY_DIR}/fixture_junk.lib"
        "${CMAKE_CURRENT_BINARY_DIR}/fixture_junk.json" ${t} "none" "${_pkgdir}/junk.${t}.nscm")
   list(APPEND _junk_images --image "${t}=${_pkgdir}/junk.${t}.nscm")
 endforeach()
 add_custom_command(OUTPUT "${_pkgdir}/junk.awvapkg"
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${_pkgdir}"
   ${_junk_host}
-  COMMAND "${Python3_EXECUTABLE}" "${_pack}" package "${_pkgdir}/junk.awvapkg" ${_junk_images}
+  COMMAND "${AWVA_PACKAGER}" package "${_pkgdir}/junk.awvapkg" ${_junk_images}
           --manifest "${CMAKE_CURRENT_BINARY_DIR}/fixture_junk.json"
-  DEPENDS "${_pack}" "${CMAKE_CURRENT_BINARY_DIR}/fixture_junk.json" VERBATIM) # (written when it changes: its ABI is nsc.h's)
+  DEPENDS awva_package_tool "${AWVA_PACKAGER}" "${CMAKE_CURRENT_BINARY_DIR}/fixture_junk.json" VERBATIM) # (written when it changes: its ABI is nsc.h's)
 list(APPEND _pkgs "${_pkgdir}/junk.awvapkg")
 _renamed(nsc_fixture_renamed package_lib_va loadedva "Loaded VA" ldva 0x103040)
 _test_package(loadedva nsc_fixture_renamed)

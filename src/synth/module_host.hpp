@@ -4,7 +4,7 @@
 // The limits are the synth's arenas (synth_strisy.cpp): every engine runs in them, the one built
 // in as every module (research/board_engine_modules.md §2.2, decision D2). The console reports them
 // (Stco's first line, "slot limits ..."), so a packager or a host reads them from the board
-// instead of copying them; awva's component/tools/nsc_pack.py --limits reads these lines in the
+// instead of copying them; awva's packager (awva-package module --limits) reads these lines in the
 // firmware's own module build (tools/target_render/modules.cmake): a module over them fails its
 // build. Every engine on the board is an embedded component (nsc/shim.h AWVA_COMPONENT_EMBEDDED: no
 // MIDI side, no preset files).
