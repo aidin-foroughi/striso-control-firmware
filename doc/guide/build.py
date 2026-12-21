@@ -13,8 +13,13 @@ Outputs (paths relative to the repository root):
   doc/strisoboard-settings.png   the same as a picture, for the README
 Intermediate HTML lands in doc/guide/build/ (git-ignored).
 
-Usage:  python doc/guide/build.py [--html-only]
+Usage:  python doc/guide/build.py [--html-only | --check]
+  --html-only  the tables checked, the HTML and the SVG written; no PDF
+  --check      writes nothing: the tables checked against the firmware, and the committed PDFs and
+               PNG checked to be of the pages this file makes now (doc/guide/pages.sha256, written
+               with them: the pages' hash, the version and date stamp left out). CI's host job.
 """
+import hashlib
 import math
 import os
 import re
@@ -49,7 +54,7 @@ BUTTON_NUMBER_MAP = [56, 51, 63, 58, 53, 65, 60, 55, 67, 62, 40, 35, 47, 42, 37,
                      46, 41, 36, 48, 43, 38, 50, 45, 23, 18, 30, 25, 20, 32, 27, 22, 17, 29, 24,
                      19, 31, 26, 21, 33, 28, 6, 1, 13, 8, 3, 15, 10, 5, 0, 12, 7, 2, 14, 9, 4, 16, 11]
 KEY_NUMBER = {bid: n for n, bid in enumerate(BUTTON_NUMBER_MAP)}
-MM_COL = 8.5                      # utils/dcompose.py: 8.5 mm per column of fifths
+MM_COL = 8.5                      # upstream's tools/utils/dcompose.py: 8.5 mm per column of fifths
 MM_SEMI = 4.5356 * 8.5 / 12       # an octave is 4.5356 columns high
 KEY_R = 7.0
 LETTERS = ['F', 'C', 'G', 'D', 'A', 'E', 'B']
@@ -727,8 +732,9 @@ flash drive and the indicator LED blinks red.</li>
 <p>The version on the board is in <span class="mono">INFO_FW.TXT</span>. An update doesn&rsquo;t touch the bootloader
 or your saved settings. To go back, copy an official release from <span class="mono">github.com/striso/striso-control-firmware</span>
 or your backup the same way.</p>
-<p>Fork firmware releases: <b>%s</b>. Build it yourself with <span class="mono">tools/build.sh</span> and install the engines with <span class="mono">striso install-modules</span> (the board tool, <span class="mono">tools/striso</span>);
-the README explains the toolchain.</p>
+<p>Fork firmware releases: <b>%s</b>. The engines other than strisy are modules: unzip a release&rsquo;s
+<span class="mono">striso_modules</span> zip and install them with <span class="mono">striso install-modules</span> (the board tool,
+<span class="mono">tools/striso</span>), or from Striso Live. To build it yourself, <span class="mono">tools/build.sh</span>; the README explains the toolchain.</p>
 ''' % (LIVE_URL, FORK_URL)
 
 
@@ -860,8 +866,17 @@ def html_doc(title, css, body):
             '<style>%s\n%s</style></head>\n<body>\n%s\n</body></html>\n' % (esc(title), CSS, css, body))
 
 
-def build_html():
-    os.makedirs(BUILD, exist_ok=True)
+PAGES_HASH = os.path.join(HERE, 'pages.sha256')
+
+
+def pages_hash(a5, card_html):
+    """The pages' and the card's hash, their version and date stamp left out (what the PDFs and
+    the PNG are printed from)."""
+    text = re.sub(r'from firmware <span class="mono">[^<]*</span> on [0-9-]+\.', 'from firmware <version> on <date>.', a5 + card_html)
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()
+
+
+def build_html(write=True):
     pages = [render_page(i + 1, fn()).replace('href="logo.svg"', 'href="../logo.svg"') for i, fn in enumerate(PAGES)]
     a5 = html_doc('Striso quick start guide (fork firmware)', A5_CSS, '\n'.join(pages))
     # booklet imposition: 8 pages on 2 sheets, printed double sided (flip on the short edge)
@@ -874,6 +889,9 @@ def build_html():
     card = card_svg(260, standalone=True, title='Settings', subtitle='expressive synth fork firmware').replace('href="logo.svg"', 'href="../logo.svg"')
     card_html = html_doc('Striso settings card', '@page { size: auto; margin: 0 }\nbody { background: #fff; }\n.card { display:block; }',
                          card.replace('width="260mm"', 'width="1600px"').replace('height="%smm"' % f(260 * 162 / 185), ''))
+    if not write:
+        return pages_hash(a5, card_html)
+    os.makedirs(BUILD, exist_ok=True)
     for name, text in (('a5.html', a5), ('a4.html', a4), ('card.html', card_html)):
         with open(os.path.join(BUILD, name), 'w', encoding='utf-8', newline='\n') as fh:
             fh.write(text)
@@ -888,7 +906,7 @@ def build_html():
                      m.group(1), m.group(2), m.group(3), m.group(4), logo_vb, logo_path), svg)
     with open(os.path.join(DOC, 'strisoboard-settings.svg'), 'w', encoding='utf-8', newline='\n') as fh:
         fh.write(svg + '\n')
-    return a5, a4
+    return pages_hash(a5, card_html)
 
 
 def verify_against_firmware():
@@ -1020,7 +1038,16 @@ def build_pdfs():
 
 if __name__ == '__main__':
     verify_against_firmware()
-    build_html()
+    if '--check' in sys.argv:
+        want = open(PAGES_HASH).read().strip() if os.path.exists(PAGES_HASH) else '(none)'
+        if build_html(write=False) != want:
+            sys.exit('doc/quick_start_guide*.pdf and doc/strisoboard-settings.png are not of the pages build.py makes '
+                     'now (doc/guide/pages.sha256): run python doc/guide/build.py (it needs Edge) and commit them')
+        print('the guide\'s PDFs and PNG are of the pages build.py makes now')
+        sys.exit(0)
+    h = build_html()
     print('wrote', os.path.relpath(os.path.join(DOC, 'strisoboard-settings.svg'), REPO), 'and', os.path.relpath(BUILD, REPO))
     if '--html-only' not in sys.argv:
         build_pdfs()
+        with open(PAGES_HASH, 'w', newline='\n') as fh:
+            fh.write(h + '\n')

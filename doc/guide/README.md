@@ -27,6 +27,11 @@ Needs Python 3 (standard library only) and Microsoft Edge, which prints the page
 (`msedge --headless --print-to-pdf`). Any Chromium works: set `EDGE=<path to the executable>` if it
 is not found. `--html-only` writes the HTML and the SVG without printing.
 
+With the PDFs it writes `pages.sha256`, the hash of the pages they were printed from (the version and
+date stamp left out). `--check` writes nothing: it checks the tables against the firmware and that
+hash against the pages it makes now. CI's host job runs it, so a change to a settings key, a voice,
+a preset or the guide's text fails CI until the PDFs are made again and committed.
+
 Intermediate files go to `doc/guide/build/` (git-ignored): `a5.html`, `a4.html` (the imposition)
 and `card.html`. Open `a5.html` in a browser to check a change quickly; it shows the pages as
 148 × 210 mm boxes.
