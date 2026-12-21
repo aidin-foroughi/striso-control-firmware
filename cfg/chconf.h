@@ -759,8 +759,13 @@
  * thread that grows its stack into them faults at once (MemManage: module_fault_cm7.cpp; a module
  * running then is blamed) instead of writing past its stack. THD_WORKING_AREA adds the 32 bytes
  * (aligned to 32) on top of a thread's size; main's are added to the process stack
- * (cmake/StrisoFirmware.cmake). A frame that jumps the 32 bytes in one step isn't caught: the
- * stack check of the build (app_threads.h) stays the first guard. Needs CH_DBG_ENABLE_STACK_CHECK.
+ * (cmake/StrisoFirmware.cmake). A frame that jumps the 32 bytes in one step isn't caught: it
+ * writes into whatever lies below the stack, in RAM (the synth thread's: ram5, beside the engine's
+ * hot arena, fx_hot and the main and process stacks), without a fault. For the firmware's own code
+ * the stack check of the build (app_threads.h) is the guard; for a module it is only the header's
+ * stack_bytes (awva-package's static measure, checked against kStackSpare at install), which the
+ * board takes on trust: a module that grows past it in one large frame is not caught here.
+ * Needs CH_DBG_ENABLE_STACK_CHECK.
  */
 #define PORT_ENABLE_GUARD_PAGES             TRUE
 

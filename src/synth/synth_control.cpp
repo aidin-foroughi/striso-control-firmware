@@ -1202,8 +1202,12 @@ class Instrument {
         }
 
 #ifdef USE_INTERNAL_SYNTH
-        // a new note on voice v: its starts goes up by 1, after its controls (the synth thread sees
-        // the new count with the new note's pitch and pressure, never with the old note's)
+        // a new note on voice v: its starts goes up by 1, after its controls. The synth thread reads
+        // controls_vc plainly (process_voices), so the release orders nothing on its side: it is a
+        // compiler barrier here, keeping the store after the controls' stores. What makes the synth
+        // thread see the new count with the new note's pitch and pressure, never with the old note's,
+        // is the one core and the priorities: the synth thread (NORMALPRIO + 2) preempts this one
+        // between whole stores, and never runs in the middle of one.
         void count_start(int v) {
             std::atomic_ref<uint32_t> n(*synth_interface->starts[v]);
             n.store(n.load(std::memory_order_relaxed) + 1u, std::memory_order_release);
