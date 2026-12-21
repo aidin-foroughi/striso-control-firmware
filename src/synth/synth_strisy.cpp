@@ -221,10 +221,10 @@ static int engine_of_slot(int slot) {
 // the gates follow from them (a key is held while it has pressure) and the running engine gets them.
 static awva::NoteControls controls_vc[VOICECOUNT];
 static awva::InstrumentControls controls_g;
-static volatile int voice_request = 0; // entry to switch to, set by synth_select_voice()
-static volatile int fresh_entry = -1;  // synth_open_voice: this entry from its preset, its live edits forgotten
-static int voice_current = -1;         // entry running in the synth thread
-static volatile int engine_live = -1;  // the engine whose instance the arenas hold, -1 during a switch (or none)
+static volatile int voice_request = 0;  // entry to switch to, set by synth_select_voice()
+static volatile int fresh_entry = -1;   // synth_open_voice: this entry from its preset, its live edits forgotten
+static volatile int voice_current = -1; // entry running in the synth thread
+static volatile int engine_live = -1;   // the engine whose instance the arenas hold, -1 during a switch (or none)
 
 // The running engine's parameter values and its active voices as the synth thread last read them
 // (after anything changed them: a switch, a preset, a write). The main thread reads these, never
@@ -528,8 +528,12 @@ static void synthThread(void* arg) { // THE SYNTH THREAD
 		chEvtWaitOne(1);
 		rtcnt_t t_start = chSysGetRealtimeCounterX();
 
+		// The engine arenas are borrowed for flash writes. param_now stays
+		// intact until we read back the first block after the hold.
+		static int resume_entry = -1;
 		if (hold_request) {
 			if (!held) {
+				resume_entry = engine_live >= 0 ? voice_current : -1;
 				if (voice_current >= 0 && engine_live >= 0) keep_edits(voice_current, engine_live);
 				engine_live = -1;
 				param_now_engine = -1;
@@ -567,8 +571,13 @@ static void synthThread(void* arg) { // THE SYNTH THREAD
 				} else if (fresh) {
 					forget_edits(req);
 				} else {
+					if (req == resume_entry && engine_live >= 0 && engine_param_count(engine_live) > 0) {
+						const ModuleCall call(engine_live);
+						(void)component(engine_live).load_values(engine_hot.bytes, param_now, engine_param_count(engine_live));
+					}
 					restore_edits(req, entries[req].engine);
 				}
+				resume_entry = -1;
 				if (fresh) fresh_entry = -1;
 			}
 			const bool written = apply_params(entries[voice_current].engine);
@@ -746,10 +755,26 @@ int synth_select_voice(int n) {
 	return 1;
 }
 
+// Console only. The synth thread outranks this thread and drains writes
+// before publishing its snapshot. Wait here, never in the audio callback.
+static bool edits_applied() {
+	for (int i = 0; i < 100; i++) {
+		if (param_tail == param_head && !load_pending && fresh_entry < 0 && voice_request == voice_current) return true;
+		if (!pThreadDSP) return false;
+		chThdSleepMilliseconds(1);
+	}
+	return false;
+}
+
 int synth_open_voice(int n) {
-	if (n < 0 || n >= num_entries) return 0;
-	fresh_entry = n; // (before the request: the synth thread sees both at once)
-	return synth_select_voice(n);
+	if (n < 0 || n >= num_entries || retired(entries[n].engine)) return 0;
+	if (param_head != param_tail && !edits_applied()) return 0;
+	chSysLock();
+	load_pending = 0;
+	fresh_entry = n;
+	const int ok = synth_select_voice(n);
+	chSysUnlock();
+	return ok;
 }
 
 // the engine number of the engine with this id (its first entry's), -1: not in the voice list
@@ -930,12 +955,13 @@ int synth_param_set(int target, int index, float value) {
 namespace synth_presets {
 
 uint16_t factory_id(int n) {
-	if (n < 0 || n >= num_entries) return 0;
+	if (n < 0 || n >= num_entries || retired(entries[n].engine)) return 0;
 	const int slot = engines[entries[n].engine].slot; // (-1: built in)
 	return static_cast<uint16_t>(kFactory + 256 * (slot + 1) + (entries[n].preset > 0 ? entries[n].preset : 0));
 }
 
 int entry_of(uint16_t id) {
+	if (id < kFactory) return -1;
 	for (int n = 0; n < num_entries; n++)
 		if (factory_id(n) == id) return n;
 	return -1;
@@ -943,7 +969,7 @@ int entry_of(uint16_t id) {
 
 [[nodiscard]] static int first_entry(const char* engine) {
 	for (int n = 0; n < num_entries; n++)
-		if (same_name(entries[n].engine_name, engine)) return n;
+		if (!retired(entries[n].engine) && same_name(entries[n].engine_name, engine)) return n;
 	return -1;
 }
 
@@ -963,7 +989,7 @@ const char* factory_text(uint16_t id) {
 }
 
 bool save(int n, awva::preset::Preset& p) {
-	if (n < 0 || n >= num_entries) return false;
+	if (n < 0 || n >= num_entries || !edits_applied() || n != voice_current || retired(entries[n].engine)) return false;
 	const VoiceEntry& en = entries[n];
 	const int k = en.engine;
 	if (k != param_now_engine) return false; // (a switch under way: no values to read yet)
@@ -995,7 +1021,7 @@ int load(const awva::preset::Preset& p, awva::preset::Resolved& r, int* entry) {
 		r.refused = true;
 		return -1;
 	}
-	if (load_pending) return -2;
+	if (load_pending || (param_head != param_tail && !edits_applied())) return -2;
 	const int k = entries[n].engine;
 	const int count = engine_param_count(k);
 	if (count > LOAD_PARAMS) {
@@ -1011,11 +1037,14 @@ int load(const awva::preset::Preset& p, awva::preset::Resolved& r, int* entry) {
 	load_count = count;
 	num_loaded_heroes = 0;
 	for (int i = 0; i < p.num_heroes && i < awva::preset::MAX_HEROES; i++) loaded_heroes[num_loaded_heroes++] = p.heroes[i];
+	chSysLock();
+	fresh_entry = -1;
 	loaded_entry = n;
 	load_entry = n;
 	std::atomic_thread_fence(std::memory_order_seq_cst); // (the values before the flag the synth thread reads first)
 	load_pending = 1;
 	voice_request = n;
+	chSysUnlock();
 	*entry = n;
 	return 0;
 }

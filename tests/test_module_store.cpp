@@ -273,3 +273,18 @@ TEST_CASE("a slot's image crc is checked once until the slot is written") {
 	CHECK(state(f, 4) == SlotState::ok);
 	CHECK(f.read_bytes >= static_cast<long>(kImage));
 }
+
+TEST_CASE("an unreadable padding word in a healthy neighbour blocks erasure before touching flash") {
+	Flash f = sector_of_three();
+	f.ecc.insert({5, 1024});
+	REQUIRE(state(f, 5) == SlotState::ok);
+	const auto before = f.mem;
+	Guard g;
+	const auto e = modules::erase_slot(f, 4, g, kTarget);
+	CHECK_FALSE(e.erased);
+	CHECK(e.lost == 0);
+	CHECK(f.erases == 0);
+	CHECK(f.mem == before);
+	CHECK(g.retired.empty());
+	CHECK(g.releases == 1);
+}

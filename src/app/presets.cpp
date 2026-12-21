@@ -93,29 +93,26 @@ void rest(BaseSequentialStream* out, const char* s, bool title = false) {
 	}
 }
 
-// a text's lines, its line ends as the console's (\r\n); false if a chunk didn't read
-template <class Read> bool print_text(BaseSequentialStream* out, uint32_t len, Read read) {
-	char buf[preset_store::kWord];
+// Count the exported LF text, including a final LF only if present in storage.
+// The console always frames lines with CRLF, even the last unterminated one.
+void print_text(BaseSequentialStream* out, uint16_t id, const char* data, uint32_t len) {
+	uint32_t bytes = 0;
+	for (uint32_t i = 0; i < len; i++)
+		if (data[i] != '\r') bytes++;
+	chprintf(out, "j %u %lu\r\n", static_cast<unsigned>(id), static_cast<unsigned long>(bytes));
 	bool open_line = false;
-	for (uint32_t pos = 0; pos < len; pos += sizeof buf) {
-		const uint32_t n = len - pos < sizeof buf ? len - pos : static_cast<uint32_t>(sizeof buf);
-		if (!read(pos, buf, n)) {
-			if (open_line) chprintf(out, "\r\n");
-			return false;
-		}
-		for (uint32_t i = 0; i < n; i++) {
-			if (buf[i] == '\r') continue;
-			if (buf[i] == '\n') {
-				chprintf(out, "\r\n");
-				open_line = false;
-			} else {
-				chprintf(out, "%c", buf[i]);
-				open_line = true;
-			}
+	for (uint32_t i = 0; i < len; i++) {
+		if (data[i] == '\r') continue;
+		if (data[i] == '\n') {
+			chprintf(out, "\r\n");
+			open_line = false;
+		} else {
+			chprintf(out, "%c", data[i]);
+			open_line = true;
 		}
 	}
 	if (open_line) chprintf(out, "\r\n");
-	return true;
+	chprintf(out, "j end\r\n");
 }
 
 // a save's bytes: {"title": ..., "description": ...} (other keys skipped), into p
@@ -207,7 +204,9 @@ void presets_list(void* chp) {
 	for (int n = 0; n < synth_num_voices(); n++) {
 		const char* pname = nullptr;
 		const char* engine = synth_voice_name(n, &pname);
-		chprintf(out, "J %u ", static_cast<unsigned>(synth_presets::factory_id(n)));
+		const uint16_t id = synth_presets::factory_id(n);
+		if (!id) continue; // retired voice numbers are silent placeholders
+		chprintf(out, "J %u ", static_cast<unsigned>(id));
 		word(out, engine);
 		chprintf(out, " - ");
 		rest(out, pname ? pname : engine, true);
@@ -247,13 +246,7 @@ void presets_print(void* chp, uint16_t id) {
 			chprintf(out, known ? "j err no text %u\r\n" : "j err no preset %u\r\n", static_cast<unsigned>(id));
 			return;
 		}
-		const uint32_t len = static_cast<uint32_t>(std::strlen(f));
-		chprintf(out, "j %u %lu\r\n", static_cast<unsigned>(id), static_cast<unsigned long>(len));
-		(void)print_text(out, len, [f](uint32_t pos, char* buf, uint32_t n) {
-			std::memcpy(buf, f + pos, n);
-			return true;
-		});
-		chprintf(out, "j end\r\n");
+		print_text(out, id, f, static_cast<uint32_t>(std::strlen(f)));
 		return;
 	}
 	if (!StoreFlash::kOn) {
@@ -265,9 +258,11 @@ void presets_print(void* chp, uint16_t id) {
 		chprintf(out, "j err no preset %u\r\n", static_cast<unsigned>(id));
 		return;
 	}
-	chprintf(out, "j %u %lu\r\n", static_cast<unsigned>(id), static_cast<unsigned long>(e->len));
-	const bool ok = print_text(out, e->len, [e](uint32_t pos, char* buf, uint32_t n) { return store.read_text(*e, pos, buf, n); });
-	chprintf(out, ok ? "j end\r\n" : "j err unreadable\r\n");
+	if (!store.read_text(*e, 0, text, e->len)) {
+		chprintf(out, "j err unreadable\r\n");
+		return;
+	}
+	print_text(out, id, text, e->len);
 }
 
 uint32_t presets_write_begin(void* chp, uint8_t kind, uint32_t len) {

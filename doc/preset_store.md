@@ -51,12 +51,13 @@ The sector in use is the one with a valid header (magic, format and CRC) and the
 
 ### Mount
 
-The board reads the store at boot (`presets_init`), and nothing is written. It scans the active sector's records up to the first erased word:
+The board reads the store at boot (`presets_init`), and nothing is written. It scans the active sector's records up to the erased tail.
 
 - a record with a valid header and text CRC enters the index (id → offset, length);
 - an "erased" record removes its id from the index;
 - a record whose text CRC fails is skipped (a power cut during its text);
-- a record header that doesn't read, or doesn't check, ends the scan. The store is then marked **dirty**, which means no more appends there: the next write compacts first.
+- a torn header at the end marks the sector **dirty**. The next write compacts first.
+- a damaged header followed by programmed words makes the store **read-only**. The scan checks later words for valid records and deletions. Adding, deleting or compacting from an incomplete index could reuse an ID or discard a later preset, so these operations return a flash error.
 
 The index is 128 entries in RAM (1.5 KB). The texts stay in flash.
 

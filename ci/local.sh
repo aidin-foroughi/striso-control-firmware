@@ -28,7 +28,8 @@ ci_changed() { # <job> <base>: the commit changes what the job builds, checks or
   case "$1" in
   lint) ci_diff "$2" . ;; # (every file's mode and line endings)
   firmware) ci_diff "$2" "${rest[@]}" ':!virtual' || ci_diff "$2" ci/firmware.sh ci/image.sh "${shared[@]}" ;;
-  host*) ci_diff "$2" "${rest[@]}" || ci_diff "$2" ci/host.sh ci/image.sh "${shared[@]}" ;;
+  host*) ci_diff "$2" "${rest[@]}" || ci_diff "$2" ci/host.sh ci/image.sh "${shared[@]}" ||
+    { [ "$1" = host ] && ci_diff "$2" doc/guide doc/quick_start_guide{,_a5}.pdf doc/strisoboard-settings.{png,svg}; } ;;
   virtual-*) ci_diff "$2" "${rest[@]}" ':!tools/build-env' || ci_diff "$2" ci/virtual.sh "${shared[@]}" ;;
   esac
 }

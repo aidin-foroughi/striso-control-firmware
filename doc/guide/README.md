@@ -27,10 +27,11 @@ Needs Python 3 (standard library only) and Microsoft Edge, which prints the page
 (`msedge --headless --print-to-pdf`). Any Chromium works: set `EDGE=<path to the executable>` if it
 is not found. `--html-only` writes the HTML and the SVG without printing.
 
-With the PDFs it writes `pages.sha256`, the hash of the pages they were printed from (the version and
-date stamp left out). `--check` writes nothing: it checks the tables against the firmware and that
-hash against the pages it makes now. CI's host job runs it, so a change to a settings key, a voice,
-a preset or the guide's text fails CI until the PDFs are made again and committed.
+The full build writes `pages.sha256` with a hash of the print inputs (including the font, logo and
+booklet layout, excluding the version and date stamp) and a separate hash of each output file.
+CI's host job runs `--check`, which compares the tables with the firmware and verifies both the
+inputs and the four files against that manifest without running Edge. After a change, rebuild
+and commit the updated guide files and manifest together.
 
 Intermediate files go to `doc/guide/build/` (git-ignored): `a5.html`, `a4.html` (the imposition)
 and `card.html`. Open `a5.html` in a browser to check a change quickly; it shows the pages as
@@ -61,7 +62,7 @@ at once; the script then waits for the file to appear (it can take half a minute
 
 1. Cover: the board with note names and the control buttons.
 2. Thank you, Piers; about this fork; getting started.
-3. The sounds: the nine engines, the voice and preset table.
+3. The sounds, with the factory engines and their presets.
 4. Settings: switch and dial keys, the LED value scale, nudge and circle, choosing voices and presets.
 5. The settings card.
 6. Presets, tuning, transposing, reset and factory settings.

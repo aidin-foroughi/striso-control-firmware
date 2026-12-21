@@ -137,28 +137,35 @@ public:
 		for (int s = 0; s < kSlots; s++) {
 			Slot& x = slots_[static_cast<std::size_t>(s)];
 			const Slot& f = factory.slot(s);
+			assigned_[s] = false;
+			for (char part : kParts)
+				if (user.text(config_key(s, part))) assigned_[s] = true;
 			read_text(user, f.engine, config_key(s, 'a'), config_key(s, 'b'), x.engine);
 			read_text(user, f.preset, config_key(s, 'p'), config_key(s, 'q'), x.preset);
 			if (x.empty()) x.preset[0] = '\0';
 		}
 	}
 	// an engine (and a preset of it, nullptr or "": its first) on slot s; false if a text doesn't fit
-	bool set(int s, const char* engine, const char* preset) {
+	bool set(int s, const char* engine, const char* preset, bool assigned = true) {
 		if (s < 0 || s >= kSlots || engine == nullptr || engine[0] == '\0' || !fits(engine) || !fits(preset)) return false;
 		Slot& x = slots_[static_cast<std::size_t>(s)];
+		assigned_[s] = assigned;
 		copy_text(x.engine, engine);
 		copy_text(x.preset, preset);
 		return true;
 	}
 	void clear(int s) {
 		if (s < 0 || s >= kSlots) return;
+		assigned_[s] = true;
 		slots_[static_cast<std::size_t>(s)] = Slot{};
 	}
 	// slot s as the factory layout has it
 	void restore(int s, const Map& factory) {
 		if (s < 0 || s >= kSlots) return;
+		assigned_[s] = false;
 		slots_[static_cast<std::size_t>(s)] = factory.slot(s);
 	}
+	[[nodiscard]] bool assigned(int s) const { return assigned_[s]; }
 	[[nodiscard]] const Slot& slot(int s) const { return slots_[static_cast<std::size_t>(s)]; }
 
 	// FNV-1a of every slot (the state counter's: a change of the map is a change)
@@ -166,10 +173,12 @@ public:
 		uint32_t h = 2166136261u;
 		for (const Slot& x : slots_)
 			for (std::size_t i = 0; i < sizeof x; i++) h = (h ^ static_cast<uint8_t>(reinterpret_cast<const char*>(&x)[i])) * 16777619u;
+		for (bool assigned : assigned_) h = (h ^ static_cast<uint32_t>(assigned)) * 16777619u;
 		return h;
 	}
 
 private:
+	bool assigned_[kSlots]{};
 	std::array<Slot, kSlots> slots_{};
 };
 
@@ -212,7 +221,7 @@ Map factory(const VoiceList& list) {
 	for (int n = 0; n < list.count() && next < kFactoryOrder.size(); n++) {
 		const char* e = list.engine(n);
 		if (n > 0 && same(list.engine(n - 1), e)) continue; // (an engine's entries are consecutive)
-		if (m.set(slot_of(kFactoryOrder[next]), e, nullptr)) next++;
+		if (m.set(slot_of(kFactoryOrder[next]), e, nullptr, false)) next++;
 	}
 	return m;
 }
@@ -263,7 +272,11 @@ inline std::optional<Edit> edit_of(const Map& map, const settings::ConfigTable& 
 	const std::array<char, 8> dv = value_of(p < 2 ? f.engine : f.preset, static_cast<int>(p % 2));
 	const std::string_view d = settings::trimmed(std::string_view(dv.data(), 8));
 	const auto u = user.text(key);
-	if (w == d) return u ? std::optional<Edit>(Edit::restore) : std::nullopt;
+	// A user assignment owns the id even when it matches today's layout.
+	// Pin the continuation too when an eight-character prefix could inherit
+	// a suffix from a different factory engine after a module change.
+	const bool required = p == 0 || (p == 1 && std::strlen(x.engine) >= 8);
+	if (!map.assigned(s) || (w == d && w.empty() && !required)) return u ? std::optional<Edit>(Edit::restore) : std::nullopt;
 	if (!u || *u != w) return w.empty() ? Edit::blank : Edit::set;
 	return std::nullopt;
 }

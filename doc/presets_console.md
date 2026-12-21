@@ -56,9 +56,9 @@ j <id> <bytes>
 j end
 ```
 
-This works for the built-in engine's **factory presets** too: their texts are compiled into the firmware. An engine loaded at run time (an engine package's, installed into a slot) keeps its preset files in its package, not in the slot, so its factory presets answer `j err no text <id>` (a host reads them from the package). A user preset's text is exactly what was stored.
+This works for the built-in engine's **factory presets** too: their texts are compiled into the firmware. An engine loaded at run time (an engine package's, installed into a slot) keeps its preset files in its package, not in the slot, so its factory presets answer `j err no text <id>` (a host reads them from the package). User presets are exported with LF line endings, including texts uploaded with CRLF.
 
-`\n` is sent as `\r\n`. A host gets the original bytes back by joining the lines with `\n`, plus a final `\n` when the text had one (`<bytes>` tells you).
+`\n` is sent as `\r\n`. The byte count excludes carriage returns. A host reconstructs the exported text by joining the lines with `\n`, plus a final `\n` when the text had one (`<bytes>` tells you).
 
 Errors:
 

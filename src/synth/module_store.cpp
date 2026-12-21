@@ -186,6 +186,9 @@ __attribute__((noinline)) Erased erase_staged(Storage& s, int slot, EraseGuard& 
 	for (int k = first; k < first + per; k++) {
 		if (k == slot) continue;
 		kept[k] = s.read(k, 0, at, S);
+		// A bad padding word can make the whole-slot read fail while the image is
+		// still valid. Never erase a sector containing a live, unstaged neighbour.
+		if (!kept[k] && inspect(s, k, t).state == SlotState::ok) return {};
 		at += S;
 	}
 	// (the store's buffer: what matters of it kept) a module's header: ok, or disabled with one

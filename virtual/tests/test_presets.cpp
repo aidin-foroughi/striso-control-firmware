@@ -154,6 +154,22 @@ TEST_CASE("presets: StcJ lists every voice as a factory preset, then the store's
 	CHECK(lines(b.cmd("O" + le16(5))) == std::vector<std::string>{"O err no preset 5"});
 }
 
+TEST_CASE("presets: the exported byte count describes LF text even for a CRLF upload") {
+	vt::Board b;
+	const std::string text = file("va/01-pad.preset.json");
+	std::string windows;
+	for (const char c : text) {
+		if (c == '\n') windows += '\r';
+		windows += c;
+	}
+	REQUIRE(windows.size() > text.size());
+	REQUIRE(lines(b.send(upload(1, windows), vt::kUploadMs)) == std::vector<std::string>{"F ok 1"});
+	const auto back = lines(b.cmd("j" + le16(1), 60));
+	REQUIRE(back.size() >= 3);
+	CHECK(back.front() == "j 1 " + std::to_string(text.size()));
+	CHECK(back.back() == "j end");
+}
+
 TEST_CASE("presets: a factory preset file uploaded and opened is its factory voice, values and sound") {
 	for (const auto& [engine, rel, title] : {std::tuple{"va", "va/01-pad.preset.json", "pad"}, std::tuple{"wind", "wind/03-alto-sax.preset.json", "alto sax"},
 	         std::tuple{"modal", "modal/05-wine-glass.preset.json", "wine glass"}, std::tuple{"accordion", "accordion/04-musette.preset.json", "musette"}}) {
@@ -484,6 +500,24 @@ TEST_CASE("presets: a parameter write and a preset load the board took before an
 	};
 	const std::string q = q_of(violin_fresh.at(k));
 
+	SUBCASE("a save observes an earlier edit in the same write") {
+		REQUIRE(lines(b.send(q + upload(2, save("edited")), vt::kUploadMs)) == std::vector<std::string>{"F ok 1"});
+		const auto edited = values(b);
+		REQUIRE(edited != cello_fresh);
+		open("bowed", "cello");
+		b.cmd("O" + le16(1), 60);
+		CHECK(values(b) == edited);
+		b.cmd("z14", 2600);
+		CHECK(values(b) == edited);
+	}
+	SUBCASE("a fresh open supersedes queued edits and a pending load of that entry") {
+		const auto fresh = "StcO" + le16(id_of(b, "bowed", "violin"));
+		REQUIRE(lines(b.send(upload(2, save("cello")), vt::kUploadMs)) == std::vector<std::string>{"F ok 1"});
+		b.send("StcO" + le16(1) + fresh, 60);
+		CHECK(values(b) == violin_fresh);
+		b.send(q_of(cello_fresh.at(k)) + fresh, 60);
+		CHECK(values(b) == violin_fresh);
+	}
 	SUBCASE("a write, then a switch in the same breath: the write is the voice's it was written for") {
 		b.send(q + w(violin), 40); // (both before the next block)
 		REQUIRE(voice_of(b) == violin);

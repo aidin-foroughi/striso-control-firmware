@@ -15,3 +15,14 @@ tools/ci_docker.sh bash -c '
   ctest --preset firmware -j"$(nproc)"'
 tools/package.sh uf2 dist
 tools/package.sh modules dist
+# Exercise the release checker on every firmware build. The board CLI built by striso_check_uf2
+# also reads each extracted ARM package in install order without opening a board.
+# shellcheck disable=SC2016 # expanded in the container
+tools/ci_docker.sh bash -c '
+  set -eu
+  d="$(mktemp -d)"
+  cp dist/*.uf2 dist/striso_modules_*.zip "$d/"
+  tools/package.sh sums "$d"
+  tools/package.sh check "$d"
+  python3 -m zipfile -e "$d"/striso_modules_*.zip "$d"
+  build/firmware/striso-cli/debug/striso install-modules "$d"/striso_modules_*/ --dry-run'

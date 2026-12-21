@@ -327,3 +327,39 @@ TEST_CASE("preset store fuzz: power cuts at random writes, and after the restart
 	CHECK(cuts > 1000);
 	CHECK(applied + dropped == cuts);
 }
+
+TEST_CASE("a damaged interior header cannot hide later ids or deletions or trigger destructive compaction") {
+	using F = SimFlash<131072>;
+	F::reset();
+	preset_store::Store<F> st;
+	st.mount();
+	uint16_t a, b, c, x;
+	REQUIRE(st.add("A", 1, &a) == Status::ok);
+	REQUIRE(st.add("B", 1, &b) == Status::ok);
+	REQUIRE(st.add("C", 1, &c) == Status::ok);
+	REQUIRE(st.remove(a) == Status::ok);
+	F::bad[3] = 1;
+	st.mount();
+	CHECK(st.dirty());
+	CHECK(st.next_id() > c);
+	CHECK(st.find(a) == nullptr);
+	CHECK(st.find(c) != nullptr);
+	const auto writes = F::writes;
+	CHECK(st.add("D", 1, &x) == Status::flash);
+	CHECK(st.remove(c) == Status::flash);
+	CHECK(st.compact() == Status::flash);
+	CHECK(F::writes == writes);
+	F::bad[3] = 0;
+	const auto intact = F::mem;
+	std::memset(&F::mem[3 * kWord], 0xff, kWord);
+	st.mount();
+	CHECK(st.find(a) == nullptr);
+	CHECK(st.find(c) != nullptr);
+	CHECK(st.add("D", 1, &x) == Status::flash);
+	CHECK(F::writes == writes);
+	F::mem = intact;
+	st.mount();
+	REQUIRE(st.find(b) != nullptr);
+	REQUIRE(st.add("D", 1, &x) == Status::ok);
+	CHECK(x > c);
+}

@@ -15,9 +15,8 @@ Intermediate HTML lands in doc/guide/build/ (git-ignored).
 
 Usage:  python doc/guide/build.py [--html-only | --check]
   --html-only  the tables checked, the HTML and the SVG written; no PDF
-  --check      writes nothing: the tables checked against the firmware, and the committed PDFs and
-               PNG checked to be of the pages this file makes now (doc/guide/pages.sha256, written
-               with them: the pages' hash, the version and date stamp left out). CI's host job.
+  --check      writes nothing. Checks the tables against the firmware, then the page sources and
+               all four committed outputs against doc/guide/pages.sha256. CI's host job.
 """
 import hashlib
 import math
@@ -539,18 +538,16 @@ def page_cover():
     <div class="kicker">Striso board with the expressive synth fork firmware</div>
   </div>
 </div>
-<p class="lead">The Striso board is a standalone instrument: plug in headphones or a speaker and play.
-With this firmware it carries eight sound engines (bowed strings, woodwinds, brass, an accordion,
-electric pianos, tuned percussion, a virtual analog synth and the original strisy sound), plays over
-USB as a sound card,
-and still works as an MPE MIDI controller.</p>
+<p class="lead">Plug in headphones or a speaker and play. The factory setup has %d sound engines,
+from bowed strings, woodwinds and brass to electric pianos, tuned percussion and the original strisy
+sound. The board also works as a USB sound card and an MPE MIDI controller.</p>
 %s
 <p class="caption"><b>61 keys, 4 buttons.</b> Every key senses pressure, strike velocity and tilt in two
 directions. The isomorphic layout gives every chord and scale one shape in every key: a fifth is one column
 to the right, an octave is straight up. Octave numbers are the ones the configuration editor uses; D<sub>3</sub>
 in the middle sounds the D above middle C.</p>
 <div class="unofficial">Unofficial fork firmware, %s. Official firmware and support: striso.com, forum.striso.com.</div>
-''' % (board_svg(126), FORK_URL)
+''' % (len(VOICE_LED), board_svg(126), FORK_URL)
 
 
 def page_thanks():
@@ -596,30 +593,26 @@ def page_sounds():
             swatch(VOICE_LED[eng]), name, what, ', '.join(presets)))
     return '''
 <h2>The sounds</h2>
-<p>The on-board synth has eleven voice engines. Several are physical models that react to the Striso&rsquo;s
-touch the way the real instrument reacts to a player.</p>
+<p>The factory setup has %d sound engines. Try these playing techniques.</p>
 <ul class="tight">
-<li><b>Bowed strings:</b> a waveguide string driven by a friction bow, with a modelled body. Pressure is the bow,
-tilt moves it from fingerboard to bridge, a hard strike gives a short bite; pizzicato included.</li>
-<li><b>Woodwinds:</b> modelled reeds and flute (clarinets, saxophones, oboe, bassoon). Pressure is breath; a fast
-strike tongues the note.</li>
-<li><b>Brass:</b> a lip-reed model with a physical bore, from trumpet to tuba, with harmon and plunger mutes.</li>
-<li><b>Accordion:</b> free reeds with registers and one bellows.</li>
-<li><b>Electric pianos:</b> physically inspired tines and reeds (Rhodes, Wurlitzer, Pianet and more).</li>
-<li><b>Tuned percussion:</b> modal synthesis of real partials (vibraphone, marimba, glockenspiel, bell, kalimba,
-wine glass); pressure after the strike rubs and sustains.</li>
-<li><b>Virtual analog:</b> saws, sync, a ladder filter and expressive envelopes.</li>
-<li><b>strisy:</b> the original Striso sound, the default at power on.</li>
+<li><b>Bowed strings.</b> Press to bow the string and tilt to move the bow from fingerboard to bridge.
+A hard strike gives a short bite. Try pizzicato for a plucked sound.</li>
+<li><b>Woodwinds.</b> Control breath with pressure. Strike quickly to tongue a note.</li>
+<li><b>Brass.</b> Try the harmon and plunger mutes on the lip-reed model.</li>
+<li><b>Accordion.</b> Play several registers with one set of bellows.</li>
+<li><b>Electric pianos.</b> Compare the sound of tines and reeds.</li>
+<li><b>Tuned percussion.</b> Hold pressure after the strike to sustain a note.</li>
+<li><b>Virtual analog.</b> Explore saws, sync, a ladder filter and expressive envelopes.</li>
+<li><b>strisy.</b> Start with the original Striso sound, the factory default.</li>
 </ul>
-<p>All of them play with <b>10-voice polyphony</b> through <b>stereo master effects</b>: chorus, delay, reverb and
-tremolo. Every voice responds to pressure, strike velocity, tilt and the pedal. Page 4 explains how to pick a
-voice and a preset on the board; the table lists them in the order the up/down LEDs count.</p>
+<p>Play up to <b>10 voices</b> through stereo chorus, delay, reverb and tremolo. Each voice responds to
+pressure, strike velocity, tilt and the pedal. See page 4 to select a voice and preset.</p>
 <table class="voices">
 <tr><th>LED</th><th>Voice</th><th>Presets</th></tr>
 %s
 </table>
 <p class="caption" style="margin-top:1.2mm">Striso Live (page 7) can shape every parameter of these engines and save your own sounds.</p>
-''' % '\n'.join(rows)
+''' % (len(rows), '\n'.join(rows))
 
 
 def page_settings():
@@ -875,11 +868,27 @@ def html_doc(title, css, body):
 PAGES_HASH = os.path.join(HERE, 'pages.sha256')
 
 
-def pages_hash(a5, card_html):
-    """The pages' and the card's hash, their version and date stamp left out (what the PDFs and
-    the PNG are printed from)."""
-    text = re.sub(r'from firmware <span class="mono">[^<]*</span> on [0-9-]+\.', 'from firmware <version> on <date>.', a5 + card_html)
-    return hashlib.sha256(text.encode('utf-8')).hexdigest()
+def pages_hash(a5, a4, card_html):
+    """The print inputs, including the booklet layout and assets, without the version and date."""
+    text = re.sub(r'from firmware <span class="mono">[^<]*</span> on [0-9-]+\.',
+                  'from firmware <version> on <date>.', a5 + a4 + card_html)
+    digest = hashlib.sha256(text.encode('utf-8'))
+    for name in ('Inter.ttf', 'logo.svg'):
+        with open(os.path.join(HERE, name), 'rb') as fh:
+            digest.update(fh.read())
+    return digest.hexdigest()
+
+
+def manifest(pages):
+    lines = [pages + '  pages']
+    for name in ('quick_start_guide.pdf', 'quick_start_guide_a5.pdf',
+                 'strisoboard-settings.svg', 'strisoboard-settings.png'):
+        path = os.path.join(DOC, name)
+        if not os.path.isfile(path) or not os.path.getsize(path):
+            sys.exit('doc/%s is missing or empty. Run python doc/guide/build.py' % name)
+        with open(path, 'rb') as fh:
+            lines.append(hashlib.sha256(fh.read()).hexdigest() + '  ' + name)
+    return '\n'.join(lines) + '\n'
 
 
 def build_html(write=True):
@@ -895,8 +904,9 @@ def build_html(write=True):
     card = card_svg(260, standalone=True, title='Settings', subtitle='expressive synth fork firmware').replace('href="logo.svg"', 'href="../logo.svg"')
     card_html = html_doc('Striso settings card', '@page { size: auto; margin: 0 }\nbody { background: #fff; }\n.card { display:block; }',
                          card.replace('width="260mm"', 'width="1600px"').replace('height="%smm"' % f(260 * 162 / 185), ''))
+    digest = pages_hash(a5, a4, card_html)
     if not write:
-        return pages_hash(a5, card_html)
+        return digest
     os.makedirs(BUILD, exist_ok=True)
     for name, text in (('a5.html', a5), ('a4.html', a4), ('card.html', card_html)):
         with open(os.path.join(BUILD, name), 'w', encoding='utf-8', newline='\n') as fh:
@@ -912,7 +922,7 @@ def build_html(write=True):
                      m.group(1), m.group(2), m.group(3), m.group(4), logo_vb, logo_path), svg)
     with open(os.path.join(DOC, 'strisoboard-settings.svg'), 'w', encoding='utf-8', newline='\n') as fh:
         fh.write(svg + '\n')
-    return pages_hash(a5, card_html)
+    return digest
 
 
 def verify_against_firmware():
@@ -1044,15 +1054,16 @@ def build_pdfs():
 if __name__ == '__main__':
     verify_against_firmware()
     if '--check' in sys.argv:
-        want = open(PAGES_HASH).read().strip() if os.path.exists(PAGES_HASH) else '(none)'
-        if build_html(write=False) != want:
-            sys.exit('doc/quick_start_guide*.pdf and doc/strisoboard-settings.png are not of the pages build.py makes '
-                     'now (doc/guide/pages.sha256): run python doc/guide/build.py (it needs Edge) and commit them')
-        print('the guide\'s PDFs and PNG are of the pages build.py makes now')
+        want = open(PAGES_HASH).read() if os.path.exists(PAGES_HASH) else ''
+        if manifest(build_html(write=False)) != want:
+            sys.exit('The guide sources or outputs differ from doc/guide/pages.sha256. '
+                     'Run python doc/guide/build.py (needs Edge) and commit the outputs and manifest.')
+        print('guide pages, PDFs, SVG and PNG match doc/guide/pages.sha256')
         sys.exit(0)
     h = build_html()
     print('wrote', os.path.relpath(os.path.join(DOC, 'strisoboard-settings.svg'), REPO), 'and', os.path.relpath(BUILD, REPO))
     if '--html-only' not in sys.argv:
         build_pdfs()
+        hashes = manifest(h)
         with open(PAGES_HASH, 'w', newline='\n') as fh:
-            fh.write(h + '\n')
+            fh.write(hashes)

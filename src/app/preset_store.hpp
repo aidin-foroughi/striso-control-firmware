@@ -105,6 +105,7 @@ public:
 		n_ = 0;
 		active_ = -1;
 		dirty_ = false;
+		incomplete_ = false;
 		end_ = kWord;
 		next_id_ = 1;
 		SectorHeader h[2];
@@ -133,6 +134,7 @@ public:
 
 	// a new preset with this text: its id
 	Status add(const char* text, uint32_t len, uint16_t* id) {
+		if (incomplete_) return Status::flash;
 		if (len == 0) return Status::empty;
 		if (len > kMaxText) return Status::too_long;
 		if (n_ >= kMaxPresets || next_id_ > kMaxId) return Status::too_many;
@@ -152,6 +154,7 @@ public:
 
 	// the preset id deleted: an "erased" record, or (no room for one) a compaction without it
 	Status remove(uint16_t id) {
+		if (incomplete_) return Status::flash;
 		const Entry* e = find(id);
 		if (e == nullptr) return Status::no_preset;
 		if (dirty_ || end_ + kWord > kSectorBytes) return compact(id);
@@ -168,6 +171,7 @@ public:
 	// erased by the next compaction, before it is written). A preset whose text no longer reads is
 	// dropped.
 	Status compact(uint16_t without = 0) {
+		if (incomplete_) return Status::flash;
 		const int to = active_ == 0 ? 1 : 0;
 		if (!Flash::erase(to)) return Status::flash;
 		uint32_t at = kWord;
@@ -198,24 +202,32 @@ private:
 		    h.next_id >= 1;
 	}
 
-	// the active sector's records into the index, up to the first erased word; a record header
-	// that doesn't read or check ends the scan there (dirty: no more appends before a compaction)
+	// A torn header at the append point has no following data (the header
+	// is programmed first). A gap before programmed words is damaged history.
+	// Salvage later, independently checked records and tombstones for reading,
+	// but never compact an incomplete index or allocate ids from it.
 	void scan() {
 		uint32_t off = kWord;
-		for (;;) {
-			if (off + kWord > kSectorBytes) break;
+		while (off + kWord <= kSectorBytes) {
 			RecordHeader r;
-			if (!Flash::read(active_, off, &r, sizeof r)) {
+			const bool readable = Flash::read(active_, off, &r, sizeof r);
+			if (readable && erased(&r)) {
+				// An erased-looking interior header must not hide its text or a later deletion.
+				const uint32_t next = off + kWord;
+				if (next + kWord > kSectorBytes || (Flash::read(active_, next, &r, sizeof r) && erased(&r))) break;
 				dirty_ = true;
-				break;
+				incomplete_ = true;
+				off = next;
+				continue;
 			}
-			if (erased(&r)) break;
+			if (!readable || r.magic != kRecordMagic || r.crc != crc32(reinterpret_cast<const uint8_t*>(&r), offsetof(RecordHeader, crc)) ||
+			    r.len > kMaxText || off + kWord + words(r.len) > kSectorBytes || r.id == 0 || r.id > kMaxId) {
+				dirty_ = true;
+				off += kWord;
+				if (off + kWord <= kSectorBytes && (!Flash::read(active_, off, &r, sizeof r) || !erased(&r))) incomplete_ = true;
+				continue;
+			}
 			const uint32_t size = kWord + words(r.len);
-			if (r.magic != kRecordMagic || r.crc != crc32(reinterpret_cast<const uint8_t*>(&r), offsetof(RecordHeader, crc)) ||
-			    r.len > kMaxText || off + size > kSectorBytes || r.id == 0 || r.id > kMaxId) {
-				dirty_ = true;
-				break;
-			}
 			if (r.id >= next_id_) next_id_ = static_cast<uint32_t>(r.id) + 1u;
 			if (r.kind == static_cast<uint8_t>(Kind::erased)) {
 				drop(r.id);
@@ -309,6 +321,7 @@ private:
 	int n_ = 0;
 	int active_ = -1;
 	bool dirty_ = false;
+	bool incomplete_ = false;
 	uint32_t end_ = kWord;
 	uint32_t generation_ = 0;
 	uint32_t next_id_ = 1;

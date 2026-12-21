@@ -179,8 +179,8 @@ struct Erased {
 // erase slot k, the other slots of its sector kept (staged, programmed back). Whatever happened,
 // the flash is read back after it: only a module that is gone or no longer whole is retired (a
 // refused erase retires nothing). A neighbour that can't be programmed back whole never gets its
-// header back (it lists as partial); one that couldn't be staged (a word that doesn't read, so it
-// was disabled already: "flash error") is erased with the sector (it lists as empty).
+// header back (it lists as partial); a live one that cannot be staged stops the erase before
+// flash is touched. An already broken, unstaged neighbour is lost with the erase.
 Erased erase_slot(Storage& s, int slot, EraseGuard& guard, const nscpkg::Target& t);
 
 // mark slot k faulted (the fault handler's record of the module that was running: one flash word

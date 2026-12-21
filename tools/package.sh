@@ -10,7 +10,7 @@
 #       the board's engine packages, built with the firmware (build/firmware/modules/<id>.awvapkg:
 #       cmake --build --preset firmware --target target_modules; the fault_* test modules left
 #       out), to <dist>/striso_modules_<fw version>.zip: a folder striso_modules_<fw version>/ of
-#       <id>.awvapkg, for `striso install-modules <that folder>`
+#       order.txt and its <id>.awvapkg files, for `striso install-modules <that folder>`
 #   tools/package.sh virtual <build dir> <dist> [<version>]
 #       the virtual board built by tools/virtual.sh (Windows: build/host-virtual, macOS:
 #       UNIVERSAL=1, build/host-virtual-universal) to
@@ -54,16 +54,28 @@ modules() {
   v="$(sed -n 's/.*FWVERSION "\(.*\)".*/\1/p' "$FW/build/firmware/generated/fwversion.h")"
   [ -n "$v" ] || die "no version in build/firmware/generated/fwversion.h"
   mkdir -p "$dist"
-  PKG_SRC="$FW/build/firmware/modules" PKG_OUT="$dist/striso_modules_$v.zip" PKG_TOP="striso_modules_$v" "$py" - <<'EOF'
-import os, sys, zipfile
+  PKG_FACTORY="$FW/cmake/factory.cmake" PKG_SRC="$FW/build/firmware/modules" \
+    PKG_OUT="$dist/striso_modules_$v.zip" PKG_TOP="striso_modules_$v" "$py" - <<'EOF'
+import os, re, sys, zipfile
 src, out, top = os.environ["PKG_SRC"], os.environ["PKG_OUT"], os.environ["PKG_TOP"]
-pkgs = sorted(f for f in os.listdir(src) if f.endswith(".awvapkg") and not f.startswith("fault_")) if os.path.isdir(src) else []
-if not pkgs:
-    sys.exit(f"package.sh: no engine packages in {src} (cmake --build --preset firmware --target target_modules)")
+with open(os.environ["PKG_FACTORY"], encoding="utf-8") as cmake:
+    factory = re.search(r"^\s*set\(STRISO_FACTORY_MODULES\s+([^)]*)\)", cmake.read(), re.M)
+    if not factory:
+        sys.exit("package.sh: no factory order in cmake/factory.cmake")
+    ids = factory.group(1).split()
+with open(os.path.join(src, "order.txt"), encoding="utf-8") as order:
+    if not ids or len(set(ids)) != len(ids) or order.read().splitlines() != ids:
+        sys.exit(f"package.sh: {src}/order.txt does not match the factory install")
+# A reused build may also hold obsolete packages and the fault_* test modules.
+pkgs = [i + ".awvapkg" for i in ids]
+for name in pkgs:
+    if not os.path.isfile(os.path.join(src, name)):
+        sys.exit(f"package.sh: missing {src}/{name} (cmake --build --preset firmware --target target_modules)")
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+    z.write(os.path.join(src, "order.txt"), f"{top}/order.txt")
     for f in pkgs:
         z.write(os.path.join(src, f), f"{top}/{f}")
-print(f"{out}: {' '.join(p[:-8] for p in pkgs)}")
+print(f"{out}: {' '.join(ids)}")
 EOF
 }
 
@@ -255,7 +267,7 @@ for f in uf2s:
             break
     print(f"{f}: {n} blocks, {sha(f)[:16]}")
 
-# the board's engine packages: one zip of the UF2's version, a folder of <id>.awvapkg, each a whole
+# the board's engine packages: one zip of the UF2's version, order.txt and its <id>.awvapkg, each a whole
 # package (awva's nsc/package.h header: NSCP, format 1, its file size), all of one ABI
 mods = [f for f in files if re.fullmatch(r"striso_modules_(.+)\.zip", f)]
 if len(mods) != 1:
@@ -268,12 +280,24 @@ for f in mods:
         if z.testzip() is not None:
             err(f"{f}: corrupt"); continue
         names, abis = z.namelist(), set()
+        order = f"{top}/order.txt"
+        if names.count(order) != 1:
+            err(f"{f}: want one {order}"); continue
+        try:
+            ids = z.read(order).decode("utf-8").splitlines()
+        except UnicodeDecodeError:
+            err(f"{f}: {order} is not UTF-8"); continue
+        names.remove(order)
+        if not ids or len(set(ids)) != len(ids) or names != [f"{top}/{i}.awvapkg" for i in ids]:
+            err(f"{f}: order.txt does not match the archived packages in factory order"); continue
         for n in names:
             b = z.read(n)
             if not re.fullmatch(re.escape(top) + r"/[a-z0-9_]+\.awvapkg", n) or n.split("/")[1].startswith("fault_"):
                 err(f"{f}: {n} is not <folder>/<engine>.awvapkg"); continue
-            head = struct.unpack_from("<4sIIIIIII", b, 0) if len(b) >= 32 else (b"",) * 8
-            magic, fmt, hsize, abi, size = head[0], head[1], head[2], head[3], head[7]
+            if len(b) < 64:
+                err(f"{f}: {n} has a truncated package header"); continue
+            # awva-package's PackageHeader: format and header_size are u16, file_size is at 24.
+            magic, fmt, hsize, abi, size = struct.unpack_from("<4sHHI12xI", b)
             if (magic, fmt, hsize, size) != (b"NSCP", 1, 64, len(b)):
                 err(f"{f}: {n} is not a whole engine package"); continue
             abis.add(abi)

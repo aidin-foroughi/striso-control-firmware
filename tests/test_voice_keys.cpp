@@ -227,3 +227,21 @@ TEST_CASE("voice keys: a value that isn't an id is no engine") {
 	CHECK(std::string(m.slot(slot(16)).engine) == "accordio"); // the user's blank continuation
 	CHECK(voice_keys::find(kAll, m.slot(slot(16))).state == State::missing);
 }
+
+TEST_CASE("voice keys: an assignment includes the engine and ends an eight-byte id") {
+	const Map factory = voice_keys::factory(kAll);
+	Map m = factory;
+	REQUIRE(m.set(slot(20), "va", "lead"));
+	REQUIRE(m.set(slot(22), "clarinet", nullptr));
+	Edits edits;
+	voice_keys::edits(m, settings::ConfigTable({}, {}), factory, std::ref(edits));
+	CHECK(edits.text() == "set sGv20a va; set sGv20p lead; set sGv22a clarinet; blank sGv22b; ");
+	const auto page = config_page({{"sGv20a", "va"}, {"sGv20p", "lead"}, {"sGv22a", "clarinet"}, {"sGv22b", ""}});
+	Map changed;
+	REQUIRE(changed.set(slot(20), "wind", nullptr));
+	REQUIRE(changed.set(slot(22), "accordion", nullptr));
+	Map restored;
+	restored.load(settings::ConfigTable(page, {}), changed);
+	CHECK(restored.slot(slot(20)) == m.slot(slot(20)));
+	CHECK(restored.slot(slot(22)) == m.slot(slot(22)));
+}
