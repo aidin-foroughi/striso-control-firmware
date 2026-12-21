@@ -5,6 +5,7 @@
 //! the board's slots, and runs the board checks and recordings. `striso help` lists the commands.
 pub mod board;
 pub mod descriptors;
+pub mod error;
 pub mod flash;
 pub mod link;
 pub mod modules;
@@ -16,6 +17,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use striso_proto::Target;
+
+pub use error::{Error, Result};
 
 pub const USAGE: &str = "striso: the Striso board tool (its USB console, flashing, engine modules)
 
@@ -81,13 +84,13 @@ struct Args {
 	rest: Vec<String>,
 }
 
-fn parse_global(argv: &[String]) -> Result<Args, String> {
+fn parse_global(argv: &[String]) -> Result<Args> {
 	let mut a = Args { virtual_lib: None, store: None, rest: Vec::new() };
 	let mut it = argv.iter();
 	while let Some(x) = it.next() {
 		match x.as_str() {
-			"--virtual" => a.virtual_lib = Some(it.next().ok_or("--virtual <striso_virtual library>")?.into()),
-			"--store" => a.store = Some(it.next().ok_or("--store <file>")?.into()),
+			"--virtual" => a.virtual_lib = Some(it.next().ok_or_else(|| Error::usage("--virtual <striso_virtual library>"))?.into()),
+			"--store" => a.store = Some(it.next().ok_or_else(|| Error::usage("--store <file>"))?.into()),
 			_ => a.rest.push(x.clone()),
 		}
 	}
@@ -102,27 +105,27 @@ fn flag(args: &mut Vec<String>, name: &str) -> bool {
 }
 
 /// `--name <value>`: its value, both removed from `args`.
-fn option(args: &mut Vec<String>, name: &str) -> Result<Option<String>, String> {
+fn option(args: &mut Vec<String>, name: &str) -> Result<Option<String>> {
 	let Some(i) = args.iter().position(|a| a == name) else { return Ok(None) };
 	if i + 1 >= args.len() {
-		return Err(format!("{name} needs a value"));
+		return Err(Error::usage(format!("{name} needs a value")));
 	}
 	let v = args.remove(i + 1);
 	args.remove(i);
 	Ok(Some(v))
 }
 
-fn seconds(args: &[String], i: usize, default: f64) -> Result<f64, String> {
+fn seconds(args: &[String], i: usize, default: f64) -> Result<f64> {
 	args.get(i).map_or(Ok(default), |s| parse_seconds(s))
 }
 
 /// A number of seconds: finite and not negative (a Duration of anything else panics).
-fn parse_seconds(s: &str) -> Result<f64, String> {
-	s.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).ok_or_else(|| format!("not a number of seconds: {s}"))
+fn parse_seconds(s: &str) -> Result<f64> {
+	s.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).ok_or_else(|| Error::usage(format!("not a number of seconds: {s}")))
 }
 
-fn usage() -> String {
-	USAGE.into()
+fn usage() -> Error {
+	Error::usage(USAGE)
 }
 
 /// The calibration recordings' folder: STRISO_CALIB_DIR, else tools/calib.
@@ -133,8 +136,8 @@ fn calib_dir() -> PathBuf {
 	}
 }
 
-/// Runs a command line (without the program's name). Err: the message for stderr (exit 1).
-pub fn run(argv: &[String], out: &mut dyn std::io::Write) -> Result<(), String> {
+/// Runs a command line (without the program's name). Err: what for stderr (exit 1; 2: the usage).
+pub fn run(argv: &[String], out: &mut dyn std::io::Write) -> Result<()> {
 	let a = parse_global(argv)?;
 	let mut args = a.rest;
 	if args.is_empty() {
@@ -164,7 +167,7 @@ pub fn run(argv: &[String], out: &mut dyn std::io::Write) -> Result<(), String> 
 			say(
 				out,
 				&board::load(open()?.as_mut(), s)
-					.map_or_else(|r| format!("no load reply (stock firmware?): {r:?}"), |l| board::load_line(&l)),
+					.map_or_else(|e| format!("no load reading (stock firmware?): {e}"), |l| board::load_line(&l)),
 			);
 		}
 		"profile" => {
@@ -187,7 +190,7 @@ pub fn run(argv: &[String], out: &mut dyn std::io::Write) -> Result<(), String> 
 		}
 		"params" => {
 			let t = match args.first() {
-				Some(n) => board::target(n).ok_or_else(|| format!("no target {n}: voice, fx, touch or keys"))?,
+				Some(n) => board::target(n).ok_or_else(|| Error::usage(format!("no target {n}: voice, fx, touch or keys")))?,
 				None => Target::Voice,
 			};
 			let (head, ps) = board::params(open()?.as_mut(), t);
@@ -201,12 +204,12 @@ pub fn run(argv: &[String], out: &mut dyn std::io::Write) -> Result<(), String> 
 				Some(t) => (t, &args[1..]),
 				None => (Target::Voice, &args[..]),
 			};
-			let [which, value] = rest else { return Err("set [voice|fx|touch|keys] <name|i> <value>".into()) };
+			let [which, value] = rest else { return Err(Error::usage("set [voice|fx|touch|keys] <name|i> <value>")) };
 			say(out, &board::set_param(open()?.as_mut(), t, which, value)?);
 		}
 		"save-touch" => flash::save_touch(open()?.as_mut(), &flash::Folders::from_env(), out)?,
 		"cmd" => {
-			let x = args.first().ok_or("cmd <X> [wait]")?;
+			let x = args.first().ok_or_else(|| Error::usage("cmd <X> [wait]"))?;
 			let wait = seconds(&args, 1, 0.3)?;
 			let r = open()?.command(x.as_bytes(), Duration::from_secs_f64(wait));
 			say(out, r.trim_end());
@@ -217,8 +220,8 @@ pub fn run(argv: &[String], out: &mut dyn std::io::Write) -> Result<(), String> 
 		}
 		"slots" => modules::show_slots(open()?.as_mut(), out)?,
 		"smoke" => {
-			let scan =
-				option(&mut args, "--scan-seconds")?.map_or(Ok(10.0), |s| parse_seconds(&s).map_err(|e| format!("--scan-seconds: {e}")))?;
+			let scan = option(&mut args, "--scan-seconds")?
+				.map_or(Ok(10.0), |s| parse_seconds(&s).map_err(|e| Error::usage(format!("--scan-seconds: {e}"))))?;
 			let all = flag(&mut args, "--switch-all");
 			let mut l = open()?;
 			let mut emit = |s: String| {
@@ -233,28 +236,28 @@ pub fn run(argv: &[String], out: &mut dyn std::io::Write) -> Result<(), String> 
 		}
 		"descriptors" => {
 			if vl.is_some() {
-				return Err("descriptors: the board on USB only".into());
+				return Err(Error::usage("descriptors: the board on USB only"));
 			}
-			descriptors::dump(Path::new(args.first().ok_or("descriptors <out.json>")?), out)?;
+			descriptors::dump(Path::new(args.first().ok_or_else(|| Error::usage("descriptors <out.json>"))?), out)?;
 		}
 		"record-keys" => {
-			let [s, path] = &args[..] else { return Err("record-keys <seconds> <out.csv>".into()) };
-			let s: f64 = s.parse().map_err(|_| format!("not a number of seconds: {s}"))?;
+			let [s, path] = &args[..] else { return Err(Error::usage("record-keys <seconds> <out.csv>")) };
+			let s = parse_seconds(s)?;
 			record::record_keys(open()?.as_mut(), s, Path::new(path), out)?;
 		}
 		"record-raw" => {
 			let stream = !flag(&mut args, "--no-stream");
-			let [s, base] = &args[..] else { return Err("record-raw <seconds> <out base> [--no-stream]".into()) };
-			let s: u32 = s.parse().map_err(|_| "seconds: 1..99".to_string())?;
+			let [s, base] = &args[..] else { return Err(Error::usage("record-raw <seconds> <out base> [--no-stream]")) };
+			let s: u32 = s.parse().map_err(|_| Error::usage("seconds: 1..99"))?;
 			record::record_raw(open()?.as_mut(), s, base, stream, out)?;
 		}
 		"calib" => {
 			if flag(&mut args, "--analyze") {
-				let [l1, l2, ratio @ ..] = &args[..] else { return Err("calib --analyze <label1> <label2> [ratio]".into()) };
-				let ratio = ratio.first().map_or(Ok(2.0), |r| r.parse::<f64>().map_err(|_| format!("not a ratio: {r}")))?;
+				let [l1, l2, ratio @ ..] = &args[..] else { return Err(Error::usage("calib --analyze <label1> <label2> [ratio]")) };
+				let ratio = ratio.first().map_or(Ok(2.0), |r| r.parse::<f64>().map_err(|_| Error::usage(format!("not a ratio: {r}"))))?;
 				record::calib_analyze(&calib_dir(), l1, l2, ratio, out)?;
 			} else {
-				let label = args.first().ok_or("calib <label> [seconds]")?;
+				let label = args.first().ok_or_else(|| Error::usage("calib <label> [seconds]"))?;
 				let s = seconds(&args, 1, 5.0)?;
 				record::calib_record(open()?.as_mut(), label, s, &calib_dir(), out)?;
 			}
@@ -270,7 +273,7 @@ pub fn run(argv: &[String], out: &mut dyn std::io::Write) -> Result<(), String> 
 		}
 		"flash" => {
 			let no_backup = flag(&mut args, "--no-backup");
-			let f = args.first().ok_or("flash <file.uf2> [--no-backup]")?;
+			let f = args.first().ok_or_else(|| Error::usage("flash <file.uf2> [--no-backup]"))?;
 			flash::flash(loose()?.as_mut(), Path::new(f), !no_backup, &flash::Folders::from_env(), out)?;
 		}
 		"check-uf2" => {
@@ -278,19 +281,19 @@ pub fn run(argv: &[String], out: &mut dyn std::io::Write) -> Result<(), String> 
 				(Some(v), _) => Some(v),
 				(None, Some(h)) => {
 					// the build's fwversion.h: #define FWVERSION "<version>"
-					let t = std::fs::read_to_string(&h).map_err(|e| format!("{h}: {e}"))?;
-					Some(t.split('"').nth(1).ok_or_else(|| format!("{h}: no version in it"))?.to_string())
+					let t = std::fs::read_to_string(&h).map_err(Error::file(Path::new(&h)))?;
+					Some(t.split('"').nth(1).ok_or_else(|| Error::usage(format!("{h}: no version in it")))?.to_string())
 				}
 				_ => None,
 			};
-			let f = args.first().ok_or("check-uf2 <file.uf2> [--version <v> | --version-header <fwversion.h>]")?;
-			let data = std::fs::read(f).map_err(|e| format!("{f}: {e}"))?;
+			let f = args.first().ok_or_else(|| Error::usage("check-uf2 <file.uf2> [--version <v> | --version-header <fwversion.h>]"))?;
+			let data = std::fs::read(f).map_err(Error::file(Path::new(f)))?;
 			uf2::check_uf2(&data)?;
 			let got = uf2::uf2_version(&data);
 			if let Some(w) = want
 				&& got.as_deref() != Some(w.as_str())
 			{
-				return Err(format!("{f}: carries version {got:?}, expected {w:?}"));
+				return Err(Error::Failed(format!("{f}: carries version {got:?}, expected {w:?}")));
 			}
 			say(out, &format!("{f}: {} blocks, all in the app region; version {}", data.len() / 512, got.as_deref().unwrap_or("(none)")));
 		}
@@ -307,9 +310,9 @@ pub fn run(argv: &[String], out: &mut dyn std::io::Write) -> Result<(), String> 
 				..Default::default()
 			};
 			let [dir] = &args[..] else {
-				return Err(
-					"install-modules <dir> [--order a,b,...] [--dry-run | --verify] [--yes (--backup <file> | --backup-done)]".into()
-				);
+				return Err(Error::usage(
+					"install-modules <dir> [--order a,b,...] [--dry-run | --verify] [--yes (--backup <file> | --backup-done)]",
+				));
 			};
 			o.dir = PathBuf::from(dir);
 			let store = a.store.clone().unwrap_or_else(|| o.dir.join("virtual.store"));
@@ -326,8 +329,8 @@ mod tests {
 
 	#[test]
 	fn seconds_are_finite_and_not_negative() {
-		assert_eq!(parse_seconds("2.5"), Ok(2.5));
-		assert_eq!(parse_seconds("0"), Ok(0.0));
+		assert_eq!(parse_seconds("2.5").unwrap(), 2.5);
+		assert_eq!(parse_seconds("0").unwrap(), 0.0);
 		for bad in ["-1", "NaN", "inf", "-inf", "x", ""] {
 			assert!(parse_seconds(bad).is_err(), "{bad}"); // (before: a Duration of it panicked)
 		}

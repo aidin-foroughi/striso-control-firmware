@@ -7,6 +7,7 @@ use regex::Regex;
 use striso_proto::protocol::{parse_load, parse_voice_line, select_voice_command};
 
 use crate::board::SHORT;
+use crate::error::{Error, Result};
 use crate::link::Link;
 
 /// StcE's counters (key_scanner.h).
@@ -58,10 +59,11 @@ pub fn check_scan(before: &[(&str, u64)], after: &[(&str, u64)]) -> (Vec<String>
 }
 
 /// check-scan: StcE, `seconds` later again (nobody needs to play; playing is fine too).
-pub fn scan_check(link: &mut dyn Link, seconds: f64, out: &mut dyn std::io::Write) -> Result<(), String> {
+pub fn scan_check(link: &mut dyn Link, seconds: f64, out: &mut dyn std::io::Write) -> Result<()> {
 	let a = link.command(b"E", SHORT);
 	if !a.contains("scan scans") {
-		return Err(format!("no StcE reply (firmware without the scanner counters?):\n{a}"));
+		let asked = "StcE (a firmware without the scanner counters has none)";
+		return Err(if a.trim().is_empty() { Error::no_reply(asked) } else { Error::malformed(asked, a.trim()) });
 	}
 	let _ = writeln!(out, "StcE, then again in {seconds:.0} s...");
 	let _ = out.flush();
@@ -77,7 +79,7 @@ pub fn scan_check(link: &mut dyn Link, seconds: f64, out: &mut dyn std::io::Writ
 		let _ = writeln!(out, "scanner: every scan exactly once");
 		Ok(())
 	} else {
-		Err("scanner check FAILED".into())
+		Err(Error::Failed("scanner check FAILED".into()))
 	}
 }
 
@@ -220,7 +222,7 @@ impl<'a> Smoke<'a> {
 	}
 
 	/// Every check; Err when one failed.
-	pub fn run(&mut self, scan_seconds: f64, switch_all: bool) -> Result<(), String> {
+	pub fn run(&mut self, scan_seconds: f64, switch_all: bool) -> Result<()> {
 		self.version();
 		self.state();
 		self.layout();
@@ -232,7 +234,7 @@ impl<'a> Smoke<'a> {
 		}
 		let end = if self.failures == 0 { "all passed".to_string() } else { format!("{} FAILED", self.failures) };
 		(self.out)(format!("board smoke: {end}"));
-		if self.failures == 0 { Ok(()) } else { Err(format!("board smoke: {} FAILED", self.failures)) }
+		if self.failures == 0 { Ok(()) } else { Err(Error::Failed(format!("board smoke: {} FAILED", self.failures))) }
 	}
 }
 
@@ -313,7 +315,7 @@ mod tests {
 	}
 
 	impl Link for Board {
-		fn write(&mut self, b: &[u8]) -> Result<(), String> {
+		fn write(&mut self, b: &[u8]) -> Result<()> {
 			let a = self.answer(b.strip_prefix(b"Stc").unwrap_or(b));
 			self.out += &a;
 			Ok(())
@@ -325,7 +327,7 @@ mod tests {
 		fn present(&mut self) -> bool {
 			true
 		}
-		fn drive(&mut self) -> Result<Option<PathBuf>, String> {
+		fn drive(&mut self) -> Result<Option<PathBuf>> {
 			Ok(None)
 		}
 		fn disconnect(&mut self) {}
@@ -337,7 +339,7 @@ mod tests {
 		}
 	}
 
-	fn run(mut b: Board, switch_all: bool) -> (Result<(), String>, Vec<String>, Board) {
+	fn run(mut b: Board, switch_all: bool) -> (Result<()>, Vec<String>, Board) {
 		let mut lines = Vec::new();
 		let r = Smoke::new(&mut b, &mut |l| lines.push(l)).run(1.0, switch_all);
 		(r, lines, b)

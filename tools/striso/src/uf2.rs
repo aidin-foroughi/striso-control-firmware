@@ -5,6 +5,8 @@ use std::sync::LazyLock;
 use regex::bytes::Regex;
 pub use striso_proto::save_touch::{CONFIG_END, CONFIG_START};
 
+use crate::error::{Error, Result};
+
 pub const MAGIC0: u32 = 0x0A32_4655;
 pub const MAGIC1: u32 = 0x9E5D_5157;
 pub const MAGIC_END: u32 = 0x0AB1_6F30;
@@ -41,25 +43,25 @@ fn header(d: &[u8], i: usize) -> [u32; 8] {
 /// family (its flag set), main flash, its number and the file's count (a file cut short or put
 /// together from two is refused), a payload that fits (of `size` bytes when given), and inside
 /// `lo..hi`. `what` names the file in the refusals ("" or "config ").
-fn check_blocks(data: &[u8], what: &str, lo: u32, hi: u32, size: Option<u32>) -> Result<(), String> {
+fn check_blocks(data: &[u8], what: &str, lo: u32, hi: u32, size: Option<u32>) -> std::result::Result<(), String> {
 	if data.is_empty() || !data.len().is_multiple_of(512) {
-		return Err(format!("REFUSED: not a {what}UF2 file (its size is not a whole number of 512-byte blocks)"));
+		return Err(format!("not a {what}UF2 file (its size is not a whole number of 512-byte blocks)"));
 	}
 	let total = (data.len() / 512) as u32;
 	for i in 0..total {
 		let [m0, m1, flags, addr, len, n, count, family] = header(data, i as usize);
 		let end = u32_at(data, i as usize * 512 + 508);
 		if (m0, m1, end) != (MAGIC0, MAGIC1, MAGIC_END) || flags & FLAG_FAMILY == 0 || family != FAMILY {
-			return Err(format!("REFUSED: {what}block {i} is not a Striso UF2 block"));
+			return Err(format!("{what}block {i} is not a Striso UF2 block"));
 		}
 		if flags & FLAG_NOT_MAIN_FLASH != 0 || len > MAX_PAYLOAD || size.is_some_and(|s| len != s) {
-			return Err(format!("REFUSED: {what}block {i} is not a main-flash block of the size it should be"));
+			return Err(format!("{what}block {i} is not a main-flash block of the size it should be"));
 		}
 		if n != i || count != total {
-			return Err(format!("REFUSED: {what}block {i} is out of order (block {n} of {count}, in a file of {total})"));
+			return Err(format!("{what}block {i} is out of order (block {n} of {count}, in a file of {total})"));
 		}
 		if !(lo <= addr && u64::from(addr) + u64::from(len) <= u64::from(hi)) {
-			return Err(format!("REFUSED: {what}block {i} writes 0x{addr:08X}, outside 0x{lo:08X}-0x{hi:08X}"));
+			return Err(format!("{what}block {i} writes 0x{addr:08X}, outside 0x{lo:08X}-0x{hi:08X}"));
 		}
 	}
 	Ok(())
@@ -68,9 +70,10 @@ fn check_blocks(data: &[u8], what: &str, lo: u32, hi: u32, size: Option<u32>) ->
 /// Refuses anything that is not a whole Striso app image confined to the app region (the
 /// bootloader, the config, bank 2: the preset store, the module slots and the devspec are never
 /// written).
-pub fn check_uf2(data: &[u8]) -> Result<(), String> {
-	check_blocks(data, "", APP_START, APP_END, None)
-		.map_err(|e| if e.contains("outside") { e + " (the app region: bootloader/settings/preset store protection)" } else { e })
+pub fn check_uf2(data: &[u8]) -> Result<()> {
+	check_blocks(data, "", APP_START, APP_END, None).map_err(|e| {
+		Error::Refused(if e.contains("outside") { e + " (the app region: bootloader/settings/preset store protection)" } else { e })
+	})
 }
 
 /// The firmware version a UF2 carries (`striso_control_<...>_v<...>`, what the board reports).
@@ -120,22 +123,26 @@ pub fn uf2_extract(data: &[u8], lo: u32, hi: u32) -> Vec<u8> {
 
 /// Refuses a config UF2 that is not whole Striso-family blocks of 256 bytes, in order, each inside
 /// the config sector (the board builds it, Stcc; this is the copier's own check before the drive).
-pub fn check_config_uf2(data: &[u8]) -> Result<(), String> {
-	check_blocks(data, "config ", CONFIG_START, CONFIG_END, Some(256))
+pub fn check_config_uf2(data: &[u8]) -> Result<()> {
+	check_blocks(data, "config ", CONFIG_START, CONFIG_END, Some(256)).map_err(Error::Refused)
 }
 
 /// The config UF2 of a Stcc reply (`c uf2 <bytes>`, hex lines, `c end`), checked.
-pub fn config_uf2_from_reply(reply: &str) -> Result<Vec<u8>, String> {
+pub fn config_uf2_from_reply(reply: &str) -> Result<Vec<u8>> {
+	const STCC: &str = "Stcc (the board-built config)";
 	let lines: Vec<&str> = reply.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
 	if lines.is_empty() {
-		return Err("the board didn't answer Stcc: its firmware predates the board-built config (flash a newer one)".into());
+		return Err(Error::no_reply(format!("{STCC}: a firmware before it has none, flash a newer one")));
 	}
 	if let Some(why) = lines[0].strip_prefix("c err") {
-		return Err(format!("the board can't build its config: {}", why.trim_start_matches(':').trim()));
+		return Err(Error::board_refused(STCC, why.trim_start_matches(':').trim()));
 	}
-	// (striso-proto's reading, as Striso Live's Save to Striso; then the copier's stricter check)
-	let data =
-		striso_proto::save_touch::parse_config_reply(&lines).map_err(|e| format!("REFUSED: a damaged Stcc reply ({})", e.message))?;
+	// (striso-proto's reading and its check, as Striso Live's Save to Striso; then the copier's
+	// stricter check. Its error is text: its check's refusals are the ones that say so)
+	let data = striso_proto::save_touch::parse_config_reply(&lines).map_err(|e| match e.message.strip_prefix("REFUSED: ") {
+		Some(why) => Error::Refused(format!("config {why}")),
+		None => Error::malformed(STCC, e.message),
+	})?;
 	check_config_uf2(&data)?;
 	Ok(data)
 }
@@ -170,8 +177,12 @@ pub mod tests {
 		s + "c end\r\n"
 	}
 
-	fn refused(r: Result<impl Sized, String>) -> bool {
-		matches!(r, Err(e) if e.starts_with("REFUSED"))
+	fn refused(r: Result<impl Sized>) -> bool {
+		matches!(r, Err(Error::Refused(_)))
+	}
+
+	fn damaged(r: Result<impl Sized>) -> bool {
+		matches!(r, Err(Error::Board { error: striso_proto::client::ClientError::Malformed(_), .. }))
 	}
 
 	fn body() -> Vec<u8> {
@@ -189,17 +200,21 @@ pub mod tests {
 			"outside the config sector"
 		);
 		assert!(refused(config_uf2_from_reply(&config_reply(&[block(CONFIG_START, &body(), 0, 1, 0x1234_5678)], None))), "another family");
-		assert!(refused(config_uf2_from_reply(&config_reply(&good, Some(1024)))), "a size that isn't its count");
+		assert!(damaged(config_uf2_from_reply(&config_reply(&good, Some(1024)))), "a size that isn't its count");
 		assert!(refused(config_uf2_from_reply(&config_reply(&[block(CONFIG_START, &body(), 1, 1, FAMILY)], None))), "out of order");
 		let mut no_flag = good[0].clone();
 		no_flag[8] = 0;
 		no_flag[9] = 0;
 		assert!(refused(config_uf2_from_reply(&config_reply(&[no_flag], None))), "no family flag");
 		let e = config_uf2_from_reply("c err too large: 9000 records\r\n").unwrap_err();
-		assert!(e.starts_with("the board can't build its config: too large"), "{e}");
-		assert!(config_uf2_from_reply("").unwrap_err().contains("predates"));
-		assert!(refused(config_uf2_from_reply("c uf2 512\r\nzz\r\nc end\r\n")), "not hex");
-		assert!(refused(config_uf2_from_reply("c uf2 512\r\n")), "no end line");
+		assert!(
+			matches!(&e, Error::Board { error: striso_proto::client::ClientError::Refused(why), .. } if why == "too large: 9000 records"),
+			"{e}"
+		);
+		let e = config_uf2_from_reply("").unwrap_err();
+		assert!(matches!(e, Error::Board { error: striso_proto::client::ClientError::TimedOut, .. }), "{e}");
+		assert!(damaged(config_uf2_from_reply("c uf2 512\r\nzz\r\nc end\r\n")), "not hex");
+		assert!(damaged(config_uf2_from_reply("c uf2 512\r\n")), "no end line");
 	}
 
 	#[test]

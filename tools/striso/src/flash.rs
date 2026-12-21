@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime};
 use striso_proto::Target;
 
 use crate::board::{self, SHORT};
+use crate::error::{Error, Result};
 use crate::link::{Link, wait_for};
 use crate::uf2::{self, APP_END, APP_START, FLASH_END, PRESETS_END, PRESETS_START, SETTINGS_START};
 
@@ -48,7 +49,7 @@ pub fn recovery(releases: &Path, msg: &str) -> String {
 }
 
 /// The board into its bootloader (StcB) unless its drive is there already; the drive.
-pub fn enter_bootloader(link: &mut dyn Link) -> Result<PathBuf, String> {
+pub fn enter_bootloader(link: &mut dyn Link) -> Result<PathBuf> {
 	if let Some(d) = link.drive()? {
 		return Ok(d);
 	}
@@ -64,37 +65,36 @@ pub fn stamp() -> String {
 	format!("{:04}-{:02}-{:02}_{:02}{:02}{:02}", c.year, c.month, c.day, c.hour, c.minute, c.second)
 }
 
-fn io(what: &Path) -> impl Fn(std::io::Error) -> String + '_ {
-	move |e| format!("{}: {e}", what.display())
-}
-
 /// Copies the drive (CURRENT.UF2: the whole flash, the devspec included; CONFIG.UF2, the info files)
 /// to `<backups>/<time>_<firmware>`, checks the copy, and writes its restorable parts:
 /// RESTORE_app_only.uf2, RESTORE_presets.uf2, RESTORE_settings_sector.uf2.
-pub fn backup(drive: &Path, backups: &Path, out: &mut dyn std::io::Write) -> Result<PathBuf, String> {
+pub fn backup(drive: &Path, backups: &Path, out: &mut dyn std::io::Write) -> Result<PathBuf> {
 	let info = drive.join("INFO_FW.TXT");
-	let fw_text = std::fs::read(&info).map_err(io(&info))?;
+	let fw_text = std::fs::read(&info).map_err(Error::file(&info))?;
 	let fw_text = crate::link::latin1(&fw_text);
 	let fw = fw_text.rsplit(':').next().unwrap_or("").trim().to_string();
 	let dest = backups.join(format!("{}_{}", stamp(), sanitize(&fw)));
-	std::fs::create_dir_all(&dest).map_err(io(&dest))?;
-	for e in std::fs::read_dir(drive).map_err(io(drive))? {
-		let e = e.map_err(io(drive))?;
+	std::fs::create_dir_all(&dest).map_err(Error::file(&dest))?;
+	for e in std::fs::read_dir(drive).map_err(Error::file(drive))? {
+		let e = e.map_err(Error::file(drive))?;
 		if e.path().is_file() {
 			let to = dest.join(e.file_name());
-			std::fs::copy(e.path(), &to).map_err(io(&to))?;
+			std::fs::copy(e.path(), &to).map_err(Error::file(&to))?;
 		}
 	}
-	let current = std::fs::read(dest.join("CURRENT.UF2")).map_err(io(&dest.join("CURRENT.UF2")))?;
-	if current != std::fs::read(drive.join("CURRENT.UF2")).map_err(io(&drive.join("CURRENT.UF2")))? {
-		return Err("backup verification failed".into());
+	let current = std::fs::read(dest.join("CURRENT.UF2")).map_err(Error::file(&dest.join("CURRENT.UF2")))?;
+	if current != std::fs::read(drive.join("CURRENT.UF2")).map_err(Error::file(&drive.join("CURRENT.UF2")))? {
+		return Err(Error::Failed(format!(
+			"backup verification failed: {} is not the drive's CURRENT.UF2",
+			dest.join("CURRENT.UF2").display()
+		)));
 	}
 	for (name, lo, hi) in [
 		("RESTORE_app_only.uf2", APP_START, APP_END),
 		("RESTORE_presets.uf2", PRESETS_START, PRESETS_END),
 		("RESTORE_settings_sector.uf2", SETTINGS_START, FLASH_END),
 	] {
-		std::fs::write(dest.join(name), uf2::uf2_extract(&current, lo, hi)).map_err(io(&dest.join(name)))?;
+		std::fs::write(dest.join(name), uf2::uf2_extract(&current, lo, hi)).map_err(Error::file(&dest.join(name)))?;
 	}
 	let _ = writeln!(out, "backed up {fw} -> {}", dest.display());
 	Ok(dest)
@@ -107,17 +107,17 @@ fn sanitize(s: &str) -> String {
 
 /// Writes `data` as `name` on the drive. The bootloader can reboot (dropping the drive) as soon as
 /// the last block lands, so the sync may fail: the checks after the reboot tell.
-fn write_to_drive(drive: &Path, name: &str, data: &[u8]) -> Result<(), String> {
+fn write_to_drive(drive: &Path, name: &str, data: &[u8]) -> Result<()> {
 	let p = drive.join(name);
-	let mut f = std::fs::File::create(&p).map_err(io(&p))?;
-	f.write_all(data).map_err(io(&p))?;
+	let mut f = std::fs::File::create(&p).map_err(Error::file(&p))?;
+	f.write_all(data).map_err(Error::file(&p))?;
 	let _ = f.flush();
 	let _ = f.sync_all();
 	Ok(())
 }
 
 /// Waits for the board to leave its bootloader and come back on USB.
-fn wait_reboot(link: &mut dyn Link) -> Result<(), String> {
+fn wait_reboot(link: &mut dyn Link) -> Result<()> {
 	link.disconnect();
 	wait_for(link, Duration::from_secs(60), "board to reboot", |l| (l.drive().ok().flatten().is_none() && l.present()).then_some(()))
 }
@@ -126,8 +126,8 @@ fn wait_reboot(link: &mut dyn Link) -> Result<(), String> {
 /// reboot, then the health check: the console answers (it runs in the lowest priority thread: a
 /// reply means the firmware isn't starved), the version is the image's, the synth's load and the
 /// synth thread's stack.
-pub fn flash(link: &mut dyn Link, path: &Path, do_backup: bool, folders: &Folders, out: &mut dyn std::io::Write) -> Result<(), String> {
-	let data = std::fs::read(path).map_err(io(path))?;
+pub fn flash(link: &mut dyn Link, path: &Path, do_backup: bool, folders: &Folders, out: &mut dyn std::io::Write) -> Result<()> {
+	let data = std::fs::read(path).map_err(Error::file(path))?;
 	uf2::check_uf2(&data)?;
 	let expected = uf2::uf2_version(&data);
 	let drive = enter_bootloader(link)?;
@@ -136,14 +136,14 @@ pub fn flash(link: &mut dyn Link, path: &Path, do_backup: bool, folders: &Folder
 	}
 	let name = path.file_name().map_or("FIRMWARE.UF2".into(), |n| n.to_string_lossy().into_owned());
 	let _ = writeln!(out, "flashing {name} ({})", expected.as_deref().unwrap_or("no version in it"));
-	let fail = |msg: &str| recovery(&folders.releases, msg);
+	let fail = |msg: &str| Error::Stopped(recovery(&folders.releases, msg));
 	write_to_drive(&drive, &name, &data).map_err(|e| fail(&format!("THE IMAGE WASN'T WRITTEN TO THE DRIVE: {e}")))?;
 	wait_reboot(link).map_err(|_| fail("THE FLASHED FIRMWARE NEVER CAME UP ON USB (60 s): it may fault before its USB starts."))?;
 	// the console's reply: within 15 s of the board's return
 	let t0 = link.clock();
 	let mut got = None;
 	while got.is_none() && link.clock() - t0 < Duration::from_secs(15) {
-		got = board::version(link);
+		got = board::version(link).ok();
 		if got.is_none() {
 			link.disconnect();
 			link.sleep(Duration::from_millis(200));
@@ -160,28 +160,28 @@ pub fn flash(link: &mut dyn Link, path: &Path, do_backup: bool, folders: &Folder
 	{
 		return Err(fail(&format!("VERSION MISMATCH: expected {e}, board reports {got}")));
 	}
-	health(link, out).map_err(|e| fail(&e))?;
+	health(link, out).map_err(|e| fail(&e.to_string()))?;
 	Ok(())
 }
 
 /// The health check after a flash: the synth's load (under 90% at its peak) and the synth thread's
 /// stack (256 bytes or more never used), each read and printed; Err: what failed, or what couldn't
 /// be read.
-fn health(link: &mut dyn Link, out: &mut dyn std::io::Write) -> Result<(), String> {
-	let l = board::load(link, 1.0).map_err(|r| format!("NO LOAD READING from the board (StcL: {:?}).", r.trim()))?;
+fn health(link: &mut dyn Link, out: &mut dyn std::io::Write) -> Result<()> {
+	let l = board::load(link, 1.0).map_err(|e| Error::Failed(format!("NO LOAD READING from the board ({e}).")))?;
 	let _ = writeln!(out, "{}", board::load_line(&l));
 	if l.peak_pct() > 90.0 {
-		return Err("SYNTH IS OVERLOADED (>90% CPU): audio will glitch, flash a lighter build.".into());
+		return Err(Error::Failed("SYNTH IS OVERLOADED (>90% CPU): audio will glitch, flash a lighter build.".into()));
 	}
 	// the stack check: ChibiOS fills stacks with 0x55, the 'unused' column counts untouched bytes
 	let threads = link.command(b"I", SHORT);
 	let synth = threads.lines().map(|l| l.split_whitespace().collect::<Vec<_>>()).find(|c| c.len() >= 8 && c[c.len() - 1] == "SYNTH");
 	let Some(unused) = synth.and_then(|c| c[3].parse::<i64>().ok()) else {
-		return Err(format!("NO SYNTH THREAD in the board's thread list (StcI: {:?}).", threads.trim()));
+		return Err(Error::Failed(format!("NO SYNTH THREAD in the board's thread list (StcI: {:?}).", threads.trim())));
 	};
 	let _ = writeln!(out, "synth thread stack: {unused} bytes never used");
 	if unused < 256 {
-		return Err(format!("SYNTH THREAD STACK NEARLY FULL ({unused} bytes left): flash the official release."));
+		return Err(Error::Failed(format!("SYNTH THREAD STACK NEARLY FULL ({unused} bytes left): flash the official release.")));
 	}
 	Ok(())
 }
@@ -190,18 +190,18 @@ fn health(link: &mut dyn Link, out: &mut dyn std::io::Write) -> Result<(), Strin
 /// keys saved to its user settings. The board builds the config UF2 itself (Stcc: its page with
 /// what plays now); this checks it, copies it to the drive after a backup of the old one, and checks
 /// the values the board loaded after the reboot.
-pub fn save_touch(link: &mut dyn Link, folders: &Folders, out: &mut dyn std::io::Write) -> Result<(), String> {
+pub fn save_touch(link: &mut dyn Link, folders: &Folders, out: &mut dyn std::io::Write) -> Result<()> {
 	let (_, touch) = board::params(link, Target::Touch);
 	let (_, keys) = board::params(link, Target::Keys);
 	if touch.len() != 5 || keys.len() != 61 {
-		return Err("this firmware has no live touch/key settings".into());
+		return Err(Error::Refused("this firmware has no live touch/key settings".into()));
 	}
 	let data = uf2::config_uf2_from_reply(&link.command(b"c", Duration::from_secs(1)))?;
 	let drive = enter_bootloader(link)?;
-	let current = std::fs::read(drive.join("CONFIG.UF2")).map_err(io(&drive.join("CONFIG.UF2")))?;
-	std::fs::create_dir_all(&folders.backups).map_err(io(&folders.backups))?;
+	let current = std::fs::read(drive.join("CONFIG.UF2")).map_err(Error::file(&drive.join("CONFIG.UF2")))?;
+	std::fs::create_dir_all(&folders.backups).map_err(Error::file(&folders.backups))?;
 	let bk = folders.backups.join(format!("config_{}.uf2", stamp()));
-	std::fs::write(&bk, &current).map_err(io(&bk))?;
+	std::fs::write(&bk, &current).map_err(Error::file(&bk))?;
 	let _ = writeln!(
 		out,
 		"config: {} blocks from the board (the previous config backed up to {})",
@@ -211,7 +211,7 @@ pub fn save_touch(link: &mut dyn Link, folders: &Folders, out: &mut dyn std::io:
 	write_to_drive(&drive, "NEWCFG.UF2", &data)?;
 	wait_reboot(link)?;
 	wait_for(link, Duration::from_secs(15), "version reply", |l| {
-		let v = board::version(l);
+		let v = board::version(l).ok();
 		if v.is_none() {
 			l.disconnect();
 		}
@@ -229,10 +229,10 @@ pub fn save_touch(link: &mut dyn Link, folders: &Folders, out: &mut dyn std::io:
 		.map(|(a, b)| format!("{} {} -> {}", a.name, a.value, b.value))
 		.collect();
 	if bad.is_empty() && touch2.len() + keys2.len() != touch.len() + keys.len() {
-		return Err("!! the board lists other settings after the reboot".into());
+		return Err(Error::Failed("!! the board lists other settings after the reboot".into()));
 	}
 	if !bad.is_empty() {
-		return Err(format!("!! saved values differ after reboot: {bad:?}"));
+		return Err(Error::Failed(format!("!! saved values differ after reboot: {bad:?}")));
 	}
 	let _ = writeln!(out, "touch and key settings saved and verified after reboot");
 	Ok(())

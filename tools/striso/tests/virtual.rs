@@ -76,7 +76,7 @@ fn reads_the_board() {
 	assert!(r.starts_with("voice 1 "), "{r}");
 	assert!(striso::board::voices(&mut link).iter().any(|v| v.index == 1 && v.current));
 	let r = striso::board::select_voice(&mut link, "nothing-like-it").unwrap_err();
-	assert!(r.contains("matches nothing"), "{r}");
+	assert!(matches!(r, striso::Error::Usage(_)) && r.to_string().contains("matches nothing"), "{r}");
 	let (_, touch) = striso::board::params(&mut link, Target::Touch);
 	let p0 = &touch[0];
 	let want = (p0.min + p0.max) / 2.0;
@@ -117,7 +117,7 @@ fn installs_modules_and_verifies_them() {
 	assert!(dry.contains("plan on an empty board: slot 0: va, slot 1: modal, slot 2: sine"), "{dry}");
 	// nothing written without --yes
 	let r = run(&[&["--virtual", l, "--store", st, "install-modules", dir][..], &order].concat()).unwrap_err();
-	assert!(r.starts_with("not written"), "{r}");
+	assert!(r.starts_with("REFUSED: nothing written: run again with --yes"), "{r}");
 	assert!(run(&["--virtual", l, "--store", st, "slots"]).unwrap().contains("slot  0: empty"));
 	let r = run(&[&["--virtual", l, "--store", st, "install-modules", dir, "--yes"][..], &order].concat()).unwrap();
 	assert!(r.contains("installed 3: va, modal, sine") && r.contains("verified after a reboot"), "{r}");
@@ -133,8 +133,8 @@ fn installs_modules_and_verifies_them() {
 	let mut board_only =
 		modules::InstallOptions { dir: pk.path().into(), order: Some(vec!["va".into()]), dry_run: true, ..Default::default() };
 	board_only.tag = modules::BOARD_TAG.into();
-	let r = modules::install_modules(&board_only, &mut || Err("no board".into()), &mut Vec::new()).unwrap_err();
-	assert!(r.contains("no image for this board"), "{r}");
+	let r = modules::install_modules(&board_only, &mut || Err(striso::link::not_found()), &mut Vec::new()).unwrap_err();
+	assert!(matches!(r, striso::Error::Refused(_)) && r.to_string().contains("no image for this board"), "{r}");
 	// a module that faulted when it ran: flagged, and verify names it
 	let mut link = VirtualLink::new(&lib, Some(&store)).unwrap();
 	link.board().test_hook(8, 1); // SV_TEST_MODULE_FAULT: slot 1 marked faulted
@@ -207,13 +207,18 @@ fn a_flash_and_its_health_check() {
 	// another version than the board then runs: the recovery
 	std::fs::write(&f, image("2001-01-01_v0.0.1-0-g0000000")).unwrap();
 	let e = flash::flash(&mut link, &f, false, &folders, &mut Vec::new()).unwrap_err();
-	assert!(e.contains("VERSION MISMATCH: expected 2001-01-01_v0.0.1-0-g0000000") && e.contains("hold the square button"), "{e}");
+	assert!(
+		matches!(e, striso::Error::Stopped(_))
+			&& e.to_string().contains("VERSION MISMATCH: expected 2001-01-01_v0.0.1-0-g0000000")
+			&& e.to_string().contains("hold the square button"),
+		"{e}"
+	);
 	// a block outside the app region: refused before anything happens
 	let mut bad = image(&fw);
 	bad[12..16].copy_from_slice(&uf2::PRESETS_START.to_le_bytes());
 	std::fs::write(&f, &bad).unwrap();
 	let e = flash::flash(&mut link, &f, false, &folders, &mut Vec::new()).unwrap_err();
-	assert!(e.starts_with("REFUSED: block 0 writes 0x08100000"), "{e}");
+	assert!(matches!(e, striso::Error::Refused(_)) && e.to_string().starts_with("REFUSED: block 0 writes 0x08100000"), "{e}");
 	assert!(link.present(), "never in the bootloader");
 }
 

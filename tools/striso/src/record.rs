@@ -11,7 +11,9 @@ use regex::bytes::Regex;
 use striso_proto::Src;
 use striso_proto::protocol::StreamParser;
 
+use crate::error::{Error, Result};
 use crate::link::{Link, latin1};
+use striso_proto::{UsbError, UsbErrorCode};
 
 /// A key message of the stream: (t in s, src 0 dis / 1 bas, button id, pres, velo, x, y as sent:
 /// signed 14-bit, pres 8192 = 1.0).
@@ -79,7 +81,7 @@ pub fn note_starts(rows: &[KeyRow]) -> usize {
 }
 
 /// The stream for `seconds` (StcS, then Stcs), fed to `stream`, times from the start.
-fn stream_for(link: &mut dyn Link, seconds: f64, stream: &mut KeyStream) -> Result<(), String> {
+fn stream_for(link: &mut dyn Link, seconds: f64, stream: &mut KeyStream) -> Result<()> {
 	link.write(b"StcS")?;
 	let t0 = Instant::now();
 	let r = (|| {
@@ -87,7 +89,10 @@ fn stream_for(link: &mut dyn Link, seconds: f64, stream: &mut KeyStream) -> Resu
 			let b = link.read(Duration::from_millis(100));
 			stream.feed(&b, t0.elapsed().as_secs_f64());
 			if b.is_empty() && !link.present() {
-				return Err(format!("board disconnected at {:.1} s", t0.elapsed().as_secs_f64()));
+				return Err(Error::Link(UsbError::new(
+					UsbErrorCode::Unplugged,
+					format!("board disconnected at {:.1} s", t0.elapsed().as_secs_f64()),
+				)));
 			}
 		}
 		Ok(())
@@ -98,16 +103,16 @@ fn stream_for(link: &mut dyn Link, seconds: f64, stream: &mut KeyStream) -> Resu
 
 /// record-keys: the key stream (exactly what the internal synth receives) to a CSV, for replaying
 /// real playing in the host harness.
-pub fn record_keys(link: &mut dyn Link, seconds: f64, out_path: &Path, out: &mut dyn std::io::Write) -> Result<(), String> {
+pub fn record_keys(link: &mut dyn Link, seconds: f64, out_path: &Path, out: &mut dyn std::io::Write) -> Result<()> {
 	let mut st = KeyStream::new();
 	let _ = writeln!(out, "recording {seconds:.0} s, play now...");
 	let _ = out.flush();
 	let cut = stream_for(link, seconds, &mut st).err();
 	let rows = st.rows.borrow();
-	std::fs::write(out_path, csv(&rows)).map_err(|e| format!("{}: {e}", out_path.display()))?;
+	std::fs::write(out_path, csv(&rows)).map_err(Error::file(out_path))?;
 	let _ = writeln!(out, "{} key messages, ~{} note starts -> {}", rows.len(), note_starts(&rows), out_path.display());
 	// (what came before a cut is kept, and the run fails: the recording is short)
-	cut.map_or(Ok(()), |e| Err(format!("{e}: the recording stopped early (what came before it is kept)")))
+	cut.map_or(Ok(()), |e| Err(Error::Stopped(format!("{e}: the recording stopped early (what came before it is kept)"))))
 }
 
 /// FNV-1a, 32 bit: the board's hash of a recording.
@@ -116,7 +121,7 @@ pub fn fnv1a(data: &[u8]) -> u32 {
 }
 
 /// StcR00: the recording's bytes and its scan count, checked against the board's hash.
-pub fn dump(link: &mut dyn Link) -> Result<(Vec<u8>, u64), String> {
+pub fn dump(link: &mut dyn Link) -> Result<(Vec<u8>, u64)> {
 	let head = Regex::new(r"R dump (\d+) bytes (\d+) frames fnv ([0-9a-fA-F]+)\r\n").expect("a regex");
 	let err = Regex::new(r"R err([^\r]*)\r\n").expect("a regex");
 	link.write(b"StcR00")?;
@@ -124,20 +129,25 @@ pub fn dump(link: &mut dyn Link) -> Result<(Vec<u8>, u64), String> {
 	let t0 = link.clock();
 	let m = loop {
 		if let Some(e) = err.captures(&buf) {
-			return Err(format!("board: R err{}", latin1(&e[1])));
+			return Err(Error::board_refused("StcR00", latin1(&e[1]).trim()));
 		}
 		if let Some(m) = head.captures(&buf) {
 			break m;
 		}
 		if link.clock() - t0 > Duration::from_secs(5) {
-			return Err(format!("no reply to StcR00: {:?}", latin1(&buf[..buf.len().min(200)])));
+			return Err(if buf.is_empty() {
+				Error::no_reply("StcR00")
+			} else {
+				Error::malformed("StcR00", format!("{:?}", latin1(&buf[..buf.len().min(200)])))
+			});
 		}
 		buf.extend(link.read(Duration::from_millis(100)));
 	};
 	let num = |i: usize| latin1(&m[i]);
-	let n: usize = num(1).parse().map_err(|_| "a bad R dump line")?;
-	let frames: u64 = num(2).parse().map_err(|_| "a bad R dump line")?;
-	let want = u32::from_str_radix(&num(3), 16).map_err(|_| "a bad R dump line")?;
+	let bad = |_| Error::malformed("StcR00", "a bad R dump line");
+	let n: usize = num(1).parse().map_err(bad)?;
+	let frames: u64 = num(2).parse().map_err(bad)?;
+	let want = u32::from_str_radix(&num(3), 16).map_err(|_| Error::malformed("StcR00", "a bad R dump line"))?;
 	let mut data = buf[m.get(0).map_or(0, |x| x.end())..].to_vec();
 	let end = b"\r\nR end\r\n";
 	let mut quiet = link.clock();
@@ -145,7 +155,7 @@ pub fn dump(link: &mut dyn Link) -> Result<(Vec<u8>, u64), String> {
 		let chunk = link.read(Duration::from_millis(500));
 		if chunk.is_empty() {
 			if link.clock() - quiet > Duration::from_secs(10) {
-				return Err(format!("dump cut off at {} of {n} bytes", data.len()));
+				return Err(Error::malformed("StcR00", format!("the dump cut off at {} of {n} bytes", data.len())));
 			}
 		} else {
 			quiet = link.clock();
@@ -154,11 +164,11 @@ pub fn dump(link: &mut dyn Link) -> Result<(Vec<u8>, u64), String> {
 	}
 	let (blob, tail) = data.split_at(n);
 	if !tail.starts_with(b"\r\nR end") {
-		return Err(format!("dump: no end marker after {n} bytes: {:?}", latin1(&tail[..tail.len().min(40)])));
+		return Err(Error::malformed("StcR00", format!("no end marker after {n} bytes: {:?}", latin1(&tail[..tail.len().min(40)]))));
 	}
 	let got = fnv1a(blob);
 	if got != want {
-		return Err(format!("dump: hash {got:08x}, the board's {want:08x}"));
+		return Err(Error::malformed("StcR00", format!("the dump's hash is {got:08x}, the board's {want:08x}")));
 	}
 	Ok((blob.to_vec(), frames))
 }
@@ -169,14 +179,14 @@ pub fn dump(link: &mut dyn Link) -> Result<(Vec<u8>, u64), String> {
 ///                floor of every key
 ///   <base>.csv   the stream's key messages (as record-keys writes them)
 ///   <base>.txt   the board's console replies and counters (StcE before and after, StcZ)
-pub fn record_raw(link: &mut dyn Link, seconds: u32, base: &str, stream_on: bool, out: &mut dyn std::io::Write) -> Result<(), String> {
+pub fn record_raw(link: &mut dyn Link, seconds: u32, base: &str, stream_on: bool, out: &mut dyn std::io::Write) -> Result<()> {
 	if !(1..=99).contains(&seconds) {
-		return Err("seconds: 1..99".into());
+		return Err(Error::usage("seconds: 1..99"));
 	}
 	let mut log = Vec::new();
 	let mut st = KeyStream::new();
 	let t0 = Instant::now();
-	let run = (|| -> Result<(Vec<u8>, u64), String> {
+	let run = (|| -> Result<(Vec<u8>, u64)> {
 		log.push(link.command(b"E", Duration::from_millis(400)));
 		let feed = |link: &mut dyn Link, st: &mut KeyStream, for_s: f64| {
 			let t1 = Instant::now();
@@ -194,7 +204,7 @@ pub fn record_raw(link: &mut dyn Link, seconds: u32, base: &str, stream_on: bool
 		let _ = out.flush();
 		feed(link, &mut st, f64::from(seconds) + 0.5);
 		if !link.present() {
-			return Err("board disconnected".into());
+			return Err(Error::Link(UsbError::unplugged()));
 		}
 		if stream_on {
 			link.write(b"Stcs")?;
@@ -219,7 +229,7 @@ pub fn record_raw(link: &mut dyn Link, seconds: u32, base: &str, stream_on: bool
 		let _ = link.write(b"Stcs");
 	}
 	let (blob, frames) = run?;
-	let w = |p: String, d: &[u8]| std::fs::write(&p, d).map_err(|e| format!("{p}: {e}"));
+	let w = |p: String, d: &[u8]| std::fs::write(&p, d).map_err(Error::file(Path::new(&p)));
 	w(format!("{base}.ksr"), &blob)?;
 	let rows = st.rows.borrow();
 	if stream_on {
@@ -303,7 +313,7 @@ fn to_json(res: &BTreeMap<String, KeyReading>) -> String {
 	serde_json::to_string_pretty(&serde_json::Value::Object(m)).unwrap_or_default()
 }
 
-fn from_json(text: &str) -> Result<BTreeMap<String, KeyReading>, String> {
+fn from_json(text: &str) -> std::result::Result<BTreeMap<String, KeyReading>, String> {
 	let v: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
 	let obj = v.as_object().ok_or("not a calib file")?;
 	Ok(obj
@@ -378,24 +388,24 @@ pub fn analyze(a: &BTreeMap<String, KeyReading>, b: &BTreeMap<String, KeyReading
 }
 
 /// calib <label> [seconds]: records, saves `<dir>/<label>.json`, prints the table.
-pub fn calib_record(link: &mut dyn Link, label: &str, seconds: f64, dir: &Path, out: &mut dyn std::io::Write) -> Result<(), String> {
+pub fn calib_record(link: &mut dyn Link, label: &str, seconds: f64, dir: &Path, out: &mut dyn std::io::Write) -> Result<()> {
 	let mut st = KeyStream::new();
 	stream_for(link, seconds, &mut st)?;
 	link.read_quiet(Duration::from_millis(300));
 	let res = summarize(&samples(&st.rows.borrow()));
-	std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+	std::fs::create_dir_all(dir).map_err(Error::file(dir))?;
 	let f = dir.join(format!("{label}.json"));
-	std::fs::write(&f, to_json(&res)).map_err(|e| format!("{}: {e}", f.display()))?;
+	std::fs::write(&f, to_json(&res)).map_err(Error::file(&f))?;
 	let _ = write!(out, "{}", table(&res));
 	let _ = writeln!(out, "saved {}", f.display());
 	Ok(())
 }
 
 /// calib --analyze <label1> <label2> [ratio].
-pub fn calib_analyze(dir: &Path, l1: &str, l2: &str, ratio: f64, out: &mut dyn std::io::Write) -> Result<(), String> {
+pub fn calib_analyze(dir: &Path, l1: &str, l2: &str, ratio: f64, out: &mut dyn std::io::Write) -> Result<()> {
 	let read = |l: &str| {
 		let f = dir.join(format!("{l}.json"));
-		from_json(&std::fs::read_to_string(&f).map_err(|e| format!("{}: {e}", f.display()))?)
+		from_json(&std::fs::read_to_string(&f).map_err(Error::file(&f))?).map_err(|e| Error::Refused(format!("{}: {e}", f.display())))
 	};
 	let _ = write!(out, "{}", analyze(&read(l1)?, &read(l2)?, ratio));
 	Ok(())

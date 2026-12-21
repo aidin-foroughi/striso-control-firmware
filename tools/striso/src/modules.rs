@@ -21,7 +21,9 @@ use regex::Regex;
 use striso_proto::modules::{ModuleLine, ModuleSlot, SlotState, crc32, module_install_head, parse_module_line, parse_module_slot};
 use striso_proto::protocol::parse_voice_line;
 
+use crate::error::{Error, Result};
 use crate::link::{Link, latin1};
+use striso_proto::client::ClientError;
 
 /// The board's image tag (armv7e-m, FPv5-D16, soft-float calling).
 pub const BOARD_TAG: &str = pkg::BOARD_TAG;
@@ -53,21 +55,29 @@ pub fn install_recovery(why: &str, slot: Option<i32>, was: Option<&ModuleSlot>) 
 /// the board's drive (every byte of bank 2: the preset store, the slots, the devspec), of the
 /// firmware the board runs (its version exactly) and of this board (the devspec's UID is the one
 /// StcV reports). Ok: the backup's version.
-pub fn check_backup(data: &[u8], stcv: &str) -> Result<String, String> {
+pub fn check_backup(data: &[u8], stcv: &str) -> Result<String> {
 	use crate::uf2::{FLASH_END, PRESETS_START, SETTINGS_START};
-	let version = crate::uf2::uf2_version(data).ok_or("it isn't a firmware UF2 (no version in it)")?;
+	let refused = |s: &str| Error::Refused(s.into());
+	let version = crate::uf2::uf2_version(data).ok_or_else(|| refused("it isn't a firmware UF2 (no version in it)"))?;
 	let board = striso_proto::protocol::parse_version(stcv);
 	if version != board.fw {
-		return Err(format!("the backup is {version}, the board runs {}", if board.fw.is_empty() { "?" } else { &board.fw }));
+		return Err(Error::Refused(format!(
+			"the backup is {version}, the board runs {}",
+			if board.fw.is_empty() { "?" } else { &board.fw }
+		)));
 	}
-	let bank2 = crate::uf2::flash_range(data, PRESETS_START, FLASH_END)
-		.ok_or("it doesn't hold all of bank 2 (0x08100000-0x08200000): back the board up with striso backup (its CURRENT.UF2)")?;
+	let bank2 = crate::uf2::flash_range(data, PRESETS_START, FLASH_END).ok_or_else(|| {
+		refused("it doesn't hold all of bank 2 (0x08100000-0x08200000): back the board up with striso backup (its CURRENT.UF2)")
+	})?;
 	let d = &bank2[(SETTINGS_START - PRESETS_START) as usize..];
 	let uid = |i: usize| u32::from_le_bytes([d[4 * i], d[4 * i + 1], d[4 * i + 2], d[4 * i + 3]]);
 	let backup_uid = format!("{:08X}{:08X}{:08X}", uid(2), uid(1), uid(0));
 	let board_uid = board.line.split_whitespace().nth(1).unwrap_or("");
 	if !backup_uid.eq_ignore_ascii_case(board_uid) {
-		return Err(format!("the backup is of the board {backup_uid}, this one is {}", if board_uid.is_empty() { "?" } else { board_uid }));
+		return Err(Error::Refused(format!(
+			"the backup is of the board {backup_uid}, this one is {}",
+			if board_uid.is_empty() { "?" } else { board_uid }
+		)));
 	}
 	Ok(version)
 }
@@ -94,15 +104,16 @@ pub struct Package {
 /// board's checks in the board's words: nsc/package.h is its C++ side): the container and every
 /// section's crc, then the image for `tag`: its module header against the board (integrity, ABI,
 /// architecture, float ABI, entry, channels) and its relocation list. Err names what is wrong.
-pub fn read_package(path: &Path, tag: &str) -> Result<Package, String> {
-	let data = std::fs::read(path).map_err(|e| e.to_string())?;
+pub fn read_package(path: &Path, tag: &str) -> Result<Package> {
+	let data = std::fs::read(path).map_err(Error::file(path))?;
 	parse_package(data, tag, path)
 }
 
-pub fn parse_package(data: Vec<u8>, tag: &str, path: &Path) -> Result<Package, String> {
-	pkg::check_file(&data)?;
+/// [`read_package`] of its bytes; Err: Refused, with awva-package's words.
+pub fn parse_package(data: Vec<u8>, tag: &str, path: &Path) -> Result<Package> {
+	pkg::check_file(&data).map_err(Error::Refused)?;
 	if pkg::find_section(&data, pkg::KIND_IMAGE, Some(tag)).is_none() {
-		return Err(format!("no image for this board ({tag})"));
+		return Err(Error::Refused(format!("no image for this board ({tag})")));
 	}
 	// the board's (or a virtual board's PC image: its tag is its arch); its own limits come with its
 	// slot listing (Stco), checked by the plan
@@ -121,7 +132,7 @@ pub fn parse_package(data: Vec<u8>, tag: &str, path: &Path) -> Result<Package, S
 	} else {
 		pkg::Target::pc(tag)
 	};
-	let (h, _) = pkg::image_for(&data, &target)?;
+	let (h, _) = pkg::image_for(&data, &target).map_err(Error::Refused)?;
 	let presets = pkg::find_section(&data, pkg::KIND_MANIFEST, None)
 		.and_then(|m| serde_json::from_slice::<serde_json::Value>(m.of(&data)).ok())
 		.and_then(|m| m.get("presets").and_then(|p| p.as_array()).map(Vec::len));
@@ -273,7 +284,8 @@ fn new_lines<'a>(text: &'a str, seen: &mut usize) -> Vec<&'a str> {
 }
 
 /// Stci of one package, with its checks on the way and after. Err: why it stopped.
-pub fn install_one(link: &mut dyn Link, p: &Package, slot: Option<i32>, out: &mut dyn std::io::Write) -> Result<(), String> {
+pub fn install_one(link: &mut dyn Link, p: &Package, slot: Option<i32>, out: &mut dyn std::io::Write) -> Result<()> {
+	const STCI: &str = "Stci";
 	let data = &p.bytes;
 	link.write(&module_install_head(data.len()))?;
 	let (mut text, mut seen) = (String::new(), 0usize);
@@ -284,7 +296,7 @@ pub fn install_one(link: &mut dyn Link, p: &Package, slot: Option<i32>, out: &mu
 		for l in new_lines(&text, &mut seen) {
 			match parse_module_line(l) {
 				Some(ModuleLine::Begin(_)) => begun = true,
-				Some(ModuleLine::Error(_)) => refused = Some(l.to_string()),
+				Some(ModuleLine::Error(e)) => refused = Some(e.reason),
 				_ => {}
 			}
 		}
@@ -293,7 +305,11 @@ pub fn install_one(link: &mut dyn Link, p: &Package, slot: Option<i32>, out: &mu
 		// (the board takes the announced bytes whatever it answers: in step again)
 		let _ = link.write(data);
 		link.read(Duration::from_secs(1));
-		return Err(refused.unwrap_or_else(|| format!("no answer to Stci: {:?}", text.trim())));
+		return Err(match refused {
+			Some(why) => Error::board_refused(STCI, why),
+			None if text.trim().is_empty() => Error::no_reply(STCI),
+			None => Error::malformed(STCI, format!("{:?}", text.trim())),
+		});
 	}
 	// the package, 4 KB at a time (all of it after an "m err" too: the board drops the rest; but not
 	// after "m err timeout": the board took the stream as ended and would read the rest as commands)
@@ -324,7 +340,7 @@ pub fn install_one(link: &mut dyn Link, p: &Package, slot: Option<i32>, out: &mu
 		take(&text, &mut seen, &mut end);
 	}
 	if let Some(ModuleLine::Error(e)) = &end {
-		return Err(format!("m err {}", e.reason));
+		return Err(Error::board_refused(STCI, e.reason.clone()));
 	}
 	// the board's crc32 of what it got, at every 4 KB boundary before the last byte (its hex is
 	// upper case: chprintf's)
@@ -332,28 +348,33 @@ pub fn install_one(link: &mut dyn Link, p: &Package, slot: Option<i32>, out: &mu
 		let n = g.bytes.clamp(0, data.len() as i64) as usize;
 		let want = crc32(data, 0, 0, Some(n));
 		if g.bytes as usize > data.len() || g.crc != want {
-			return Err(format!("the board's crc32 of its first {} bytes is {:08X}, the package's {want:08X}", g.bytes, g.crc));
+			return Err(Error::Failed(format!(
+				"the board's crc32 of its first {} bytes is {:08X}, the package's {want:08X}",
+				g.bytes, g.crc
+			)));
 		}
 	}
 	let tail = || {
 		let t = text.trim();
 		format!("{:?}", &t[t.floor_char_boundary(t.len().saturating_sub(200))..])
 	};
-	let Some(ModuleLine::Done(done)) = end else { return Err(format!("no answer after the package: {}", tail())) };
+	let Some(ModuleLine::Done(done)) = end else {
+		return Err(Error::malformed(STCI, format!("no answer after the package: {}", tail())));
+	};
 	let steps = (data.len() - 1) / 4096;
 	if progress.len() != steps {
-		return Err(format!("the board reported {} crc32s of the {steps} 4 KB steps: {}", progress.len(), tail()));
+		return Err(Error::malformed(STCI, format!("the board reported {} crc32s of the {steps} 4 KB steps: {}", progress.len(), tail())));
 	}
 	if (done.id.as_str(), done.version.as_str(), done.abi) != (p.id.as_str(), p.version.as_str(), p.abi as i32) {
-		return Err(format!(
+		return Err(Error::Failed(format!(
 			"the board installed {} {} ABI {}, the package is {} {} ABI {}",
 			done.id, done.version, done.abi, p.id, p.version, p.abi
-		));
+		)));
 	}
 	if let Some(k) = slot
 		&& done.slot != k
 	{
-		return Err(format!("the board took slot {}, the plan said {k}", done.slot));
+		return Err(Error::Failed(format!("the board took slot {}, the plan said {k}", done.slot)));
 	}
 	// read back: the slot as the board lists it now (Stco inspects it: its header, record, image crc)
 	let (_, slots) = parse_slots(&link.command(b"o", Duration::from_secs(1)));
@@ -367,7 +388,7 @@ pub fn install_one(link: &mut dyn Link, p: &Package, slot: Option<i32>, out: &mu
 	});
 	if !ok {
 		let now = s.map_or("not listed".into(), slot_text);
-		return Err(format!("slot {} lists as {now} after the install, not {} {} ok", done.slot, p.id, p.version));
+		return Err(Error::Failed(format!("slot {} lists as {now} after the install, not {} {} ok", done.slot, p.id, p.version)));
 	}
 	let _ = writeln!(
 		out,
@@ -434,8 +455,8 @@ pub struct InstallOptions {
 	pub virtual_board: bool,
 }
 
-/// The packages of `o.dir` in the install's order, each checked (no board needed). Err: REFUSED.
-pub fn load_packages(o: &InstallOptions, out: &mut dyn std::io::Write) -> Result<Vec<Package>, String> {
+/// The packages of `o.dir` in the install's order, each checked (no board needed). Err: Refused.
+pub fn load_packages(o: &InstallOptions, out: &mut dyn std::io::Write) -> Result<Vec<Package>> {
 	let order: Vec<String> = o.order.clone().unwrap_or_else(|| DEFAULT_ORDER.iter().map(|s| s.to_string()).collect());
 	let (mut pkgs, mut problems) = (Vec::new(), Vec::new());
 	for eid in &order {
@@ -451,6 +472,7 @@ pub fn load_packages(o: &InstallOptions, out: &mut dyn std::io::Write) -> Result
 				}
 				pkgs.push(p);
 			}
+			Err(Error::Refused(why)) => problems.push(format!("{eid}.awvapkg: {why}")),
 			Err(e) => problems.push(format!("{eid}.awvapkg: {e}")),
 		}
 	}
@@ -475,17 +497,13 @@ pub fn load_packages(o: &InstallOptions, out: &mut dyn std::io::Write) -> Result
 		let _ = writeln!(out, "  (not in the order, left out: {})", extra.join(", "));
 	}
 	if !problems.is_empty() {
-		return Err(format!("REFUSED, nothing written:\n  {}", problems.join("\n  ")));
+		return Err(Error::Refused(format!("nothing written:\n  {}", problems.join("\n  "))));
 	}
 	Ok(pkgs)
 }
 
 /// install-modules: the checks, the plan, the install (with --yes and a backup), the verify.
-pub fn install_modules(
-	o: &InstallOptions,
-	link: &mut dyn FnMut() -> Result<Box<dyn Link>, String>,
-	out: &mut dyn std::io::Write,
-) -> Result<(), String> {
+pub fn install_modules(o: &InstallOptions, link: &mut dyn FnMut() -> Result<Box<dyn Link>>, out: &mut dyn std::io::Write) -> Result<()> {
 	let pkgs = load_packages(o, out)?;
 	if o.dry_run {
 		let plan: Vec<String> = pkgs.iter().enumerate().map(|(i, p)| format!("slot {i}: {}", p.id)).collect();
@@ -501,14 +519,14 @@ pub fn install_modules(
 	if o.verify {
 		let bad = verify_installed(link, &pkgs, out);
 		if !bad.is_empty() {
-			return Err(format!("VERIFY FAILED:\n  {}", bad.join("\n  ")));
+			return Err(Error::Failed(format!("VERIFY FAILED:\n  {}", bad.join("\n  "))));
 		}
 		let _ = writeln!(out, "verified: {} engines installed, loaded and in the voice list", pkgs.len());
 		return Ok(());
 	}
 	let (limits, slots) = parse_slots(&link.command(b"o", Duration::from_secs(1)));
 	if limits.is_empty() {
-		return Err("REFUSED, nothing written: the board doesn't list module slots (Stco): its firmware has no module store".into());
+		return Err(Error::Refused("nothing written: the board doesn't list module slots (Stco): its firmware has no module store".into()));
 	}
 	let _ = writeln!(out, "slot limits: {}", limits.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(" "));
 	// the image: strisy built in, every other engine a module (an engine in the voice list that no
@@ -524,13 +542,13 @@ pub fn install_modules(
 	built_in.sort();
 	built_in.dedup();
 	if built_in != ["strisy"] {
-		return Err(format!(
-			"REFUSED, nothing written: engines built into this firmware: {built_in:?}. Flash the strisy image (strisy built in, every engine a module) first"
-		));
+		return Err(Error::Refused(format!(
+			"nothing written: engines built into this firmware: {built_in:?}. Flash the strisy image (strisy built in, every engine a module) first"
+		)));
 	}
 	let bad: Vec<String> = pkgs.iter().flat_map(|p| check_fits(p, &limits).into_iter().map(move |w| format!("{}: {w}", p.id))).collect();
 	if !bad.is_empty() {
-		return Err(format!("REFUSED, nothing written: the board's limits:\n  {}", bad.join("\n  ")));
+		return Err(Error::Refused(format!("nothing written: the board's limits:\n  {}", bad.join("\n  "))));
 	}
 	let plan = predict_slots(&slots, &pkgs);
 	let _ = writeln!(out, "slots now and the plan:");
@@ -548,33 +566,40 @@ pub fn install_modules(
 	}
 	let short: Vec<&str> = plan.iter().filter(|(_, k, _)| k.is_none()).map(|(p, _, _)| p.id.as_str()).collect();
 	if !short.is_empty() {
-		return Err(format!("REFUSED, nothing written: not enough free slots for {} (erase one with: striso cmd z<NN>)", short.join(", ")));
+		return Err(Error::Refused(format!(
+			"nothing written: not enough free slots for {} (erase one with: striso cmd z<NN>)",
+			short.join(", ")
+		)));
 	}
 	let _ = writeln!(
 		out,
 		"\n!! This WRITES THE BOARD'S FLASH: bank 2, sectors 2-6 (the module slots), with the firmware's own flash\n!! driver. A slot's sector holds three slots: its neighbours are staged in RAM and written back. The preset\n!! store (sectors 0-1) and devspec (sector 7: serial, calibration) are never touched. Back up the board's\n!! firmware first (striso backup: CURRENT.UF2) and keep the board powered and connected throughout."
 	);
 	if !o.yes {
-		return Err("not written: run again with --yes and --backup <CURRENT.UF2 backup> (or --backup-done)".into());
+		return Err(Error::Refused("nothing written: run again with --yes and --backup <CURRENT.UF2 backup> (or --backup-done)".into()));
 	}
 	if !o.virtual_board {
 		if let Some(b) = &o.backup {
-			let data = std::fs::read(b).map_err(|e| format!("REFUSED, nothing written: {}: {e}", b.display()))?;
-			let bv = check_backup(&data, &ver).map_err(|e| format!("REFUSED, nothing written: {}: {e}", b.display()))?;
+			let data = std::fs::read(b).map_err(|e| Error::Refused(format!("nothing written: {}: {e}", b.display())))?;
+			let bv = check_backup(&data, &ver).map_err(|e| match e {
+				Error::Refused(why) => Error::Refused(format!("nothing written: {}: {why}", b.display())),
+				e => e,
+			})?;
 			let _ = writeln!(out, "backup: {} ({bv})", b.display());
 		} else if !o.backup_done {
-			return Err("REFUSED, nothing written: no firmware backup: --backup <CURRENT.UF2 backup> or --backup-done".into());
+			return Err(Error::Refused("nothing written: no firmware backup: --backup <CURRENT.UF2 backup> or --backup-done".into()));
 		}
 	}
 	let mut done: Vec<&str> = Vec::new();
 	for (p, k, was) in &plan {
 		if let Err(why) = install_one(link, p, *k, out) {
 			let diag = link.command(b"b", Duration::from_millis(500));
-			if why.starts_with("m err erase failed") && done.is_empty() && diag.contains("bank2 writes off") {
-				return Err(format!(
-					"STOPPED at {}: {why}\nthis firmware doesn't write bank 2 (built without STRISO_BANK2_WRITES): flash the image with bank-2 writes on, then run this again. Nothing was changed.",
+			let erase_failed = matches!(&why, Error::Board { error: ClientError::Refused(r), .. } if r.starts_with("erase failed"));
+			if erase_failed && done.is_empty() && diag.contains("bank2 writes off") {
+				return Err(Error::Refused(format!(
+					"nothing was changed: at {}: {why}\nthis firmware doesn't write bank 2 (built without STRISO_BANK2_WRITES): flash the image with bank-2 writes on, then run this again.",
 					p.id
-				));
+				)));
 			}
 			let _ = writeln!(out, "STOPPED at {} (slot {}): {why}", p.id, k.map_or("-".into(), |k| k.to_string()));
 			let rest: Vec<&str> = plan[done.len()..].iter().map(|(q, _, _)| q.id.as_str()).collect();
@@ -589,7 +614,7 @@ pub fn install_modules(
 				"bank 2's flash controller now (read only, Stcb):\n  {}",
 				diag.trim().lines().collect::<Vec<_>>().join("\n  ")
 			);
-			return Err(install_recovery(&why, *k, was.as_ref()));
+			return Err(Error::Stopped(install_recovery(&why.to_string(), *k, was.as_ref())));
 		}
 		done.push(&p.id);
 	}
@@ -597,7 +622,7 @@ pub fn install_modules(
 	if link.reboot()? {
 		let bad = verify_installed(link, &pkgs, out);
 		if !bad.is_empty() {
-			return Err(format!("VERIFY FAILED after the reboot:\n  {}", bad.join("\n  ")));
+			return Err(Error::Failed(format!("VERIFY FAILED after the reboot:\n  {}", bad.join("\n  "))));
 		}
 		let _ = writeln!(out, "verified after a reboot: every engine loaded and in the voice list");
 	} else {
@@ -612,10 +637,10 @@ pub fn install_modules(
 }
 
 /// slots: the board's module slots (Stco) and the engines loaded from them (Stce), read only.
-pub fn show_slots(link: &mut dyn Link, out: &mut dyn std::io::Write) -> Result<(), String> {
+pub fn show_slots(link: &mut dyn Link, out: &mut dyn std::io::Write) -> Result<()> {
 	let (limits, slots) = parse_slots(&link.command(b"o", Duration::from_secs(1)));
 	if limits.is_empty() && slots.is_empty() {
-		return Err("the board doesn't list module slots (Stco): its firmware has no module store".into());
+		return Err(Error::no_reply("Stco (the module slots: a firmware without a module store has none)"));
 	}
 	let (engines, errs) = parse_engines(&link.command(b"e", Duration::from_secs(1)));
 	let _ = writeln!(out, "slot limits: {}", limits.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(" "));
@@ -748,7 +773,7 @@ pub mod tests {
 	}
 
 	impl Link for FakeBoard {
-		fn write(&mut self, b: &[u8]) -> Result<(), String> {
+		fn write(&mut self, b: &[u8]) -> Result<()> {
 			if self.need > 0 && self.mode == Mode::Timeout {
 				// (the first install's: the stream cut off)
 				self.out += &format!("m err timeout: no byte for 2201 ms at 2304 of {}\r\n", self.need);
@@ -823,13 +848,13 @@ pub mod tests {
 			true
 		}
 
-		fn drive(&mut self) -> Result<Option<PathBuf>, String> {
+		fn drive(&mut self) -> Result<Option<PathBuf>> {
 			Ok(None)
 		}
 
 		fn disconnect(&mut self) {}
 
-		fn reboot(&mut self) -> Result<bool, String> {
+		fn reboot(&mut self) -> Result<bool> {
 			self.loaded =
 				self.slots.iter().filter_map(|(k, s)| s.as_ref().filter(|_| self.faulted != Some(*k)).map(|s| (s.0.clone(), *k))).collect();
 			Ok(true)
@@ -849,7 +874,7 @@ pub mod tests {
 	pub struct Shared(pub Rc<RefCell<FakeBoard>>);
 
 	impl Link for Shared {
-		fn write(&mut self, b: &[u8]) -> Result<(), String> {
+		fn write(&mut self, b: &[u8]) -> Result<()> {
 			self.0.borrow_mut().write(b)
 		}
 		fn read(&mut self, t: Duration) -> Vec<u8> {
@@ -861,11 +886,11 @@ pub mod tests {
 		fn present(&mut self) -> bool {
 			true
 		}
-		fn drive(&mut self) -> Result<Option<PathBuf>, String> {
+		fn drive(&mut self) -> Result<Option<PathBuf>> {
 			Ok(None)
 		}
 		fn disconnect(&mut self) {}
-		fn reboot(&mut self) -> Result<bool, String> {
+		fn reboot(&mut self) -> Result<bool> {
 			self.0.borrow_mut().reboot()
 		}
 		fn label(&self) -> String {
@@ -876,7 +901,7 @@ pub mod tests {
 		}
 	}
 
-	fn run_install(board: &Shared, args: InstallOptions, ids: &[&str]) -> Result<(), String> {
+	fn run_install(board: &Shared, args: InstallOptions, ids: &[&str]) -> Result<()> {
 		let tmp = tempfile::Builder::new().prefix("striso_cli_install_").tempdir().unwrap();
 		for i in ids {
 			std::fs::write(
@@ -926,19 +951,19 @@ pub mod tests {
 	fn nothing_is_written_without_yes_and_a_backup() {
 		let b = board(|_| {});
 		let r = run_install(&b, InstallOptions::default(), &IDS).unwrap_err();
-		assert!(r.starts_with("not written") && b.0.borrow().installs == 0, "{r}");
+		assert!(matches!(r, Error::Refused(_)) && r.to_string().contains("run again with --yes") && b.0.borrow().installs == 0, "{r}");
 		let r = run_install(&b, InstallOptions { yes: true, ..Default::default() }, &IDS).unwrap_err();
-		assert!(r.starts_with("REFUSED") && r.contains("backup") && b.0.borrow().installs == 0, "{r}");
+		assert!(matches!(r, Error::Refused(_)) && r.to_string().contains("backup") && b.0.borrow().installs == 0, "{r}");
 		let tmp = tempfile::Builder::new().prefix("striso_cli_notuf2_").tempdir().unwrap();
 		let f = tmp.path().join("x.uf2");
 		std::fs::write(&f, b"not a uf2").unwrap();
 		let r = run_install(&b, InstallOptions { yes: true, backup: Some(f), ..Default::default() }, &IDS).unwrap_err();
-		assert!(r.starts_with("REFUSED") && b.0.borrow().installs == 0, "{r}");
+		assert!(matches!(r, Error::Refused(_)) && b.0.borrow().installs == 0, "{r}");
 		let f = tmp.path().join("other.uf2");
 		let refused_with = |data: Vec<u8>, why: &str| {
 			std::fs::write(&f, data).unwrap();
 			let r = run_install(&b, InstallOptions { yes: true, backup: Some(f.clone()), ..Default::default() }, &IDS).unwrap_err();
-			assert!(r.starts_with("REFUSED") && r.contains(why) && b.0.borrow().installs == 0, "{r}");
+			assert!(matches!(r, Error::Refused(_)) && r.to_string().contains(why) && b.0.borrow().installs == 0, "{r}");
 		};
 		// a backup of another firmware than the board's
 		refused_with(current_uf2("2026-01-01_v1.0.0", [1, 2, 3]), "the backup is 2026-01-01_v1.0.0");
@@ -960,13 +985,16 @@ pub mod tests {
 	fn refuses_a_firmware_with_engines_built_in_and_a_package_over_the_slot() {
 		let b = board(|b| b.built_in = vec!["strisy".into(), "va".into(), "modal".into()]);
 		let r = run_install(&b, yes(), &IDS).unwrap_err();
-		assert!(r.starts_with("REFUSED") && r.contains("built into") && b.0.borrow().installs == 0, "{r}");
+		assert!(matches!(r, Error::Refused(_)) && r.to_string().contains("built into") && b.0.borrow().installs == 0, "{r}");
 		let b = board(|b| b.image_limit = 8000);
 		let r = run_install(&b, yes(), &IDS).unwrap_err();
-		assert!(r.starts_with("REFUSED") && r.contains("image 9000 over") && b.0.borrow().installs == 0, "{r}");
+		assert!(matches!(r, Error::Refused(_)) && r.to_string().contains("image 9000 over") && b.0.borrow().installs == 0, "{r}");
 		let b = board(|b| b.slots = (0..2).map(|k| (k, None)).collect());
 		let r = run_install(&b, yes(), &IDS).unwrap_err();
-		assert!(r.starts_with("REFUSED") && r.contains("not enough free slots for bowed") && b.0.borrow().installs == 0, "{r}");
+		assert!(
+			matches!(r, Error::Refused(_)) && r.to_string().contains("not enough free slots for bowed") && b.0.borrow().installs == 0,
+			"{r}"
+		);
 	}
 
 	#[test]
@@ -976,26 +1004,32 @@ pub mod tests {
 			b.writes_off = true;
 		});
 		let r = run_install(&b, yes(), &IDS).unwrap_err();
-		assert!(r.contains("STRISO_BANK2_WRITES") && r.contains("Nothing was changed"), "{r}");
+		assert!(r.to_string().contains("STRISO_BANK2_WRITES") && r.to_string().contains("nothing was changed"), "{r}");
 		assert_eq!((b.0.borrow().installs, b.0.borrow().writes), (1, 0));
 		// with the writes on, an erase that failed may have taken modules: never "nothing changed"
 		let b = board(|b| b.mode = Mode::EraseFailed);
 		let r = run_install(&b, yes(), &IDS).unwrap_err();
-		assert!(r.starts_with("recovery:") && !r.contains("Nothing was changed") && r.contains("programmed back"), "{r}");
+		assert!(
+			matches!(r, Error::Stopped(_))
+				&& r.to_string().starts_with("recovery:")
+				&& !r.to_string().contains("nothing was changed")
+				&& r.to_string().contains("programmed back"),
+			"{r}"
+		);
 		let b = board(|b| b.mode = Mode::BadCrc);
 		let r = run_install(&b, yes(), &IDS).unwrap_err();
-		assert!(r.starts_with("recovery:"), "{r}");
+		assert!(matches!(r, Error::Stopped(_)) && r.to_string().starts_with("recovery:"), "{r}");
 		assert_eq!(slot_ids(&b, &[0, 1]), [Some("va".into()), None]);
 		assert_eq!(b.0.borrow().installs, 2);
 		// m err timeout: no more of the package (the board would read it as commands)
 		let b = board(|b| b.mode = Mode::Timeout);
 		let r = run_install(&b, yes(), &IDS).unwrap_err();
-		assert!(r.starts_with("recovery:"), "{r}");
+		assert!(matches!(r, Error::Stopped(_)) && r.to_string().starts_with("recovery:"), "{r}");
 		assert_eq!((slot_ids(&b, &[0]), b.0.borrow().installs, b.0.borrow().stray), (vec![None], 1, 0));
 		// the board's crc32 reports missing: none checked is no check
 		let b = board(|b| b.mode = Mode::NoProgress);
 		let r = run_install(&b, yes(), &IDS).unwrap_err();
-		assert!(r.starts_with("recovery:") && b.0.borrow().installs == 1, "{r}");
+		assert!(matches!(r, Error::Stopped(_)) && r.to_string().starts_with("recovery:") && b.0.borrow().installs == 1, "{r}");
 	}
 
 	fn slot(k: i32, id: Option<&str>) -> ModuleSlot {
@@ -1026,9 +1060,9 @@ pub mod tests {
 	#[test]
 	fn the_recovery_names_the_module_a_stopped_reinstall_took() {
 		let r = install_recovery("m err read-back crc", Some(1), Some(&slot(1, Some("modal"))));
-		assert!(r.contains("Slot 1 held modal 6e18fbb") && r.contains("is gone"), "{r}"); // (before: "the board keeps working with what it had")
+		assert!(r.to_string().contains("Slot 1 held modal 6e18fbb") && r.to_string().contains("is gone"), "{r}"); // (before: "the board keeps working with what it had")
 		let r = install_recovery("m err crc", Some(4), Some(&slot(4, None)));
-		assert!(!r.contains("held") && !r.contains("programmed back"), "{r}");
+		assert!(!r.to_string().contains("held") && !r.to_string().contains("programmed back"), "{r}");
 	}
 
 	#[test]
@@ -1039,9 +1073,10 @@ pub mod tests {
 		b.0.borrow_mut().reboot().unwrap();
 		let r = run_install(&b, InstallOptions { verify: true, ..Default::default() }, &IDS).unwrap_err();
 		assert!(
-			r.starts_with("VERIFY FAILED")
-				&& r.contains("modal: slot 1 is modal 6e18fbb disabled faulted (pc 0x00001234")
-				&& r.contains("faulted when it ran"),
+			matches!(r, Error::Failed(_))
+				&& r.to_string().starts_with("VERIFY FAILED")
+				&& r.to_string().contains("modal: slot 1 is modal 6e18fbb disabled faulted (pc 0x00001234")
+				&& r.to_string().contains("faulted when it ran"),
 			"{r}"
 		);
 		let mut out = Vec::new();
@@ -1068,16 +1103,16 @@ pub mod tests {
 			tag: BOARD_TAG.into(),
 			..Default::default()
 		};
-		let r = install_modules(&o, &mut || Err("no board in a dry run".into()), &mut Vec::new()).unwrap_err();
-		assert!(r.starts_with("REFUSED") && r.contains("modal.awvapkg: section armv7em-fpv5-d16-softfp: crc"), "{r}");
+		let r = install_modules(&o, &mut || Err(crate::link::not_found()), &mut Vec::new()).unwrap_err();
+		assert!(matches!(r, Error::Refused(_)) && r.to_string().contains("modal.awvapkg: section armv7em-fpv5-d16-softfp: crc"), "{r}");
 		std::fs::write(tmp.path().join("modal.awvapkg"), make_package("modal", "6e18fbb", 8, 20000, BOARD_TAG)).unwrap();
 		let mut out = Vec::new();
-		install_modules(&o, &mut || Err("no board in a dry run".into()), &mut out).unwrap();
+		install_modules(&o, &mut || Err(crate::link::not_found()), &mut out).unwrap();
 		assert!(String::from_utf8(out).unwrap().contains("plan on an empty board: slot 0: va, slot 1: modal"));
 		// another board's image only
 		let o = InstallOptions { tag: "x86_64-windows".into(), ..o };
-		let r = install_modules(&o, &mut || Err("no board".into()), &mut Vec::new()).unwrap_err();
-		assert!(r.contains("no image for this board (x86_64-windows)"), "{r}");
+		let r = install_modules(&o, &mut || Err(crate::link::not_found()), &mut Vec::new()).unwrap_err();
+		assert!(r.to_string().contains("no image for this board (x86_64-windows)"), "{r}");
 	}
 
 	#[test]
@@ -1090,12 +1125,19 @@ pub mod tests {
 		);
 		let mut short = d.clone();
 		short.pop();
-		assert!(parse_package(short, BOARD_TAG, Path::new("x")).unwrap_err().contains(", header says"));
+		assert!(parse_package(short, BOARD_TAG, Path::new("x")).unwrap_err().to_string().contains(", header says"));
 		let mut head = d.clone();
 		head[10] ^= 1;
-		assert_eq!(parse_package(head, BOARD_TAG, Path::new("x")).unwrap_err(), "package header crc");
-		assert_eq!(parse_package(b"nothing".to_vec(), BOARD_TAG, Path::new("x")).unwrap_err(), "not a package (short)");
-		assert!(parse_package(make_package("va", "1", 7, 100, BOARD_TAG), BOARD_TAG, Path::new("x")).unwrap_err().starts_with("abi 7"));
+		assert!(matches!(parse_package(head, BOARD_TAG, Path::new("x")).unwrap_err(), Error::Refused(w) if w == "package header crc"));
+		assert!(
+			matches!(parse_package(b"nothing".to_vec(), BOARD_TAG, Path::new("x")).unwrap_err(), Error::Refused(w) if w == "not a package (short)")
+		);
+		assert!(
+			parse_package(make_package("va", "1", 7, 100, BOARD_TAG), BOARD_TAG, Path::new("x"))
+				.unwrap_err()
+				.to_string()
+				.starts_with("REFUSED: abi 7")
+		);
 	}
 
 	#[test]

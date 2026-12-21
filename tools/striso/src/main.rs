@@ -9,6 +9,6 @@ fn main() {
 	let _ = out.flush();
 	if let Err(e) = r {
 		eprintln!("{e}");
-		std::process::exit(if argv.is_empty() || e == striso::USAGE { 2 } else { 1 });
+		std::process::exit(if matches!(e, striso::Error::Usage(_)) { 2 } else { 1 });
 	}
 }

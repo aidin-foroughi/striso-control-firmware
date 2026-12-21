@@ -9,9 +9,11 @@ use std::time::{Duration, Instant};
 
 use futures::StreamExt;
 use futures::channel::mpsc;
-use striso_proto::Transport;
+use striso_proto::{Transport, UsbError, UsbErrorCode};
 use striso_usb::{UsbService, UsbTransport};
 use striso_virtual::{BoardOptions, VirtualBoard};
+
+use crate::error::{Error, Result};
 
 /// A write's longest wait on USB: an engine install's slot erase holds the board's console for up
 /// to 2.2 s while its USB queue (512 bytes) is full; the board takes the rest after it.
@@ -19,7 +21,7 @@ pub const USB_WRITE_TIMEOUT: Duration = Duration::from_secs(20);
 
 pub trait Link {
 	/// Bytes to the board's console (all of them, or an error: the board is not there).
-	fn write(&mut self, bytes: &[u8]) -> Result<(), String>;
+	fn write(&mut self, bytes: &[u8]) -> Result<()>;
 
 	/// What the board sends within `timeout`: the bytes that came first (and whatever came with
 	/// them), empty when nothing came.
@@ -32,12 +34,12 @@ pub trait Link {
 	fn present(&mut self) -> bool;
 
 	/// The bootloader's update drive, when it is there.
-	fn drive(&mut self) -> Result<Option<PathBuf>, String>;
+	fn drive(&mut self) -> Result<Option<PathBuf>>;
 
 	/// Connects to the console now (a command connects by itself, and answers nothing without a
 	/// board): Err says why there is no board to talk to.
-	fn connect(&mut self) -> Result<(), String> {
-		if self.present() { Ok(()) } else { Err("Striso board not found on USB".into()) }
+	fn connect(&mut self) -> Result<()> {
+		if self.present() { Ok(()) } else { Err(not_found()) }
 	}
 
 	/// Lets go of the console (the next command connects again): after the board reset.
@@ -45,7 +47,7 @@ pub trait Link {
 
 	/// A power cycle the tool does itself (the virtual board); false: only the user can (unplug
 	/// and replug the board).
-	fn reboot(&mut self) -> Result<bool, String> {
+	fn reboot(&mut self) -> Result<bool> {
 		Ok(false)
 	}
 
@@ -81,6 +83,11 @@ pub trait Link {
 	fn clock(&mut self) -> Duration;
 }
 
+/// No board on USB.
+pub fn not_found() -> Error {
+	Error::Link(UsbError::new(UsbErrorCode::Unplugged, "Striso board not found on USB"))
+}
+
 /// Bytes as text, one char per byte (the console's replies are ASCII).
 pub fn latin1(b: &[u8]) -> String {
 	b.iter().map(|&c| c as char).collect()
@@ -92,19 +99,14 @@ pub fn cmd(s: &str) -> Vec<u8> {
 }
 
 /// Waits for `pred` (every 0.5 s of the link's time), at most `timeout`.
-pub fn wait_for<T>(
-	link: &mut dyn Link,
-	timeout: Duration,
-	what: &str,
-	mut pred: impl FnMut(&mut dyn Link) -> Option<T>,
-) -> Result<T, String> {
+pub fn wait_for<T>(link: &mut dyn Link, timeout: Duration, what: &str, mut pred: impl FnMut(&mut dyn Link) -> Option<T>) -> Result<T> {
 	let t0 = link.clock();
 	loop {
 		if let Some(r) = pred(link) {
 			return Ok(r);
 		}
 		if link.clock() - t0 >= timeout {
-			return Err(format!("timed out waiting for {what}"));
+			return Err(Error::no_reply(what));
 		}
 		link.sleep(Duration::from_millis(500));
 	}
@@ -138,13 +140,13 @@ impl UsbLink {
 	}
 
 	/// Connects (find, open, claim interface 2), drops what the board had queued.
-	fn open_conn(&mut self) -> Result<(), String> {
+	fn open_conn(&mut self) -> Result<()> {
 		if self.conn.is_some() {
 			return Ok(());
 		}
 		let service = UsbService::new();
 		let transport = service.transport();
-		futures::executor::block_on(transport.open()).map_err(|e| e.message)?;
+		futures::executor::block_on(transport.open())?;
 		let data = transport.take_data();
 		self.where_ = transport.where_();
 		self.conn = Some(UsbConn { transport, data, _service: service });
@@ -155,10 +157,10 @@ impl UsbLink {
 }
 
 impl Link for UsbLink {
-	fn write(&mut self, bytes: &[u8]) -> Result<(), String> {
+	fn write(&mut self, bytes: &[u8]) -> Result<()> {
 		self.open_conn()?;
 		let c = self.conn.as_ref().expect("connected");
-		let r = futures::executor::block_on(c.transport.write(bytes.to_vec(), USB_WRITE_TIMEOUT)).map_err(|e| e.message);
+		let r = futures::executor::block_on(c.transport.write(bytes.to_vec(), USB_WRITE_TIMEOUT)).map_err(Error::Link);
 		if r.is_err() && !c.transport.is_open() {
 			self.disconnect();
 		}
@@ -193,16 +195,16 @@ impl Link for UsbLink {
 		striso_usb::probe_blocking().present
 	}
 
-	fn drive(&mut self) -> Result<Option<PathBuf>, String> {
+	fn drive(&mut self) -> Result<Option<PathBuf>> {
 		let mut found = striso_proto::save_touch::find_striso_drives(None);
 		match found.len() {
 			0 => Ok(None),
 			1 => Ok(Some(PathBuf::from(found.remove(0)))),
-			_ => Err(format!("more than one Striso update drive ({}): unplug the others", found.join(", "))),
+			_ => Err(Error::Refused(format!("more than one Striso update drive ({}): unplug the others", found.join(", ")))),
 		}
 	}
 
-	fn connect(&mut self) -> Result<(), String> {
+	fn connect(&mut self) -> Result<()> {
 		self.open_conn()
 	}
 
@@ -242,20 +244,21 @@ pub struct VirtualLink {
 impl VirtualLink {
 	/// Boots a board from `lib`, its slots in `store` (None: a copy of the build's factory store,
 	/// as the board's install).
-	pub fn new(lib: &Path, store: Option<&Path>) -> Result<Self, String> {
+	pub fn new(lib: &Path, store: Option<&Path>) -> Result<Self> {
 		let mut l = Self { lib: lib.to_path_buf(), store: store.map(Path::to_path_buf), board: None, elapsed: Duration::ZERO };
 		l.boot()?;
 		Ok(l)
 	}
 
-	fn boot(&mut self) -> Result<(), String> {
+	fn boot(&mut self) -> Result<()> {
 		self.board = None; // (the old board is gone before the new one opens its store)
 		let o = BoardOptions {
 			lib_path: Some(self.lib.to_string_lossy().into_owned()),
 			module_store: self.store.as_ref().map(|s| s.to_string_lossy().into_owned()),
 			..BoardOptions::default()
 		};
-		self.board = Some(VirtualBoard::new(o).map_err(|e| e.to_string())?);
+		let b = VirtualBoard::new(o).map_err(|e| UsbError::new(UsbErrorCode::Other, format!("the virtual board didn't boot: {e}")))?;
+		self.board = Some(b);
 		Ok(())
 	}
 
@@ -270,18 +273,18 @@ impl VirtualLink {
 }
 
 impl Link for VirtualLink {
-	fn write(&mut self, bytes: &[u8]) -> Result<(), String> {
+	fn write(&mut self, bytes: &[u8]) -> Result<()> {
 		let mut at = 0usize;
 		let t0 = self.elapsed;
 		while at < bytes.len() {
 			let n = self.board().console_write(bytes, at);
 			if n < 0 {
-				return Err("the virtual board is not on USB".into());
+				return Err(UsbError::new(UsbErrorCode::Unplugged, "the virtual board is not on USB").into());
 			}
 			at = n as usize;
 			if at < bytes.len() {
 				if self.elapsed - t0 > USB_WRITE_TIMEOUT {
-					return Err("the virtual board's console took nothing for 20 s".into());
+					return Err(UsbError::new(UsbErrorCode::Io, "the virtual board's console took nothing for 20 s").into());
 				}
 				self.advance(5);
 			}
@@ -314,7 +317,7 @@ impl Link for VirtualLink {
 		self.board().attached()
 	}
 
-	fn drive(&mut self) -> Result<Option<PathBuf>, String> {
+	fn drive(&mut self) -> Result<Option<PathBuf>> {
 		if !self.board().in_bootloader() {
 			return Ok(None);
 		}
@@ -323,7 +326,7 @@ impl Link for VirtualLink {
 
 	fn disconnect(&mut self) {}
 
-	fn reboot(&mut self) -> Result<bool, String> {
+	fn reboot(&mut self) -> Result<bool> {
 		self.boot()?;
 		Ok(true)
 	}
@@ -339,7 +342,7 @@ impl Link for VirtualLink {
 
 /// The link a run uses: the virtual board when `virtual_lib` names its library, else USB (not
 /// connected yet: the board may be in its bootloader).
-pub fn open(virtual_lib: Option<&Path>, store: Option<&Path>) -> Result<Box<dyn Link>, String> {
+pub fn open(virtual_lib: Option<&Path>, store: Option<&Path>) -> Result<Box<dyn Link>> {
 	match virtual_lib {
 		Some(lib) => Ok(Box::new(VirtualLink::new(lib, store)?)),
 		None => Ok(Box::new(UsbLink::new())),
@@ -347,7 +350,7 @@ pub fn open(virtual_lib: Option<&Path>, store: Option<&Path>) -> Result<Box<dyn 
 }
 
 /// [`open`], connected to the board's console.
-pub fn open_connected(virtual_lib: Option<&Path>, store: Option<&Path>) -> Result<Box<dyn Link>, String> {
+pub fn open_connected(virtual_lib: Option<&Path>, store: Option<&Path>) -> Result<Box<dyn Link>> {
 	let mut l = open(virtual_lib, store)?;
 	l.connect()?;
 	Ok(l)

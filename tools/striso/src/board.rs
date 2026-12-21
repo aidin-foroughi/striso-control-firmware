@@ -8,24 +8,29 @@ use striso_proto::protocol::{
 };
 use striso_proto::{Kind, Param, Target};
 
+use crate::error::{Error, Result};
 use crate::link::Link;
 
 pub const SHORT: Duration = Duration::from_millis(300);
 
-/// The firmware version the board reports (StcV's `<...>_v<version>`), None without a reply.
-pub fn version(link: &mut dyn Link) -> Option<String> {
+/// The firmware version the board reports (StcV's `<...>_v<version>`).
+pub fn version(link: &mut dyn Link) -> Result<String> {
 	let reply = link.command(b"V", SHORT);
-	let fw = parse_version(reply.lines().next()?).fw;
-	(!fw.is_empty()).then_some(fw)
+	let first = reply.lines().next().ok_or_else(|| Error::no_reply("StcV"))?;
+	let fw = parse_version(first).fw;
+	if fw.is_empty() { Err(Error::malformed("StcV", first)) } else { Ok(fw) }
 }
 
-/// The synth's DSP load over `seconds` (StcL twice: the first resets the counters); Err: the
-/// reply, which has none (stock firmware?).
-pub fn load(link: &mut dyn Link, seconds: f64) -> Result<LoadReading, String> {
+/// The synth's DSP load over `seconds` (StcL twice: the first resets the counters); a reply with
+/// no load line: stock firmware?
+pub fn load(link: &mut dyn Link, seconds: f64) -> Result<LoadReading> {
 	link.command(b"L", SHORT);
 	link.sleep(Duration::from_secs_f64(seconds));
 	let reply = link.command(b"L", SHORT);
-	reply.lines().find_map(parse_load).ok_or(reply)
+	if reply.trim().is_empty() {
+		return Err(Error::no_reply("StcL"));
+	}
+	reply.lines().find_map(parse_load).ok_or_else(|| Error::malformed("StcL", reply.trim()))
 }
 
 /// A load reading for people.
@@ -47,10 +52,10 @@ pub fn voices(link: &mut dyn Link) -> Vec<VoiceEntry> {
 }
 
 /// Switches to an entry by index, full name ("va:pad") or a unique part ("pad", "bowed"): StcW.
-pub fn select_voice(link: &mut dyn Link, which: &str) -> Result<String, String> {
+pub fn select_voice(link: &mut dyn Link, which: &str) -> Result<String> {
 	let vs = voices(link);
 	if vs.is_empty() {
-		return Err("the board lists no voices".into());
+		return Err(Error::no_reply("Stcv (the voice list)"));
 	}
 	let matched: Vec<&VoiceEntry> = if let Ok(n) = which.parse::<i32>() {
 		vs.iter().filter(|v| v.index == n).collect()
@@ -68,10 +73,10 @@ pub fn select_voice(link: &mut dyn Link, which: &str) -> Result<String, String> 
 			if vs.iter().all(|v| v.engine == "strisy") { " (strisy alone: no module installed, see striso install-modules)" } else { "" };
 		let what =
 			if matched.is_empty() { "nothing".to_string() } else { format!("{:?}", matched.iter().map(|v| &v.name).collect::<Vec<_>>()) };
-		return Err(format!("'{which}' matches {what}; voices: {names:?}{hint}"));
+		return Err(Error::usage(format!("'{which}' matches {what}; voices: {names:?}{hint}")));
 	}
 	let n = matched[0].index;
-	let c = select_voice_command(n).map_err(|e| e.0)?;
+	let c = select_voice_command(n).map_err(|e| Error::Board { asked: "StcW".into(), error: e.into() })?;
 	Ok(link.command(&c[3..], SHORT).trim().to_string())
 }
 
@@ -96,14 +101,14 @@ pub fn params(link: &mut dyn Link, target: Target) -> (String, Vec<Param>) {
 }
 
 /// Sets a parameter (index or name) of a target: StcQ.
-pub fn set_param(link: &mut dyn Link, target: Target, which: &str, value: &str) -> Result<String, String> {
+pub fn set_param(link: &mut dyn Link, target: Target, which: &str, value: &str) -> Result<String> {
 	let (_, ps) = params(link, target);
 	let matched: Vec<&Param> = ps.iter().filter(|p| p.index.to_string() == which || p.name == which).collect();
 	if matched.len() != 1 {
-		return Err(format!("no parameter '{which}'; available: {:?}", ps.iter().map(|p| &p.name).collect::<Vec<_>>()));
+		return Err(Error::usage(format!("no parameter '{which}'; available: {:?}", ps.iter().map(|p| &p.name).collect::<Vec<_>>())));
 	}
 	let p = matched[0];
-	let v = value.parse::<f64>().ok().filter(|v| v.is_finite()).ok_or_else(|| format!("not a number: {value}"))?;
+	let v = value.parse::<f64>().ok().filter(|v| v.is_finite()).ok_or_else(|| Error::usage(format!("not a number: {value}")))?;
 	let c = set_param_command(target, p.index, v);
 	let reply = link.command(&c[3..], Duration::from_millis(100));
 	let r = reply.trim();

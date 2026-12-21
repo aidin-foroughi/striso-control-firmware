@@ -10,6 +10,9 @@ use std::time::Duration;
 use nusb::MaybeFuture;
 use nusb::transfer::{ControlIn, ControlType, Recipient};
 use striso_proto::protocol::Usb;
+use striso_proto::{UsbError, UsbErrorCode};
+
+use crate::error::{Error, Result};
 
 const T: Duration = Duration::from_millis(1000);
 
@@ -17,16 +20,21 @@ fn hex(b: &[u8]) -> String {
 	b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
+/// A USB failure of `what`, for `map_err`.
+fn usb(what: &'static str) -> impl Fn(nusb::Error) -> Error {
+	move |e| Error::Link(UsbError::new(UsbErrorCode::Io, format!("{what}: {e}")))
+}
+
 /// Reads the board's descriptors and writes them as JSON to `out_path`.
-pub fn dump(out_path: &Path, out: &mut dyn std::io::Write) -> Result<(), String> {
+pub fn dump(out_path: &Path, out: &mut dyn std::io::Write) -> Result<()> {
 	let info = nusb::list_devices()
 		.wait()
-		.map_err(|e| e.to_string())?
+		.map_err(usb("the USB devices"))?
 		.find(|d| d.vendor_id() == Usb::VENDOR_ID && d.product_id() == Usb::PRODUCT_ID)
-		.ok_or("Striso board not found on USB")?;
-	let dev = info.open().wait().map_err(|e| format!("{e} on open"))?;
-	let device = dev.get_descriptor(1, 0, 0, T).wait().map_err(|e| format!("device descriptor: {e}"))?;
-	let head = dev.get_descriptor(2, 0, 0, T).wait().map_err(|e| format!("configuration descriptor: {e}"))?;
+		.ok_or_else(crate::link::not_found)?;
+	let dev = info.open().wait().map_err(usb("open"))?;
+	let device = dev.get_descriptor(1, 0, 0, T).wait().map_err(|e| Error::no_reply(format!("the device descriptor ({e})")))?;
+	let head = dev.get_descriptor(2, 0, 0, T).wait().map_err(|e| Error::no_reply(format!("the configuration descriptor ({e})")))?;
 	let total = if head.len() >= 4 { usize::from(u16::from_le_bytes([head[2], head[3]])) } else { 0 };
 	let config = if head.len() >= total { head[..total].to_vec() } else { head };
 	let mut strings = serde_json::Map::new();
@@ -35,10 +43,9 @@ pub fn dump(out_path: &Path, out: &mut dyn std::io::Write) -> Result<(), String>
 		strings.insert(i.to_string(), s.into());
 	}
 	// the vendor request and the clock's: through interface 2 (WinUSB's handle on Windows)
-	let iface = dev
-		.claim_interface(Usb::IFACE)
-		.wait()
-		.map_err(|e| format!("{e} on claim (close Striso Live and any other program using the board)"))?;
+	let iface = dev.claim_interface(Usb::IFACE).wait().map_err(|e| {
+		Error::Link(UsbError::new(UsbErrorCode::Busy, format!("{e} on claim (close Striso Live and any other program using the board)")))
+	})?;
 	let ask = |control_type, recipient, request, value, index, length| {
 		iface.control_in(ControlIn { control_type, recipient, request, value, index, length }, T).wait()
 	};
@@ -62,7 +69,7 @@ pub fn dump(out_path: &Path, out: &mut dyn std::io::Write) -> Result<(), String>
 		"compat": compat.map(|c| hex(&c)),
 		"clock": clock,
 	});
-	std::fs::write(out_path, serde_json::to_string_pretty(&j).unwrap_or_default()).map_err(|e| format!("{}: {e}", out_path.display()))?;
+	std::fs::write(out_path, serde_json::to_string_pretty(&j).unwrap_or_default()).map_err(Error::file(out_path))?;
 	let _ = writeln!(
 		out,
 		"descriptors -> {} (check: python3 tools/usbaudio/check_descriptors.py --dump {})",
