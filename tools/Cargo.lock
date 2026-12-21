@@ -551,7 +551,7 @@ dependencies = [
 [[package]]
 name = "striso-proto"
 version = "1.4.0"
-source = "git+https://github.com/aidin-foroughi/striso-live?rev=9ec65e5dff2ac3b8fcf038be55e10dacae76a91a#9ec65e5dff2ac3b8fcf038be55e10dacae76a91a"
+source = "git+https://github.com/aidin-foroughi/striso-live?rev=90808bd244e7311613391534827b7d9d3eb1b02f#90808bd244e7311613391534827b7d9d3eb1b02f"
 dependencies = [
  "chrono",
  "crc32fast",
@@ -564,7 +564,7 @@ dependencies = [
 [[package]]
 name = "striso-usb"
 version = "1.4.0"
-source = "git+https://github.com/aidin-foroughi/striso-live?rev=9ec65e5dff2ac3b8fcf038be55e10dacae76a91a#9ec65e5dff2ac3b8fcf038be55e10dacae76a91a"
+source = "git+https://github.com/aidin-foroughi/striso-live?rev=90808bd244e7311613391534827b7d9d3eb1b02f#90808bd244e7311613391534827b7d9d3eb1b02f"
 dependencies = [
  "futures",
  "nusb",
@@ -574,7 +574,7 @@ dependencies = [
 [[package]]
 name = "striso-virtual"
 version = "1.4.0"
-source = "git+https://github.com/aidin-foroughi/striso-live?rev=9ec65e5dff2ac3b8fcf038be55e10dacae76a91a#9ec65e5dff2ac3b8fcf038be55e10dacae76a91a"
+source = "git+https://github.com/aidin-foroughi/striso-live?rev=90808bd244e7311613391534827b7d9d3eb1b02f#90808bd244e7311613391534827b7d9d3eb1b02f"
 dependencies = [
  "futures",
  "libloading",
