@@ -89,9 +89,9 @@ void synth_bank2_writing(int on);
 // the blocks the synth thread rendered since boot (silent ones too: a held synth, a module's voice
 // while bank 2 is written); it goes up while the synth thread runs (app.cpp's watchdog feed)
 uint32_t synth_blocks(void);
-// this boot is the safe boot: no engine module loaded (the octave-down button held at power on:
-// synth_strisy.cpp, module_loader.hpp)
-int synth_safe_boot(void);
+// this boot is the safe boot: no engine module is loaded (module_loader.hpp); the boot's choice
+// (app.cpp), given before start_synth_thread
+void synth_set_safe_boot(int safe);
 // the voice entry from its preset, as its factory preset: its live edits of this session forgotten
 // (synth_select_voice brings them back); 0: no such entry
 int synth_open_voice(int n);

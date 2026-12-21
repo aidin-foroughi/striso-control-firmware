@@ -181,17 +181,14 @@ static const char* add_engine(const nsc_component* c, int slot) {
 	return nullptr;
 }
 
-// The safe boot (module_loader.hpp): the octave-down button (the one the key stream calls
-// IDC_OCT_DOWN, whatever the layout's flip makes it do) held at power on. Not the settings button:
-// held at power on, that one starts the UF2 bootloader.
+// The safe boot (module_loader.hpp): the boot's choice (app.cpp), before the synth thread starts.
 static bool safe_boot = false;
-int synth_safe_boot(void) { return safe_boot; }
+void synth_set_safe_boot(int safe) { safe_boot = safe != 0; }
 
 // the voice list: the built-in engines, then the slots' modules that run (module_loader.hpp)
 static void build_entries(void) {
 	num_engines = num_entries = param_pool_used = name_pool_used = 0;
 	(void)add_engine(BuiltIn::get(), -1);
-	safe_boot = !palReadLine(LINE_BUTTON_DOWN); // (pulled up: held reads low)
 	const int n = modules::load_all(safe_boot);
 	for (int i = 0; i < n; i++) {
 		const modules::Outcome& o = modules::outcome(i);

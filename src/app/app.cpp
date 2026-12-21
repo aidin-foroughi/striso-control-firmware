@@ -95,20 +95,24 @@ void start() {
 static_assert(sizeof(waBlinker) == THD_WORKING_AREA_SIZE(spec(Thread::blinker).stack));
 
 // The watchdog: the H7's IWDG1, clocked by the LSI (32 kHz; 29.5 to 34 kHz over voltage and
-// temperature), resets the board unless the main loop feeds it within 10 s (9.4 to 10.8 s). The
+// temperature), resets the board unless the main loop feeds it within 32.8 s (30.8 to 35.5 s). The
 // loop feeds it only after the synth thread has rendered a block since its last feed, so it catches
 // both: a thread at or above main's priority that never yields (main never runs: an engine or a
 // driver spinning, a halt, a fault nothing blames, which ends in an endless loop), and a synth
 // thread that never wakes (no block: the sound stops). A module's own hang is caught first, in 2 s
 // with the module blamed (module_fault.hpp hang_check); one with the interrupts off only by this.
-// 10 s: above the longest the loop is held on purpose, a console command's bank-2 erase (given up
-// at bank2::kEraseTimeoutMs) and its programming, at the LSI's fastest. Started at the boot's
-// start (the boot is well under it, an erase included). Once started, only a reset stops it: the
-// UF2 bootloader, entered through a reset, runs without it.
+// Its period is above the longest the loop is held on purpose: a console command's bank-2 erase
+// and the program-back of the sector's other slots. The erase's wait is given up at
+// bank2::kEraseTimeoutMs, but the controller can't abort an erase, and the read-back after it
+// stalls until the erase ends: the loop is held for the whole erase. The period covers an erase of
+// ten times the H743's longest (bank2::kEraseMsMax) and 3 s of programming, at the LSI's fastest;
+// a controller busier than that is broken, and the reset is its end. Started at the boot's start
+// (the boot is well under it, an erase included). Once started, only a reset stops it: the UF2
+// bootloader, entered through a reset, runs without it.
 constexpr uint32_t kWatchdogPrescaler = 6; // PR: LSI / 256 (125 Hz)
-constexpr uint32_t kWatchdogTicks = 1250;  // 10 s at 32 kHz (RLR: the ticks less one)
-static_assert(uint64_t{kWatchdogTicks} * 256 * 1000 / 34000 > bank2::kEraseTimeoutMs + 3000,
-    "the watchdog: above the longest erase, with room for its programming, at the LSI's fastest");
+constexpr uint32_t kWatchdogTicks = 4096;  // 32.8 s at 32 kHz (RLR: the ticks less one, at most 4095)
+static_assert(uint64_t{kWatchdogTicks} * 256 * 1000 / 34000 > 10 * bank2::kEraseMsMax + 3000,
+    "the watchdog: above an erase of ten times the longest, then its programming, at the LSI's fastest");
 constexpr WDGConfig kWatchdog = {kWatchdogPrescaler, kWatchdogTicks - 1, 0xfff /* WINR: no window */};
 
 uint32_t watchdog_blocks = 0; // the synth's block count at the last feed
@@ -153,10 +157,14 @@ __attribute__((noinline)) void boot() {
 	start<Thread::blinker>();
 
 	codec_init(SAMPLERATE);
+	// The safe boot (module_loader.hpp: no engine module is loaded): the octave-down button (the one
+	// the key stream calls IDC_OCT_DOWN, whatever the layout's flip makes it do) held at power on.
+	// Not the settings button: held at power on, that one starts the UF2 bootloader.
+	const bool safe = !palReadLine(LINE_BUTTON_DOWN); // (pulled up: held reads low)
+	synth_set_safe_boot(safe);
 	start<Thread::synth>();
 
-	// the start's ramp: green, blue for the safe boot (no engine module loaded: synth_safe_boot)
-	const bool safe = synth_safe_boot() != 0;
+	// the start's ramp: green, blue for the safe boot
 	for (int i = 8; i < 168; i++) {
 		led_rgb3(0, safe ? 0 : i, safe ? i : 0);
 		chThdSleepMilliseconds(1);
