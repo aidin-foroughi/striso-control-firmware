@@ -1,20 +1,12 @@
-//! The measured files: the harness's raw renders (float32, native little endian; the fx renders
-//! stereo interleaved) and WAV recordings.
+//! The measured files: raw renders (float32, little endian) and WAV recordings.
 use std::path::Path;
 
 pub const SR: f64 = 48000.0;
 
-/// A raw float32 file's samples (every channel, interleaved as in the file).
+/// A raw float32 file's samples.
 pub fn load_f32(path: &Path) -> Result<Vec<f64>, String> {
 	let b = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
 	Ok(b.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c) as f64).collect())
-}
-
-/// A stereo render: its whole frames (L, R interleaved).
-pub fn load_stereo(path: &Path) -> Result<Vec<f64>, String> {
-	let mut x = load_f32(path)?;
-	x.truncate(x.len() / 2 * 2);
-	Ok(x)
 }
 
 /// A mono 16-bit WAV at 48 kHz of `x` scaled by `gain`, clipped at full scale.

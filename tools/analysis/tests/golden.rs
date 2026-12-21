@@ -1,8 +1,7 @@
-//! Every command on synthetic renders and recordings (made here, the same bytes every run),
-//! against the output of the numpy scripts the commands replaced (tools/harness/compare.py,
-//! fx_analyze.py, fx_suite.sh's correlation, tools/usbaudio/analyze_tone.py at
-//! 0853122, numpy 2.2.6) on the same files: the same text, every number as they printed it. One
-//! departure: usb-tone counts a mono recording's missing 500 Hz channel (the script passed it).
+//! Every command on synthetic renders and recordings (made here, the same bytes every run), against
+//! its report on them. The numbers were checked against what the fixtures are made to be: the
+//! gain and noise of the test render (SNR 39 dB), the glitch's place (81 600: t = 1.7 s, in the
+//! 1.5 s segment), the tones' level (-6.02 dBFS) and frequency, the dropped sample (1.3 s).
 use std::f64::consts::PI;
 use std::path::{Path, PathBuf};
 
@@ -22,11 +21,6 @@ const SR: f64 = 48000.0;
 
 fn write_f32(path: &Path, x: &[f64]) {
 	std::fs::write(path, x.iter().flat_map(|v| (*v as f32).to_le_bytes()).collect::<Vec<u8>>()).unwrap();
-}
-
-/// Stereo interleaved from a frame function.
-fn stereo(frames: usize, mut f: impl FnMut(usize) -> (f64, f64)) -> Vec<f64> {
-	(0..frames).flat_map(|i| <[f64; 2]>::from(f(i))).collect()
 }
 
 /// A WAV file: `tag` 1 (PCM) or 3 (float), `bits`, optionally in a WAVE_FORMAT_EXTENSIBLE header.
@@ -87,55 +81,6 @@ pub fn fixtures(dir: &Path) {
 	write_f32(&dir.join("cmp_ref.f32"), &refr);
 	write_f32(&dir.join("cmp_test.f32"), &test);
 	write_f32(&dir.join("cmp_nan.f32"), &bad);
-	// ir: the dry impulse at 50 ms, a decaying noise (RT60 1.5 s) and a ringing mode at 1 kHz
-	let ir = stereo((4.0 * SR) as usize, |i| {
-		let t = i as f64 / SR - 0.05;
-		if i < 2400 {
-			return (0.0, 0.0);
-		}
-		if i == 2400 {
-			return (1.0, 1.0);
-		}
-		let d = (-6.9 * t / 1.5).exp();
-		let ring = 0.02 * (-6.9 * t / 2.5).exp() * (2.0 * PI * 1000.0 * t).sin();
-		(0.3 * d * n.next() + ring, 0.3 * d * n.next() + ring)
-	});
-	write_f32(&dir.join("fx_ir.f32"), &ir);
-	// level: a mono input of tone bursts, its output louder on the left, quieter on the right
-	let input: Vec<f64> = (0..(3.0 * SR) as usize)
-		.map(|i| {
-			let t = i as f64 / SR;
-			(t * 2.0).sin().max(0.0) * (2.0 * PI * 440.0 * t).sin() + 0.001 * n.next()
-		})
-		.collect();
-	let out = stereo(input.len(), |i| {
-		let x = if i >= 10 { input[i - 10] } else { 0.0 };
-		(1.2 * x, (0.6 * x).tanh())
-	});
-	write_f32(&dir.join("fx_level_in.f32"), &input);
-	write_f32(&dir.join("fx_level.f32"), &out);
-	// tone: a 1 kHz sine with a weak third harmonic on the left, noise on the right
-	let tone = stereo((2.0 * SR) as usize, |i| {
-		let s = 0.5 * (2.0 * PI * 1000.0 * i as f64 / SR).sin();
-		(s + 0.001 * (2.0 * PI * 3000.0 * i as f64 / SR).sin(), s + 1e-4 * n.next())
-	});
-	write_f32(&dir.join("fx_tone.f32"), &tone);
-	// decay: loud noise for 2 s, then a decay; and one whose level grows again
-	let decays = |grow: bool, n: &mut Noise| {
-		stereo((6.0 * SR) as usize, |i| {
-			let t = i as f64 / SR;
-			let g = if t < 2.0 {
-				1.0
-			} else if grow && t > 4.0 {
-				(-2.0 * 2.0f64).exp() * (t - 3.0)
-			} else {
-				(-2.0 * (t - 2.0)).exp()
-			};
-			(g * n.next(), g * n.next())
-		})
-	};
-	write_f32(&dir.join("fx_decay.f32"), &decays(false, &mut n));
-	write_f32(&dir.join("fx_grow.f32"), &decays(true, &mut n));
 	// USB test tone recordings: left 1 kHz, right 500 Hz at -6 dBFS between 0.2 s of silence
 	let tone_rec = |rate: f64, secs: f64, drop_at: Option<usize>, right: bool| -> Vec<f64> {
 		let frames = (secs * rate) as usize;
@@ -195,7 +140,7 @@ fn compare() {
 	let f = Fixtures::new();
 	assert_eq!(
 		f.run(&["compare", "cmp_ref.f32", "cmp_test.f32", "--perceptual"]),
-		r"peak ref 0.7290  peak test 0.7358  max|err| 0.3
+		r"peak ref 0.7290  peak test 0.7358  max|err| 0.3001
 overall SNR 39.2 dB
 worst 0.5s segment SNR 37.3 dB at t=1.5s
 loudness envelope (20 ms, frames within 40 dB of peak): median |diff| 0.09 dB, 95% 0.09 dB, max 0.11 dB
@@ -205,7 +150,7 @@ exit 0
 	);
 	assert_eq!(
 		f.run(&["compare", "cmp_ref.f32", "cmp_test.f32"]),
-		r"peak ref 0.7290  peak test 0.7358  max|err| 0.3
+		r"peak ref 0.7290  peak test 0.7358  max|err| 0.3001
 overall SNR 39.2 dB
 worst 0.5s segment SNR 37.3 dB at t=1.5s
 exit 0
@@ -213,21 +158,21 @@ exit 0
 	);
 	assert_eq!(
 		f.run(&["compare", "cmp_ref.f32", "cmp_ref.f32"]),
-		r"peak ref 0.7290  peak test 0.7290  max|err| 0
+		r"peak ref 0.7290  peak test 0.7290  max|err| 0.0000
 bit-identical
 exit 0
 "
 	);
 	assert_eq!(
 		f.run(&["compare", "cmp_ref.f32", "cmp_nan.f32", "--wav"]),
-		r"peak ref 0.7290  peak test nan  max|err| nan
+		r"peak ref 0.7290  peak test NaN  max|err| NaN
 overall SNR inf dB
 worst 0.5s segment SNR 37.3 dB at t=1.5s
 !! NON-FINITE SAMPLES IN TEST OUTPUT
-exit 0
+exit 1
 "
 	);
-	// the WAVs as compare.py wrote them (16 bit, x0.25, clipped; the NaN a 0): its samples there
+	// the WAVs (16 bit, x0.25, clipped; the NaN a 0): its samples there
 	let wav = std::fs::read(f.0.join("cmp_nan.wav")).unwrap();
 	assert_eq!((wav.len(), &wav[..4], &wav[36..40]), (44 + 2 * 153_600, &b"RIFF"[..], &b"data"[..]));
 	let sample = |i: usize| i16::from_le_bytes([wav[44 + 2 * i], wav[45 + 2 * i]]);
@@ -236,82 +181,14 @@ exit 0
 }
 
 #[test]
-fn ir() {
-	let f = Fixtures::new();
-	assert_eq!(
-		f.run(&["ir", "fx_ir.f32"]),
-		r"L: IR energy 155.213 (+21.9 dB), RT60 (T30) 1.56 s, EDT 1.52 s, envelope residual std 0.26 dB, residual autocorr max 0.24, late spectrum peaks (150-5000 Hz, 18 frames): 996 Hz +10.5 dB, 1008 Hz +8.5 dB, 3551 Hz +2.7 dB (ideal noise: +2.5 dB)
-R: IR energy 157.077 (+22.0 dB), RT60 (T30) 1.55 s, EDT 1.51 s, envelope residual std 0.30 dB, residual autocorr max 0.20, late spectrum peaks (150-5000 Hz, 18 frames): 996 Hz +10.4 dB, 1008 Hz +8.5 dB, 3539 Hz +3.3 dB (ideal noise: +2.5 dB)
-L/R correlation of the IR +0.034
-exit 0
-"
-	);
-	assert_eq!(
-		f.run(&["ir", "fx_ir.f32", "--skip", "3"]),
-		r"L: IR energy 152.305 (+21.8 dB), RT60 (T30) 1.56 s, EDT 1.53 s, envelope residual std 0.26 dB, residual autocorr max 0.24, late spectrum peaks (150-5000 Hz, 18 frames): 996 Hz +10.5 dB, 1008 Hz +8.5 dB, 3551 Hz +2.8 dB (ideal noise: +2.5 dB)
-R: IR energy 154.000 (+21.9 dB), RT60 (T30) 1.55 s, EDT 1.52 s, envelope residual std 0.30 dB, residual autocorr max 0.20, late spectrum peaks (150-5000 Hz, 18 frames): 996 Hz +10.4 dB, 1008 Hz +8.5 dB, 3539 Hz +3.4 dB (ideal noise: +2.5 dB)
-L/R correlation of the IR +0.035
-exit 0
-"
-	);
-}
-
-#[test]
-fn level_tone_decay() {
-	let f = Fixtures::new();
-	assert_eq!(
-		f.run(&["level", "fx_level.f32", "fx_level_in.f32"]),
-		r"peak in 1.001 out 1.201 | RMS in 0.362 out L 0.434 R 0.204 | loudness out-in per 0.5 s: median -0.53 dB, min -0.58, max -0.45
-max |2nd difference| in 0.007 out 0.008
-exit 0
-"
-	);
-	assert_eq!(
-		f.run(&["tone", "fx_tone.f32", "1000"]),
-		r"L: energy beyond +-200 Hz of 1000 Hz: -54.0 dB, strongest far component 3000 Hz at -53.5 dB re carrier
-R: energy beyond +-200 Hz of 1000 Hz: -75.8 dB, strongest far component 5504 Hz at -107.7 dB re carrier
-exit 0
-"
-	);
-	assert_eq!(
-		f.run(&["tone", "fx_tone.f32", "1000", "--from", "1.2"]),
-		r"L: energy beyond +-200 Hz of 1000 Hz: -54.0 dB, strongest far component 3000 Hz at -53.5 dB re carrier
-R: energy beyond +-200 Hz of 1000 Hz: -75.8 dB, strongest far component 5887 Hz at -104.9 dB re carrier
-exit 0
-"
-	);
-	assert_eq!(
-		f.run(&["decay", "fx_decay.f32", "2"]),
-		r"RMS per second after the input stopped: -11 -28 -46 -63 dB
-monotonic decay
-exit 0
-"
-	);
-	assert_eq!(
-		f.run(&["decay", "fx_grow.f32", "2"]),
-		r"RMS per second after the input stopped: -11 -28 -36 -32 dB
-!! LEVEL GROWS after the input stopped
-exit 0
-"
-	);
-}
-
-#[test]
-fn corr() {
-	// fx_suite.sh's numpy: np.sum(L * R) / np.sqrt(np.sum(L ** 2) * np.sum(R ** 2)), {c:.3f}
-	let f = Fixtures::new();
-	assert_eq!(f.run(&["corr", "fx_ir.f32", "fx_tone.f32", "fx_level.f32"]), "fx_ir: 0.039\nfx_tone: 1.000\nfx_level: 1.000\nexit 0\n");
-}
-
-#[test]
 fn usb_tone() {
 	let f = Fixtures::new();
 	assert_eq!(
 		f.run(&["usb-tone", "usb_16.wav"]),
 		r"usb_16.wav: 2 channels, 48000 Hz, 3.0 s
-  channel 0 (left): -6.02 dBFS (expect -6.02), 1000.0118 Hz = +11.79 ppm vs 1000 Hz, residual floor 6.9e-06, glitches 1
-    glitch at    1.3000 s (0:01.3000), size 6.53e-02
-  channel 1 (right): -6.02 dBFS (expect -6.02), 500.0000 Hz = +0.00 ppm vs 500 Hz, residual floor 1.8e-05, glitches 0
+  channel 0 (left): -6.02 dBFS (expect -6.02), 1000.0118 Hz = +11.79 ppm vs 1000 Hz, residual floor 6.9e-6, glitches 1
+    glitch at    1.3000 s (0:01.3000), size 6.53e-2
+  channel 1 (right): -6.02 dBFS (expect -6.02), 500.0000 Hz = +0.00 ppm vs 500 Hz, residual floor 1.8e-5, glitches 0
 result: 1 problems
 exit 1
 "
@@ -319,8 +196,8 @@ exit 1
 	assert_eq!(
 		f.run(&["usb-tone", "usb_24.wav"]),
 		r"usb_24.wav: 2 channels, 48000 Hz, 2.5 s
-  channel 0 (left): -6.02 dBFS (expect -6.02), 1000.0000 Hz = +0.00 ppm vs 1000 Hz, residual floor 6.7e-08, glitches 0
-  channel 1 (right): -6.02 dBFS (expect -6.02), 500.0000 Hz = +0.00 ppm vs 500 Hz, residual floor 6.2e-08, glitches 0
+  channel 0 (left): -6.02 dBFS (expect -6.02), 1000.0000 Hz = +0.00 ppm vs 1000 Hz, residual floor 6.7e-8, glitches 0
+  channel 1 (right): -6.02 dBFS (expect -6.02), 500.0000 Hz = +0.00 ppm vs 500 Hz, residual floor 6.2e-8, glitches 0
 result: CLEAN
 exit 0
 "
@@ -338,8 +215,8 @@ exit 1
 		f.run(&["usb-tone", "usb_float.wav"]),
 		r"usb_float.wav: 1 channels, 44100 Hz, 2.0 s
   note: not 48000 Hz: the host resampled (set the project / device rate to 48000 Hz)
-  channel 0 (left): -6.02 dBFS (expect -6.02), 1000.0208 Hz = +20.84 ppm vs 1000 Hz, residual floor 2.9e-07, glitches 1
-    glitch at    1.1338 s (0:01.1338), size 2.12e-02
+  channel 0 (left): -6.02 dBFS (expect -6.02), 1000.0208 Hz = +20.84 ppm vs 1000 Hz, residual floor 2.9e-7, glitches 1
+    glitch at    1.1338 s (0:01.1338), size 2.12e-2
   channel 1: no tone (a mono recording: the 500 Hz channel isn't in it)
 result: 2 problems
 exit 1

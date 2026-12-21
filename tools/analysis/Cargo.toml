@@ -1,5 +1,5 @@
-# analysis: the host harness's measurements of renders (tools/harness: fx_suite.sh, compare) and of
-# the board's USB test-tone recordings. Plain computation on files: no board, no dependencies.
+# analysis: the comparison of two renders and the check of the board's USB test-tone recordings.
+# Plain computation on files: no board, no dependencies.
 [package]
 name = "analysis"
 version = "1.0.0"

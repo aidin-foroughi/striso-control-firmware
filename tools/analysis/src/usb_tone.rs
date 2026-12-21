@@ -7,14 +7,13 @@
 use std::f64::consts::PI;
 
 use crate::audio::Wav;
-use crate::np;
-use crate::pyfmt::{e, f, fs};
+use crate::stats;
 
 /// The report on `wav` (named `name` in it), and the number of problems found: channels without
 /// the tone and glitches.
 pub fn check(name: &str, wav: &Wav) -> (Vec<String>, usize) {
 	let sr = wav.rate as f64;
-	let mut out = vec![format!("{name}: {} channels, {} Hz, {} s", wav.channels, wav.rate, f(wav.frames() as f64 / sr, 1))];
+	let mut out = vec![format!("{name}: {} channels, {} Hz, {:.1} s", wav.channels, wav.rate, wav.frames() as f64 / sr)];
 	if wav.rate != 48000 {
 		out.push("  note: not 48000 Hz: the host resampled (set the project / device rate to 48000 Hz)".into());
 	}
@@ -35,25 +34,22 @@ pub fn check(name: &str, wav: &Wav) -> (Vec<String>, usize) {
 		let k = 2.0 * w.cos();
 		let res: Vec<f64> = (0..s.len().saturating_sub(2)).map(|i| s[i + 2] - k * s[i + 1] + s[i]).collect();
 		let abs: Vec<f64> = res.iter().map(|v| v.abs()).collect();
-		let floor = np::median(&abs);
-		let thr = np::py_max(&[1e-4, 50.0 * floor]);
+		let floor = stats::median(&abs);
+		let thr = (50.0 * floor).max(1e-4);
 		let hits: Vec<usize> = (0..abs.len()).filter(|&i| abs[i] > thr).collect();
 		// hits closer than 10 samples are one event
 		let events: Vec<usize> = hits.iter().enumerate().filter(|&(j, &h)| j == 0 || h - hits[j - 1] > 10).map(|(_, &h)| h).collect();
 		out.push(format!(
-			"  channel {c} ({}): {} dBFS (expect -6.02), {} Hz = {} ppm vs {} Hz, residual floor {}, glitches {}",
+			"  channel {c} ({}): {:.2} dBFS (expect -6.02), {freq:.4} Hz = {:+.2} ppm vs {f0:.0} Hz, residual floor {floor:.1e}, glitches {}",
 			if c == 0 { "left" } else { "right" },
-			f(20.0 * amp.log10(), 2),
-			f(freq, 4),
-			fs((freq / f0 - 1.0) * 1e6, 2),
-			f(f0, 0),
-			e(floor, 1),
+			20.0 * amp.log10(),
+			(freq / f0 - 1.0) * 1e6,
 			events.len()
 		));
 		for &h in events.iter().take(20) {
 			let t = (first + h + 1) as f64 / sr;
-			let size = np::max(&abs[h..(h + 10).min(abs.len())]);
-			out.push(format!("    glitch at {t:9.4} s ({}:{:07.4}), size {}", (t / 60.0).floor() as i64, t % 60.0, e(size, 2)));
+			let size = stats::max(&abs[h..(h + 10).min(abs.len())]);
+			out.push(format!("    glitch at {t:9.4} s ({}:{:07.4}), size {size:.2e}", (t / 60.0).floor() as i64, t % 60.0));
 		}
 		bad += events.len();
 	}
@@ -79,13 +75,13 @@ fn frequency(x: &[f64], sr: f64, f0: f64) -> (f64, f64) {
 				(x[i] * a.cos(), x[i] * a.sin())
 			})
 			.unzip();
-		let (re, im) = (np::mean(&re), np::mean(&im));
+		let (re, im) = (stats::mean(&re), stats::mean(&im));
 		phase.push(im.atan2(re));
 		mag.push(re.hypot(im));
 	}
 	let t: Vec<f64> = (0..blocks).map(|b| (b as f64 + 0.5) * n as f64 / sr).collect();
-	let slope = np::slope(&t, &np::unwrap(&phase));
-	(f0 + slope / (2.0 * PI), 2.0 * np::mean(&mag))
+	let slope = stats::slope(&t, &stats::unwrap(&phase));
+	(f0 + slope / (2.0 * PI), 2.0 * stats::mean(&mag))
 }
 
 #[cfg(test)]
