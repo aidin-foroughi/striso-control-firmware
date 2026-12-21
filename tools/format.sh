@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # clang-format (15, in Docker) on our C++ and the fork's USB audio C code; .clang-format at the
 # root (tabs) and in src/usb (ChibiOS style). Piers' files and third-party code (ChibiOS, uf2,
-# doctest, fastpow.h) are not formatted, to keep their history readable. The Rust tools (the
+# doctest) are not formatted, to keep their history readable. The Rust tools (the
 # workspace in tools/: striso, analysis): rustfmt with tools/rustfmt.toml.
 # Usage: [FW_DIR=<checkout>] tools/format.sh [--check]   (--check: list what would change, exit 1)
 set -euo pipefail

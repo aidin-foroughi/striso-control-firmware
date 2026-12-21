@@ -5,7 +5,7 @@
  * - voice-major processing: each voice runs over the whole block with its state in locals
  *   (registers) instead of all voices advancing one sample at a time
  * - block-constant values computed once per block
- * - silent voices are skipped (GATING)
+ * - silent voices are skipped
  * - every filter is a trapezoidal state-variable filter. fast.lib's LPF/HPF/BPF(K,Q) are bilinear
  *   transforms of 2-pole analog filters, which is exactly the SVF with g = K, but the direct form II
  *   biquads lose precision at low cutoffs in real (the 40 Hz accelerometer smoothing had a DC gain
@@ -13,8 +13,8 @@
  * - the modulated SVFs get g from a Pade tan (within 2 real ulps of tanf below 16 kHz) with a
  *   single division per sample
  *
- * synth.dsp stays the reference; tools/harness renders both and compares them.
- * Header-only and free of ChibiOS dependencies so the host harness compiles the same code.
+ * synth.dsp (upstream's Faust source) is in the git history; strisy's goldens hold its sound now
+ * (tests/golden/renders.txt). Header-only and free of ChibiOS dependencies so the host harness compiles the same code.
  */
 #ifndef STRISY_H_
 #define STRISY_H_
@@ -36,22 +36,6 @@
 namespace strisy {
 
 using namespace awva; // (the shared DSP: real, BLOCK, the math, the SVF)
-
-// silent voices are skipped (host experiments: -DSTRISY_GATING=0 runs every voice all the time)
-#ifdef STRISY_GATING
-static constexpr bool GATING = STRISY_GATING;
-#else
-static constexpr bool GATING = true;
-#endif
-
-// -DSTRISY_OSC_FAUST=1: float oscillator phase with the exact expressions of upstream's Faust code
-// (its synth.dsp, in the git history: bit-identical output; a host experiment); default: fixed-point
-// phase
-#ifdef STRISY_OSC_FAUST
-static constexpr bool OSC_FAUST = STRISY_OSC_FAUST;
-#else
-static constexpr bool OSC_FAUST = false;
-#endif
 
 static constexpr int TABLESIZE = 4096;
 static constexpr int MAX_VOICES = 16;
@@ -87,7 +71,6 @@ static constexpr real accDecay = 0.10f;
 static constexpr real GATE_LEVEL = 1e-6f;
 
 struct VoiceState {
-	real phase;          // oscillator phase (OSC_FAUST)
 	uint32_t phase_fx;   // oscillator phase, fixed point with PHASE_FRAC fraction bits
 	uint32_t starts;     // the voice's notes started (NoteControls::starts) at the last block
 	real env;            // velocity envelope (envdecay)
@@ -124,16 +107,13 @@ struct Engine {
 	real vdacc[BLOCK]; // shared accelerometer shake signal for the current block
 	real mix[BLOCK];
 	Scratch scratch;
-#ifdef STRISY_TEST_SIGNAL
-	uint32_t test_n;
-	real test[BLOCK];
-#endif
 	float table[TABLESIZE]; // noise wavetable
 };
 
 [[nodiscard]] static inline real K_f0(const Engine& e, real f0) { return tan0(e.pi_sr * f0); }
 
-// rand_hoaglin from fastpow.h, same seed, so the noise table equals synth.dsp's
+// upstream's rand_hoaglin (a multiplicative congruential generator), its seed: the noise table is
+// synth.dsp's
 static inline void fill_noise_table(float* table) {
 	int32_t state = -2014852483;
 	for (int i = 0; i < TABLESIZE; i++) {
@@ -166,14 +146,7 @@ static inline void init(Engine& e, int sample_rate, int nvoices) {
 	for (int v = 0; v < e.nvoices; v++) {
 		e.vc[v] = awva::note_at_rest;
 		e.vs[v] = VoiceState();
-#ifdef STRISY_TEST_INIT_PHASE
-		e.vs[v].phase = STRISY_TEST_INIT_PHASE; // harness: same sound, different noise realization
-		e.vs[v].phase_fx = (uint32_t)(STRISY_TEST_INIT_PHASE * (1u << PHASE_FRAC));
-#endif
 	}
-#ifdef STRISY_TEST_SIGNAL
-	e.test_n = 0;
-#endif
 	fill_noise_table(e.table);
 }
 
@@ -193,11 +166,6 @@ static inline void process_global(Engine& e) {
 	e.acc_s[0] = {a1, a2};
 	e.acc_s[1] = {b1, b2};
 	e.vdacc_env = env;
-#ifdef STRISY_TEST_SIGNAL
-	// deterministic broadband test signal that is exactly the same in real and double (see tools/harness)
-	for (int n = 0; n < BLOCK; n++, e.test_n++)
-		e.test[n] = (real)((int)(((e.test_n % 65536u) * 7919u) % 65536u)) * (1.0f / 32768.0f) - 1.0f;
-#endif
 }
 
 // one voice over a block, added into e.mix
@@ -207,14 +175,12 @@ static inline void process_voice(Engine& e, int v) {
 
 	const real vpres1 = c.pressure_rate - 0.02f > 0.0f ? c.pressure_rate - 0.02f : 0.0f;
 	const real vplev = vpres1 / (0.5f + vpres1);
-	if constexpr (GATING) {
-		if (!s.active) {
-			if (c.pressure <= 0.0f && vplev <= 0.0f) {
-				s.starts = c.starts;
-				return;
-			}
-			s.active = 1;
+	if (!s.active) {
+		if (c.pressure <= 0.0f && vplev <= 0.0f) {
+			s.starts = c.starts;
+			return;
 		}
+		s.active = 1;
 	}
 	// block-rate values
 	const real p2 = fastpow2(0.083333333333333329f * c.pitch);
@@ -253,9 +219,6 @@ static inline void process_voice(Engine& e, int v) {
 	const float* __restrict__ table = e.table;
 	const real* __restrict__ vdacc = e.vdacc;
 	real* __restrict__ mix = e.mix;
-#ifdef STRISY_TEST_SIGNAL
-	const real* __restrict__ test = e.test;
-#endif
 
 	// The per-sample work is split into passes over the block, each a loop the in-order M7 can keep
 	// busy. In one combined loop every sample is a single long dependency chain (tilt -> cutoff ->
@@ -337,48 +300,27 @@ static inline void process_voice(Engine& e, int v) {
 	}
 	STRISY_PROF_MARK(7); // 1b coefficients
 	{                    // 2a: periodic noise oscillator
-		if constexpr (OSC_FAUST) {
-			// same float expressions as the Faust code (bit-identical)
-			real phase = s.phase;
-			for (int n = 0; n < BLOCK; n++) {
-				phase = inc + (phase - (real)(period * ((inc + phase) > fperiod)));
-				int i0 = (int)phase;
-				int i1 = i0 + 1; // (i0 + 1) % period; the slow path only runs right after a big pitch jump
-				if (i1 >= period) {
-					i1 -= period;
-					if (i1 >= period) i1 %= period;
-				}
-				i0 &= TABLESIZE - 1; // phase == period == 4096 can only happen for notes below ~12 Hz
-				real t0 = table[i0];
-				w.osc[n] = t0 + (phase - (real)i0) * (table[i1] - t0);
+		// upstream's oscillator with a fixed-point phase: integer compare and index instead of a
+		// float compare (which stalls on the FPSCR transfer) and float/int conversions. More accurate
+		// than upstream's float accumulator; a different but equivalent noise realization.
+		const uint32_t inc_fx = (uint32_t)(inc * (real)(1u << PHASE_FRAC) + 0.5f);
+		const uint32_t period_fx = (uint32_t)period << PHASE_FRAC;
+		uint32_t phase = s.phase_fx;
+		for (int n = 0; n < BLOCK; n++) {
+			phase += inc_fx;
+			if (phase > period_fx) phase -= period_fx;
+			int i0 = (int)(phase >> PHASE_FRAC);
+			int i1 = i0 + 1; // (i0 + 1) % period; the slow path only runs right after a big pitch jump
+			if (i1 >= period) {
+				i1 -= period;
+				if (i1 >= period) i1 %= period;
 			}
-			s.phase = phase;
-		} else {
-			// same oscillator with a fixed-point phase: integer compare and index instead of a float
-			// compare (which stalls on the FPSCR transfer) and float/int conversions. More accurate
-			// than the float accumulator; a different but equivalent noise realization.
-			const uint32_t inc_fx = (uint32_t)(inc * (real)(1u << PHASE_FRAC) + 0.5f);
-			const uint32_t period_fx = (uint32_t)period << PHASE_FRAC;
-			uint32_t phase = s.phase_fx;
-			for (int n = 0; n < BLOCK; n++) {
-				phase += inc_fx;
-				if (phase > period_fx) phase -= period_fx;
-				int i0 = (int)(phase >> PHASE_FRAC);
-				int i1 = i0 + 1; // (i0 + 1) % period; the slow path only runs right after a big pitch jump
-				if (i1 >= period) {
-					i1 -= period;
-					if (i1 >= period) i1 %= period;
-				}
-				i0 &= TABLESIZE - 1;
-				real t0 = table[i0];
-				real frac = (real)(int32_t)(phase & ((1u << PHASE_FRAC) - 1)) * (1.0f / (1u << PHASE_FRAC));
-				w.osc[n] = t0 + frac * (table[i1] - t0);
-			}
-			s.phase_fx = phase;
+			i0 &= TABLESIZE - 1;
+			real t0 = table[i0];
+			real frac = (real)(int32_t)(phase & ((1u << PHASE_FRAC) - 1)) * (1.0f / (1u << PHASE_FRAC));
+			w.osc[n] = t0 + frac * (table[i1] - t0);
 		}
-#ifdef STRISY_TEST_SIGNAL
-		for (int n = 0; n < BLOCK; n++) w.osc[n] = test[n];
-#endif
+		s.phase_fx = phase;
 	}
 	STRISY_PROF_MARK(4); // 2a oscillator
 	// The control values are interpolated linearly to audio rate inside the filter loops, starting
@@ -476,14 +418,10 @@ static inline void process_voice(Engine& e, int v) {
 	STRISY_PROF_MARK(5); // 2c body filters
 	s.starts = c.starts;
 	s.env = env;
-	if constexpr (GATING) {
-		const real level = w.ctrl[NCTRL - 1][8];
-		// go idle once released and faded out. The state is frozen, not cleared: the filters stay
-		// "warm" with noise like in the continuously running original, so a new note sounds the same.
-		if (pres <= 0.0f && vplev <= 0.0f && fabsf(level) < GATE_LEVEL && env < GATE_LEVEL) {
-			s.active = 0;
-		}
-	}
+	// go idle once released and faded out. The state is frozen, not cleared: the filters stay "warm"
+	// with noise like in the continuously running original, so a new note sounds the same.
+	const real level = w.ctrl[NCTRL - 1][8];
+	if (pres <= 0.0f && vplev <= 0.0f && fabsf(level) < GATE_LEVEL && env < GATE_LEVEL) s.active = 0;
 }
 
 [[nodiscard]] static inline int active_voices(const Engine& e) {
