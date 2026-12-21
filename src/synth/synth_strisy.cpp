@@ -129,7 +129,7 @@ static int param_pool_used;
 // selectable entries: an engine, or one preset of an engine
 struct VoiceEntry {
 	uint8_t engine;
-	int16_t preset; // -1: engine without presets
+	int16_t preset;          // -1: engine without presets
 	const char* engine_name; // its engine's id (Engine::id)
 	const char* preset_name; // (in name_pool)
 };
