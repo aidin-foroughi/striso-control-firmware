@@ -42,7 +42,7 @@ extern "C" {
 #endif
 
 /* Bumped on an incompatible change of a function or struct below. */
-#define SV_API_VERSION 2
+#define SV_API_VERSION 3
 
 #define SV_SAMPLE_RATE 48000
 #define SV_BLOCK 32

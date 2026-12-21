@@ -56,8 +56,11 @@ sv_state state(Board& bd) {
 
 } // namespace
 
+// the API's version goes with its structs: sv_options grew to 80 bytes (octave_down_held) in 3
+static_assert(SV_API_VERSION == 3 && (sizeof(void*) != 8 || sizeof(sv_options) == 80), "sv_options changed: bump SV_API_VERSION, and this check");
+
 TEST_CASE("api: boots, attaches USB, answers StcV with the firmware version") {
-	CHECK(sv_api_version() == SV_API_VERSION);
+	CHECK(sv_api_version() == 3);
 	Board bd;
 	REQUIRE(bd.b != nullptr);
 	CHECK(sv_usb_state(bd.b) == SV_USB_ATTACHED);

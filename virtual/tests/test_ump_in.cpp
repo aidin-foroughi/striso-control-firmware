@@ -99,9 +99,9 @@ void same_controls(Board& a, Board& b, const char* when) {
 
 } // namespace
 
-TEST_CASE("ump in: the API version is 2 and sv_ump_write checks its arguments") {
+TEST_CASE("ump in: the API version is 3 and sv_ump_write checks its arguments") {
 	Board bd;
-	CHECK(sv_api_version() == 2);
+	CHECK(sv_api_version() == 3);
 	const uint32_t w[2] = {0x40903c00u, 0xffff0000u};
 	CHECK(sv_ump_write(bd.b, nullptr, 2) == SV_EINVAL);
 	CHECK(sv_ump_write(bd.b, w, -1) == SV_EINVAL);
