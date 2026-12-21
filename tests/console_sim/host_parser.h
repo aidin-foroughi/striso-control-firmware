@@ -24,7 +24,11 @@ static inline int hp_decode14(int hi, int lo) {
   return (v & 0x2000) ? v - 0x4000 : v;
 }
 
+/* the sources the board sends (striso.h ID_DIS .. ID_MIDI); a message from another is dropped */
+#define HP_LAST_SOURCE 5
+
 static inline void hp_emit(host_parser_t *p) {
+  if (p->src > HP_LAST_SOURCE) return;
   int k = p->messages < 4096 ? p->messages : 4095;
   p->msg_src[k] = p->src;
   p->msg_id[k] = p->raw[0];

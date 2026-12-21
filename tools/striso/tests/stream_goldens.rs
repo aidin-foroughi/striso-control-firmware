@@ -55,7 +55,7 @@ fn the_stream_parser_reads_every_golden_as_it_says() {
 		let (l2, m2) = (lines.clone(), msgs.clone());
 		let mut p = StreamParser::new(
 			Box::new(move |src, id, v, n| {
-				let mut m = vec![src, id];
+				let mut m = vec![src as i32, id];
 				m.extend_from_slice(&v[..n]);
 				m2.borrow_mut().push(m);
 			}),

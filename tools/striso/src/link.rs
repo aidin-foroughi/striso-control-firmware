@@ -144,7 +144,6 @@ impl UsbLink {
 		}
 		let service = UsbService::new();
 		let transport = service.transport();
-		transport.set_write_timeout(USB_WRITE_TIMEOUT);
 		futures::executor::block_on(transport.open()).map_err(|e| e.message)?;
 		let data = transport.take_data();
 		self.where_ = transport.where_();
@@ -159,7 +158,7 @@ impl Link for UsbLink {
 	fn write(&mut self, bytes: &[u8]) -> Result<(), String> {
 		self.open_conn()?;
 		let c = self.conn.as_ref().expect("connected");
-		let r = futures::executor::block_on(c.transport.write(bytes.to_vec())).map_err(|e| e.message);
+		let r = futures::executor::block_on(c.transport.write(bytes.to_vec(), USB_WRITE_TIMEOUT)).map_err(|e| e.message);
 		if r.is_err() && !c.transport.is_open() {
 			self.disconnect();
 		}
@@ -195,7 +194,7 @@ impl Link for UsbLink {
 	}
 
 	fn drive(&mut self) -> Result<Option<PathBuf>, String> {
-		let mut found = striso_proto::find_striso_drives(None);
+		let mut found = striso_proto::save_touch::find_striso_drives(None);
 		match found.len() {
 			0 => Ok(None),
 			1 => Ok(Some(PathBuf::from(found.remove(0)))),

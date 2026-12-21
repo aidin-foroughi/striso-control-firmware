@@ -134,7 +134,8 @@ pub fn config_uf2_from_reply(reply: &str) -> Result<Vec<u8>, String> {
 		return Err(format!("the board can't build its config: {}", why.trim_start_matches(':').trim()));
 	}
 	// (striso-proto's reading, as Striso Live's Save to Striso; then the copier's stricter check)
-	let data = striso_proto::parse_config_reply(&lines).map_err(|e| format!("REFUSED: a damaged Stcc reply ({})", e.message))?;
+	let data =
+		striso_proto::save_touch::parse_config_reply(&lines).map_err(|e| format!("REFUSED: a damaged Stcc reply ({})", e.message))?;
 	check_config_uf2(&data)?;
 	Ok(data)
 }

@@ -15,6 +15,8 @@ pub mod uf2;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use striso_proto::Target;
+
 pub const USAGE: &str = "striso: the Striso board tool (its USB console, flashing, engine modules)
 
 Usage: striso [--virtual <striso_virtual library> [--store <file>]] <command> [arguments]
@@ -186,7 +188,7 @@ pub fn run(argv: &[String], out: &mut dyn std::io::Write) -> Result<(), String> 
 		"params" => {
 			let t = match args.first() {
 				Some(n) => board::target(n).ok_or_else(|| format!("no target {n}: voice, fx, touch or keys"))?,
-				None => 0,
+				None => Target::Voice,
 			};
 			let (head, ps) = board::params(open()?.as_mut(), t);
 			say(out, &head);
@@ -197,7 +199,7 @@ pub fn run(argv: &[String], out: &mut dyn std::io::Write) -> Result<(), String> 
 		"set" => {
 			let (t, rest) = match args.first().and_then(|n| board::target(n)) {
 				Some(t) => (t, &args[1..]),
-				None => (0, &args[..]),
+				None => (Target::Voice, &args[..]),
 			};
 			let [which, value] = rest else { return Err("set [voice|fx|touch|keys] <name|i> <value>".into()) };
 			say(out, &board::set_param(open()?.as_mut(), t, which, value)?);

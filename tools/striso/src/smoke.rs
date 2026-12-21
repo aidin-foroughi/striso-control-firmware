@@ -4,8 +4,7 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use regex::Regex;
-use striso_proto::protocol::{parse_load, parse_voice_line};
-use striso_proto::select_voice_command;
+use striso_proto::protocol::{parse_load, parse_voice_line, select_voice_command};
 
 use crate::board::SHORT;
 use crate::link::Link;

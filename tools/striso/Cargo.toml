@@ -18,9 +18,9 @@ name = "striso"
 path = "src/main.rs"
 
 [dependencies]
-striso-proto = { git = "https://github.com/aidin-foroughi/striso-live", rev = "1f2e338f62f1c8e97c7c5b5e3a05eb3a19bd1093" }
-striso-usb = { git = "https://github.com/aidin-foroughi/striso-live", rev = "1f2e338f62f1c8e97c7c5b5e3a05eb3a19bd1093" }
-striso-virtual = { git = "https://github.com/aidin-foroughi/striso-live", rev = "1f2e338f62f1c8e97c7c5b5e3a05eb3a19bd1093" }
+striso-proto = { git = "https://github.com/aidin-foroughi/striso-live", rev = "015d821ed74d1d95d43436a852dba124bd1e9ca1" }
+striso-usb = { git = "https://github.com/aidin-foroughi/striso-live", rev = "015d821ed74d1d95d43436a852dba124bd1e9ca1" }
+striso-virtual = { git = "https://github.com/aidin-foroughi/striso-live", rev = "015d821ed74d1d95d43436a852dba124bd1e9ca1" }
 # the engine package's reader (awva's: the format's one implementation, nsc/package.h its C++ side),
 # from the awva the firmware pins (the submodule: one pin for the board's loader and this tool)
 awva-package = { path = "../../awva/rust/awva-package" }

@@ -12,6 +12,7 @@ use std::process::Command;
 
 use striso::link::{Link, VirtualLink};
 use striso::{flash, modules, smoke, uf2};
+use striso_proto::Target;
 use tempfile::TempDir;
 
 fn env_path(name: &str) -> Option<PathBuf> {
@@ -76,11 +77,11 @@ fn reads_the_board() {
 	assert!(striso::board::voices(&mut link).iter().any(|v| v.index == 1 && v.current));
 	let r = striso::board::select_voice(&mut link, "nothing-like-it").unwrap_err();
 	assert!(r.contains("matches nothing"), "{r}");
-	let (_, touch) = striso::board::params(&mut link, 2);
+	let (_, touch) = striso::board::params(&mut link, Target::Touch);
 	let p0 = &touch[0];
 	let want = (p0.min + p0.max) / 2.0;
-	striso::board::set_param(&mut link, 2, &p0.name, &want.to_string()).unwrap();
-	let (_, after) = striso::board::params(&mut link, 2);
+	striso::board::set_param(&mut link, Target::Touch, &p0.name, &want.to_string()).unwrap();
+	let (_, after) = striso::board::params(&mut link, Target::Touch);
 	assert!((after[0].value - want).abs() < 1e-3 * want.abs().max(1.0), "{} {} -> {}", p0.name, want, after[0].value);
 }
 
@@ -156,17 +157,17 @@ fn save_touch_goes_through_the_drive_and_is_read_back() {
 	let Some((lib, tmp, store)) = board() else { return };
 	let folders = flash::Folders { backups: tmp.path().join("backup"), releases: tmp.path().join("firmware") };
 	let mut link = VirtualLink::new(&lib, Some(&store)).unwrap();
-	let (_, touch) = striso::board::params(&mut link, 2);
+	let (_, touch) = striso::board::params(&mut link, Target::Touch);
 	let p = &touch[1];
 	let want = p.min + (p.max - p.min) * 0.3;
-	striso::board::set_param(&mut link, 2, &p.name, &want.to_string()).unwrap();
+	striso::board::set_param(&mut link, Target::Touch, &p.name, &want.to_string()).unwrap();
 	let mut out = Vec::new();
 	flash::save_touch(&mut link, &folders, &mut out).unwrap();
 	let out = String::from_utf8(out).unwrap();
 	assert!(out.contains("blocks from the board") && out.contains("saved and verified after reboot"), "{out}");
 	let backups: Vec<_> = std::fs::read_dir(&folders.backups).unwrap().flatten().collect();
 	assert_eq!(backups.len(), 1, "the old config backed up");
-	let (_, after) = striso::board::params(&mut link, 2);
+	let (_, after) = striso::board::params(&mut link, Target::Touch);
 	assert!((after[1].value - want).abs() < 2e-3 * want.abs().max(1.0), "{} after the reboot: {}", p.name, after[1].value);
 }
 

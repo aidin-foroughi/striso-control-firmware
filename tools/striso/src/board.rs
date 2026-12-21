@@ -3,10 +3,10 @@
 use std::time::Duration;
 
 use striso_proto::protocol::{
-	LoadReading, Target, conform_value, parse_load, parse_param_line, parse_params_header, parse_version, parse_voice_line,
-	set_param_command,
+	LoadReading, VoiceEntry, conform_value, parse_load, parse_param_line, parse_params_header, parse_version, parse_voice_line,
+	select_voice_command, set_param_command,
 };
-use striso_proto::{Param, VoiceEntry, select_voice_command};
+use striso_proto::{Kind, Param, Target};
 
 use crate::link::Link;
 
@@ -77,26 +77,26 @@ pub fn select_voice(link: &mut dyn Link, which: &str) -> Result<String, String> 
 
 /// The live parameters' targets by name (striso-proto's Target): voice (p), effects (f), touch (g),
 /// keys (k).
-pub fn target(name: &str) -> Option<i32> {
+pub fn target(name: &str) -> Option<Target> {
 	match name {
-		"voice" => Some(Target::VOICE),
-		"fx" => Some(Target::FX),
-		"touch" => Some(Target::TOUCH),
-		"keys" => Some(Target::KEYS),
+		"voice" => Some(Target::Voice),
+		"fx" => Some(Target::Fx),
+		"touch" => Some(Target::Touch),
+		"keys" => Some(Target::Keys),
 		_ => None,
 	}
 }
 
-/// A target's (Target::*) parameter list: its header line and the parameters.
-pub fn params(link: &mut dyn Link, target: i32) -> (String, Vec<Param>) {
-	let c = [b"pfgk"[target.clamp(Target::VOICE, Target::KEYS) as usize]];
+/// A target's parameter list: its header line and the parameters.
+pub fn params(link: &mut dyn Link, target: Target) -> (String, Vec<Param>) {
+	let c = [b"pfgk"[target.code() as usize]];
 	let r = link.command(&c, Duration::from_millis(500));
 	let head = r.lines().find(|l| parse_params_header(l).is_some()).unwrap_or("").to_string();
 	(head, r.lines().filter_map(parse_param_line).collect())
 }
 
 /// Sets a parameter (index or name) of a target: StcQ.
-pub fn set_param(link: &mut dyn Link, target: i32, which: &str, value: &str) -> Result<String, String> {
+pub fn set_param(link: &mut dyn Link, target: Target, which: &str, value: &str) -> Result<String, String> {
 	let (_, ps) = params(link, target);
 	let matched: Vec<&Param> = ps.iter().filter(|p| p.index.to_string() == which || p.name == which).collect();
 	if matched.len() != 1 {
@@ -127,9 +127,9 @@ fn set_line(p: &Param, asked: f64) -> String {
 /// A parameter as `params` prints it.
 pub fn param_line(p: &Param) -> String {
 	let kind = match p.kind {
-		1 => "  int",
-		2 => "  on/off",
-		_ => "",
+		Kind::Integer => "  int",
+		Kind::OnOff => "  on/off",
+		Kind::Continuous => "",
 	};
 	format!("  {:3} {:>10}/{:<14} {:>10}   [{} .. {}]{kind}", p.index, p.group, p.name, g4(p.value), g(p.min), g(p.max))
 }
@@ -183,10 +183,10 @@ mod tests {
 
 	#[test]
 	fn a_set_says_the_value_the_board_takes() {
-		let p = Param::new(3, "cutoff", "filter", 20.0, 20000.0, 1000.0, 0);
+		let p = Param::new(3, "cutoff", "filter", 20.0, 20000.0, 1000.0, Kind::Continuous);
 		assert_eq!(set_line(&p, 440.0), "cutoff = 440");
 		assert_eq!(set_line(&p, 99999.0), "cutoff = 20000 (asked 99999; its range is 20 .. 20000)"); // (before: "cutoff = 99999")
-		let i = Param::new(3, "cutoff", "filter", 0.0, 8.0, 1.0, 1);
+		let i = Param::new(3, "cutoff", "filter", 0.0, 8.0, 1.0, Kind::Integer);
 		assert_eq!(set_line(&i, 2.6), "cutoff = 3 (asked 2.6; its range is 0 .. 8)");
 	}
 }

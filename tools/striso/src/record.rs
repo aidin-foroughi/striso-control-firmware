@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use regex::bytes::Regex;
+use striso_proto::Src;
 use striso_proto::protocol::StreamParser;
 
 use crate::link::{Link, latin1};
@@ -37,8 +38,8 @@ impl KeyStream {
 		let (n2, r2, t2) = (now.clone(), rows.clone(), text.clone());
 		let parser = StreamParser::new(
 			Box::new(move |src, id, v, count| {
-				if (src == 0 || src == 1) && count == 4 {
-					r2.borrow_mut().push((n2.get(), src, id, [v[0], v[1], v[2], v[3]]));
+				if matches!(src, Src::Dis | Src::Bas) && count == 4 {
+					r2.borrow_mut().push((n2.get(), src as i32, id, [v[0], v[1], v[2], v[3]]));
 				}
 			}),
 			Box::new(move |line| t2.borrow_mut().push(line)),
@@ -409,9 +410,9 @@ mod tests {
 	fn the_stream_gives_the_key_messages_and_the_text() {
 		let mut st = KeyStream::new();
 		let mut b = b"voice 1 va\r\n".to_vec();
-		b.extend(encode_message_i(0, 56, &[8191, 100, -3, 5]));
-		b.extend(encode_message_i(2, 3, &[1, 0, 0, 0])); // (a control: not a key)
-		b.extend(encode_message_i(1, 7, &[0, 0, 0, 0]));
+		b.extend(encode_message_i(Src::Dis, 56, &[8191, 100, -3, 5]));
+		b.extend(encode_message_i(Src::Control, 3, &[1, 0, 0, 0])); // (a control: not a key)
+		b.extend(encode_message_i(Src::Bas, 7, &[0, 0, 0, 0]));
 		st.feed(&b[..7], 0.5);
 		st.feed(&b[7..], 1.25);
 		let rows = st.rows.borrow().clone();

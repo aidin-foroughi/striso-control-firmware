@@ -5,6 +5,8 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use striso_proto::Target;
+
 use crate::board::{self, SHORT};
 use crate::link::{Link, wait_for};
 use crate::uf2::{self, APP_END, APP_START, FLASH_END, PRESETS_END, PRESETS_START, SETTINGS_START};
@@ -184,13 +186,13 @@ fn health(link: &mut dyn Link, out: &mut dyn std::io::Write) -> Result<(), Strin
 	Ok(())
 }
 
-/// save-touch: the board's live touch settings (target 2), per-key factors (target 3) and voice
+/// save-touch: the board's live touch settings (Target::Touch), per-key factors (Target::Keys) and voice
 /// keys saved to its user settings. The board builds the config UF2 itself (Stcc: its page with
 /// what plays now); this checks it, copies it to the drive after a backup of the old one, and checks
 /// the values the board loaded after the reboot.
 pub fn save_touch(link: &mut dyn Link, folders: &Folders, out: &mut dyn std::io::Write) -> Result<(), String> {
-	let (_, touch) = board::params(link, 2);
-	let (_, keys) = board::params(link, 3);
+	let (_, touch) = board::params(link, Target::Touch);
+	let (_, keys) = board::params(link, Target::Keys);
 	if touch.len() != 5 || keys.len() != 61 {
 		return Err("this firmware has no live touch/key settings".into());
 	}
@@ -216,8 +218,8 @@ pub fn save_touch(link: &mut dyn Link, folders: &Folders, out: &mut dyn std::io:
 		v
 	})?;
 	// the values the board loaded at boot are what was saved
-	let (_, touch2) = board::params(link, 2);
-	let (_, keys2) = board::params(link, 3);
+	let (_, touch2) = board::params(link, Target::Touch);
+	let (_, keys2) = board::params(link, Target::Keys);
 	let before = touch.iter().chain(&keys);
 	let after = touch2.iter().chain(&keys2);
 	let bad: Vec<String> = before

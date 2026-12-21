@@ -6,7 +6,8 @@
 # The stream: a byte >= 0x80 starts a message, 1 src(4) count(3): an id byte and count 14-bit
 # values, two bytes each (high 7 bits first, two's complement). Any other byte outside a message is
 # text: LF ends a line, CR is dropped. A byte >= 0x80 inside a message cuts it (truncated) and
-# starts the next.
+# starts the next. A message from a source the board doesn't send (striso.h: it sends 0-5) is
+# framed as any other and dropped.
 #
 #   case <name>
 #   in <hex bytes>          the bytes, '|' between two pushes (in lines: one after the other)
@@ -42,10 +43,16 @@ msg 1 2 3
 truncated 1
 end
 
-case a message without values; one of seven from source 15
-in 98 07 ff 7f 00 01 00 02 00 03 00 04 00 05 00 06 00 07
+case a message without values; one of seven
+in 98 07 a7 7f 00 01 00 02 00 03 00 04 00 05 00 06 00 07
 msg 3 7
-msg 15 127 1 2 3 4 5 6 7
+msg 4 127 1 2 3 4 5 6 7
+truncated 0
+end
+
+case a message from a source the board doesn't send (6-15): its bytes are its payload, it is dropped
+in ff 7f 00 01 00 02 00 03 00 04 00 05 00 06 00 07 61 0a
+line a
 truncated 0
 end
 
