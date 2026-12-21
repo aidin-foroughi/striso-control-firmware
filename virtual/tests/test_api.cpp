@@ -287,7 +287,7 @@ TEST_CASE("api: two boards are independent and deterministic") {
 	CHECK(a.cmd("g") != b.cmd("g"));
 }
 
-TEST_CASE("api: real time: the board runs by itself, its audio comes through the FIFO") {
+TEST_CASE("api: real time: the board runs by itself, its audio comes through the FIFO" * doctest::test_suite("wall_clock")) {
 	Board bd;
 	REQUIRE(sv_select_voice(bd.b, 1) == 0);
 	REQUIRE(sv_realtime_start(bd.b, 0) == 0);
@@ -307,7 +307,7 @@ TEST_CASE("api: real time: the board runs by itself, its audio comes through the
 	CHECK(t > static_cast<uint64_t>(SR)); // boot + real time
 }
 
-TEST_CASE("api: real time started and stopped from many threads at once: one thread runs it, and it stops") {
+TEST_CASE("api: real time started and stopped from many threads at once: one thread runs it, and it stops" * doctest::test_suite("wall_clock")) {
 	Board bd;
 	for (int round = 0; round < 20; round++) {
 		std::vector<std::thread> t;
@@ -337,7 +337,7 @@ static std::vector<float> play(sv_board* b, int32_t frames, int32_t rate, size_t
 	return out;
 }
 
-TEST_CASE("api: sv_audio_source plays what the board's thread rendered ahead: the output paces the board, the wall clock without one") {
+TEST_CASE("api: sv_audio_source plays what the board's thread rendered ahead: the output paces the board, the wall clock without one" * doctest::test_suite("wall_clock")) {
 	Board a;
 	sv_select_voice(a.b, 1);
 	sv_inject_key(a.b, 0, 30, 5000, 2000, 0, 0);

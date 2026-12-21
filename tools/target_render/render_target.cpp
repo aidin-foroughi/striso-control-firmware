@@ -18,6 +18,7 @@
 #include <cstring>
 
 #include "awva/engine.h"
+#include "perf_voice.h"
 #include SYNTH_ENGINE_HEADER
 using Engine = awva::engines::SYNTH_VOICE_NS;
 #ifdef TARGET_FX
@@ -98,12 +99,7 @@ int main(int argc, char** argv) {
 	for (int b = 0; b < nblocks; b++) {
 		block_controls(b, v, nv, g);
 		for (int i = 0; i < nv; i++) {
-			vc[i].pitch = v[i].note;
-			vc[i].pressure = v[i].pres;
-			vc[i].pressure_rate = v[i].pres_rate;
-			vc[i].timbre = v[i].timbre;
-			if (vc[i].pressure > 0.0f && !vc[i].gate) vc[i].starts++; // a press: a new note (awva's performances.cmake)
-			vc[i].gate = vc[i].pressure > 0.0f;
+			perf_voice(vc[i], v[i].note, v[i].pres, v[i].pres_rate, v[i].timbre);
 		}
 		const awva::InstrumentControls gc = {g[7], {g[0], {g[4], g[5], g[6]}}};
 		float buf[BLOCK];

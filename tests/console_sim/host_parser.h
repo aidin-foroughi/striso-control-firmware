@@ -7,6 +7,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "striso.h" /* the sources' ids */
+
 typedef struct {
   int need, src, count, pos;
   uint8_t raw[15];
@@ -24,8 +26,8 @@ static inline int hp_decode14(int hi, int lo) {
   return (v & 0x2000) ? v - 0x4000 : v;
 }
 
-/* the sources the board sends (striso.h ID_DIS .. ID_MIDI); a message from another is dropped */
-#define HP_LAST_SOURCE 5
+/* the sources the board sends (ID_DIS .. ID_MIDI); a message from another is dropped */
+#define HP_LAST_SOURCE ID_MIDI
 
 static inline void hp_emit(host_parser_t *p) {
   if (p->src > HP_LAST_SOURCE) return;

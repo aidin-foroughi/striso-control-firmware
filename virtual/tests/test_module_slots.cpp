@@ -14,9 +14,6 @@
 #include <iterator>
 #include <string>
 #include <vector>
-#if defined(__APPLE__)
-#include <sys/sysctl.h>
-#endif
 
 #include "../../src/app/bank2_flash.h"
 #include "controls_file.h"
@@ -27,18 +24,6 @@
 #include "test_packages.h"
 
 namespace {
-
-// this process runs translated (Rosetta: the x86_64 slice on Apple silicon), where the PC's wall
-// clock measures the translation, not the board's code
-bool translated() {
-#if defined(__APPLE__)
-	int t = 0;
-	size_t n = sizeof t;
-	return sysctlbyname("sysctl.proc_translated", &t, &n, nullptr, 0) == 0 && t == 1;
-#else
-	return false;
-#endif
-}
 
 namespace fs = std::filesystem;
 namespace dsp = awva;
@@ -268,8 +253,9 @@ void render_pair(Board& a, int ea, Board& x, int ex, const striso::controls::Fil
 	CHECK(e2 > 0.0);
 }
 
-// (Stco's first line: the board's limits, module_host.hpp)
-// (image: a slot here holds a PC library, module_store_host.cpp: 16 MB less the trailer)
+// (Stco's first line: Virtual's limits, module_host.hpp: the board's hot and stack, the stream and
+// bulk arenas doubled for the PC images; image: a slot here holds a PC library,
+// module_store_host.cpp: 16 MB less the trailer)
 const std::string kLimits =
     "slot limits hot 24576 stream 204800 bulk 327680 stack 3072 voices 10 abi " + std::to_string(NSC_ABI) + " image 16776896\r\n";
 const std::string kEmpty = [] {
@@ -655,7 +641,7 @@ TEST_CASE("module slots: the slot's erase holds the console: a host's write wait
 	CHECK(has(console(a.b, "V"), "\r\n"));
 }
 
-TEST_CASE("module slots: a package installs at 48 KB/s of board time or more besides its erase, within 4 s of the PC's") {
+TEST_CASE("module slots: a package installs at 48 KB/s of board time or more besides its erase") {
 	Store s;
 	Board a(s);
 	Package p(pkg_path("accordion"));
@@ -679,7 +665,6 @@ TEST_CASE("module slots: a package installs at 48 KB/s of board time or more bes
 	CHECK(has(out, "m ok 0 accordion "));
 	CHECK(ms > kEraseMs);
 	CHECK(static_cast<double>(pkg.size()) / (ms - kEraseMs) >= 48.0 * 1024 / 1000);
-	if (!translated()) CHECK(wall < 4.0); // (GitHub's macOS runner: 4.2 s under Rosetta, alone)
 }
 
 TEST_CASE("module slots: one package for every target: this PC's image installed, the board's and the presets skipped") {

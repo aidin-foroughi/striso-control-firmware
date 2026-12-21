@@ -245,6 +245,7 @@ endif()
 # the stream's one truth, console_sim/stream_goldens.txt, which striso-proto's StreamParser reads too
 # (tools/striso/tests/stream_goldens.rs, in striso_cli)
 add_executable(test_stream_goldens console_sim/test_stream_goldens.c)
+target_include_directories(test_stream_goldens PRIVATE "${PROJECT_SOURCE_DIR}/src/app") # (striso.h)
 target_link_libraries(test_stream_goldens PRIVATE awva_host_options)
 add_test(NAME console_stream_goldens COMMAND test_stream_goldens "${CMAKE_CURRENT_SOURCE_DIR}/console_sim/stream_goldens.txt")
 set_tests_properties(console_stream_goldens PROPERTIES LABELS unit)

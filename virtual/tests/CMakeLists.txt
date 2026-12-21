@@ -36,10 +36,15 @@ if(APPLE)
 endif()
 # next to the library (Windows finds DLLs there)
 set_target_properties(striso_virtual_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")
-doctest_discover_tests(striso_virtual_tests TEST_PREFIX "virtual." PROPERTIES LABELS virtual)
-# the tests that count on the wall clock (real time) each alone, so a busy ctest -j doesn't starve
-# them: a file ctest includes after the discovered tests (wall_clock_tests.cmake)
-set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${CMAKE_CURRENT_SOURCE_DIR}/wall_clock_tests.cmake")
+# The tests that count on the wall clock (the board's real time, sv_realtime_start, against
+# std::chrono: doctest's test suite wall_clock) each run alone: under a busy ctest -j the others
+# starved them (the board rendered 0.4 s of audio in their 5 s: GitHub's host job, 2026-12-21).
+# Selected by their suite, not by copies of their names (TEST_SPEC: the test cases, every one, then
+# the suite's filter: doctest.cmake passes the first as --test-case=, the rest as they are).
+doctest_discover_tests(striso_virtual_tests TEST_PREFIX "virtual." TEST_SPEC "*" --test-suite-exclude=wall_clock
+  PROPERTIES LABELS virtual)
+doctest_discover_tests(striso_virtual_tests TEST_PREFIX "virtual." TEST_SPEC "*" --test-suite=wall_clock
+  PROPERTIES LABELS virtual RUN_SERIAL TRUE)
 
 # the MIDI performances' controls by awva's MIDI side (test_midi_controls.cpp): awva_controls at the
 # board's scan (500 Hz), 10 voices, of midi/<name>.ump into midi/<name>.ctl

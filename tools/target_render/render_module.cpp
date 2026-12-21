@@ -32,6 +32,7 @@
 #include <cstring>
 
 #include "awva/controls.h" // (the host's controls: NoteControls, InstrumentControls; no engine)
+#include "perf_voice.h"
 #include "module_fault.hpp"
 #include "module_host.hpp"
 #include "module_loader.hpp"
@@ -220,12 +221,7 @@ int main(int argc, char** argv) {
 	for (int b = 0; b < nblocks; b++) {
 		block_controls(b, v, nv, g);
 		for (int i = 0; i < nv; i++) {
-			vc[i].pitch = v[i].note;
-			vc[i].pressure = v[i].pres;
-			vc[i].pressure_rate = v[i].pres_rate;
-			vc[i].timbre = v[i].timbre;
-			if (vc[i].pressure > 0.0f && !vc[i].gate) vc[i].starts++; // a press: a new note (awva's performances.cmake)
-			vc[i].gate = vc[i].pressure > 0.0f;
+			perf_voice(vc[i], v[i].note, v[i].pres, v[i].pres_rate, v[i].timbre);
 		}
 		const nsc_globals gc = {g[7], g[0], {g[4], g[5], g[6]}};
 		float buf[BLOCK], buf2[BLOCK];
