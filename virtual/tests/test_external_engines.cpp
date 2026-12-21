@@ -103,6 +103,19 @@ void render_pair(Board& a, int ea, Board& x, int ex, const striso::controls::Fil
 		REQUIRE(sv_render_taps(x.b, BLK, nullptr, &ox[static_cast<size_t>(k) * BLK], nullptr) == BLK);
 	}
 	INFO(what);
+	// Report the first mismatch even when the floats would print the same.
+	if (std::memcmp(oa.data(), ox.data(), oa.size() * sizeof(float)) != 0) {
+		for (size_t i = 0; i < oa.size(); ++i) {
+			uint32_t left, right;
+			static_assert(sizeof(left) == sizeof(float));
+			std::memcpy(&left, &oa[i], sizeof(left));
+			std::memcpy(&right, &ox[i], sizeof(right));
+			if (left != right) {
+				MESSAGE("sample " << i << ", block " << i / BLK << ", raw bits " << left << " vs " << right);
+				break;
+			}
+		}
+	}
 	// bit for bit: the same library, loaded at another place
 	CHECK(std::memcmp(oa.data(), ox.data(), oa.size() * sizeof(float)) == 0);
 	double e2 = 0;

@@ -14,11 +14,13 @@ runs while it does). Prints each failure with its output; exits 1 if any test fa
 Options before the build directory: -j N (default: the CPU count), -R <regex> (tests to run).
 """
 import concurrent.futures
+from contextlib import nullcontext
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 
 
@@ -92,8 +94,15 @@ def main(argv):
         # code, without one exit code 0 does; a FAIL_REGULAR_EXPRESSION match fails; WILL_FAIL inverts
         i, cmd, cwd, env, props = test
         try:
-            r = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, errors="replace",
-                               timeout=1500)
+            # Virtual opens executable copies of the firmware and modules, and scans
+            # its temp directory for stale copies. Keep parallel Rosetta processes
+            # out of one another's directories, including their test store files.
+            virtual = name[i].startswith("virtual.")
+            with (tempfile.TemporaryDirectory(prefix="sv-", dir=env.get("TMPDIR")) if virtual else nullcontext()) as tmp:
+                if tmp is not None:
+                    env["TMPDIR"] = os.path.abspath(tmp)
+                r = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True,
+                                   errors="replace", timeout=1500)
         except subprocess.TimeoutExpired as e:
             return i, False, f"timed out\n{e.stdout or ''}{e.stderr or ''}"
         out = r.stdout + r.stderr

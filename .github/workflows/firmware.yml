@@ -161,7 +161,9 @@ jobs:
     # protocol transcripts, the API); the zip it makes is the one a tag publishes
     name: virtual board (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    # The Mac builds a universal library and runs the entire suite twice.
+    # A hosted run reached 1750/1761 on its second pass at the old 45-minute limit.
+    timeout-minutes: ${{ matrix.platform == 'macos-universal' && 75 || 45 }}
     strategy:
       fail-fast: false
       matrix:
