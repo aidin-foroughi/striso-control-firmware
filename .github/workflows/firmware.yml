@@ -170,7 +170,8 @@ jobs:
         include:
           - os: windows-2022
             platform: windows-x64
-          - os: macos-26
+          # Same Apple Silicon image as awva. The universal build still tests both slices.
+          - os: macos-15
             platform: macos-universal
     defaults:
       run:
