@@ -13,6 +13,7 @@ use std::process::Command;
 use striso::link::{Link, VirtualLink};
 use striso::{flash, modules, smoke, uf2};
 use striso_proto::Target;
+use striso_proto::uf2 as proto_uf2;
 use tempfile::TempDir;
 
 fn env_path(name: &str) -> Option<PathBuf> {
@@ -180,12 +181,12 @@ fn image(version: &str) -> Vec<u8> {
 			let t = format!("Firmware version: striso_control_{version}\r\n");
 			payload[..t.len()].copy_from_slice(t.as_bytes());
 		}
-		for w in [uf2::MAGIC0, uf2::MAGIC1, uf2::FLAG_FAMILY, uf2::APP_START + 256 * n, 256, n, 4, uf2::FAMILY] {
+		for w in [proto_uf2::MAGIC0, proto_uf2::MAGIC1, proto_uf2::FLAG_FAMILY, uf2::APP_START + 256 * n, 256, n, 4, proto_uf2::FAMILY] {
 			d.extend_from_slice(&w.to_le_bytes());
 		}
 		d.extend_from_slice(&payload);
 		d.resize(d.len() + 476 - 256, 0);
-		d.extend_from_slice(&uf2::MAGIC_END.to_le_bytes());
+		d.extend_from_slice(&proto_uf2::MAGIC_END.to_le_bytes());
 	}
 	d
 }

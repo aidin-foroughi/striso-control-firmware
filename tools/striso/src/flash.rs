@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use striso_proto::Target;
+use striso_proto::civil::stamp;
+use striso_proto::save_touch::write_backup;
 
 use crate::board::{self, SHORT};
 use crate::error::{Error, Result};
@@ -59,12 +61,6 @@ pub fn enter_bootloader(link: &mut dyn Link) -> Result<PathBuf> {
 	wait_for(link, Duration::from_secs(30), "UF2 bootloader drive", |l| l.drive().ok().flatten())
 }
 
-/// The local time as `yyyy-mm-dd_HHMMSS` (UTC where the OS gives no zone).
-pub fn stamp() -> String {
-	let c = striso_proto::civil::Civil::from_system_time(SystemTime::now());
-	format!("{:04}-{:02}-{:02}_{:02}{:02}{:02}", c.year, c.month, c.day, c.hour, c.minute, c.second)
-}
-
 /// Copies the drive (CURRENT.UF2: the whole flash, the devspec included; CONFIG.UF2, the info files)
 /// to `<backups>/<time>_<firmware>`, checks the copy, and writes its restorable parts:
 /// RESTORE_app_only.uf2, RESTORE_presets.uf2, RESTORE_settings_sector.uf2.
@@ -73,7 +69,7 @@ pub fn backup(drive: &Path, backups: &Path, out: &mut dyn std::io::Write) -> Res
 	let fw_text = std::fs::read(&info).map_err(Error::file(&info))?;
 	let fw_text = crate::link::latin1(&fw_text);
 	let fw = fw_text.rsplit(':').next().unwrap_or("").trim().to_string();
-	let dest = backups.join(format!("{}_{}", stamp(), sanitize(&fw)));
+	let dest = backups.join(format!("{}_{}", stamp(SystemTime::now()), sanitize(&fw)));
 	std::fs::create_dir_all(&dest).map_err(Error::file(&dest))?;
 	for e in std::fs::read_dir(drive).map_err(Error::file(drive))? {
 		let e = e.map_err(Error::file(drive))?;
@@ -199,9 +195,7 @@ pub fn save_touch(link: &mut dyn Link, folders: &Folders, out: &mut dyn std::io:
 	let data = uf2::config_uf2_from_reply(&link.command(b"c", Duration::from_secs(1)))?;
 	let drive = enter_bootloader(link)?;
 	let current = std::fs::read(drive.join("CONFIG.UF2")).map_err(Error::file(&drive.join("CONFIG.UF2")))?;
-	std::fs::create_dir_all(&folders.backups).map_err(Error::file(&folders.backups))?;
-	let bk = folders.backups.join(format!("config_{}.uf2", stamp()));
-	std::fs::write(&bk, &current).map_err(Error::file(&bk))?;
+	let bk = write_backup(&folders.backups, &current).map_err(Error::file(&folders.backups))?;
 	let _ = writeln!(
 		out,
 		"config: {} blocks from the board (the previous config backed up to {})",
@@ -241,8 +235,9 @@ pub fn save_touch(link: &mut dyn Link, folders: &Folders, out: &mut dyn std::io:
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use crate::uf2::CONFIG_START;
 	use crate::uf2::tests::block;
-	use crate::uf2::{CONFIG_START, FAMILY};
+	use striso_proto::uf2::FAMILY;
 
 	#[test]
 	fn a_backup_is_the_drive_and_its_parts() {

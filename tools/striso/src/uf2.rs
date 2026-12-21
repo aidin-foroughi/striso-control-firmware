@@ -4,19 +4,9 @@ use std::sync::LazyLock;
 
 use regex::bytes::Regex;
 pub use striso_proto::save_touch::{CONFIG_END, CONFIG_START};
+use striso_proto::uf2::{BLOCK, MAX_PAYLOAD, Refusal, check_blocks, header};
 
 use crate::error::{Error, Result};
-
-pub const MAGIC0: u32 = 0x0A32_4655;
-pub const MAGIC1: u32 = 0x9E5D_5157;
-pub const MAGIC_END: u32 = 0x0AB1_6F30;
-pub const FAMILY: u32 = 0xA21E_1295;
-/// The flags' "family id present" bit.
-pub const FLAG_FAMILY: u32 = 0x2000;
-/// The flags' "not main flash" bit (a block the bootloader skips).
-pub const FLAG_NOT_MAIN_FLASH: u32 = 0x0001;
-/// A block's payload room.
-pub const MAX_PAYLOAD: u32 = 476;
 
 /// The application: bank 1 from the app's start (ld/STM32H743xI_uf2.ld); below it the bootloader
 /// and the config, above it bank 2 (the preset store, the module slots, the devspec).
@@ -29,57 +19,31 @@ pub const PRESETS_END: u32 = 0x0814_0000;
 pub const SETTINGS_START: u32 = 0x081E_0000;
 pub const FLASH_END: u32 = 0x0820_0000;
 
-fn u32_at(d: &[u8], o: usize) -> u32 {
-	u32::from_le_bytes([d[o], d[o + 1], d[o + 2], d[o + 3]])
-}
-
-/// One block's header: (magic0, magic1, flags, address, size, number, count, family).
-fn header(d: &[u8], i: usize) -> [u32; 8] {
-	let o = i * 512;
-	std::array::from_fn(|k| u32_at(d, o + 4 * k))
-}
-
-/// Every block of a UF2 whole, as the bootloader takes them: the magics at both ends, the Striso
-/// family (its flag set), main flash, its number and the file's count (a file cut short or put
-/// together from two is refused), a payload that fits (of `size` bytes when given), and inside
-/// `lo..hi`. `what` names the file in the refusals ("" or "config ").
-fn check_blocks(data: &[u8], what: &str, lo: u32, hi: u32, size: Option<u32>) -> std::result::Result<(), String> {
-	if data.is_empty() || !data.len().is_multiple_of(512) {
-		return Err(format!("not a {what}UF2 file (its size is not a whole number of 512-byte blocks)"));
-	}
-	let total = (data.len() / 512) as u32;
-	for i in 0..total {
-		let [m0, m1, flags, addr, len, n, count, family] = header(data, i as usize);
-		let end = u32_at(data, i as usize * 512 + 508);
-		if (m0, m1, end) != (MAGIC0, MAGIC1, MAGIC_END) || flags & FLAG_FAMILY == 0 || family != FAMILY {
-			return Err(format!("{what}block {i} is not a Striso UF2 block"));
-		}
-		if flags & FLAG_NOT_MAIN_FLASH != 0 || len > MAX_PAYLOAD || size.is_some_and(|s| len != s) {
-			return Err(format!("{what}block {i} is not a main-flash block of the size it should be"));
-		}
-		if n != i || count != total {
-			return Err(format!("{what}block {i} is out of order (block {n} of {count}, in a file of {total})"));
-		}
-		if !(lo <= addr && u64::from(addr) + u64::from(len) <= u64::from(hi)) {
-			return Err(format!("{what}block {i} writes 0x{addr:08X}, outside 0x{lo:08X}-0x{hi:08X}"));
-		}
-	}
-	Ok(())
-}
-
 /// Refuses anything that is not a whole Striso app image confined to the app region (the
 /// bootloader, the config, bank 2: the preset store, the module slots and the devspec are never
 /// written).
 pub fn check_uf2(data: &[u8]) -> Result<()> {
-	check_blocks(data, "", APP_START, APP_END, None).map_err(|e| {
-		Error::Refused(if e.contains("outside") { e + " (the app region: bootloader/settings/preset store protection)" } else { e })
+	check_blocks(data, APP_START, APP_END, None).map_err(|r| {
+		let why = refusal_text(&r, "");
+		Error::Refused(if matches!(r, Refusal::Outside { .. }) {
+			why + " (the app region: bootloader/settings/preset store protection)"
+		} else {
+			why
+		})
 	})
+}
+
+/// striso-proto's refusal of a file `what` names, as the tool's Refused says it (without its own
+/// "REFUSED: ").
+fn refusal_text(r: &Refusal, what: &str) -> String {
+	let t = r.text(what);
+	t.strip_prefix("REFUSED: ").map_or(t.clone(), str::to_string)
 }
 
 /// The firmware version a UF2 carries (`striso_control_<...>_v<...>`, what the board reports).
 pub fn uf2_version(data: &[u8]) -> Option<String> {
 	static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"striso_control_([\x21-\x7e]+_v[\x21-\x7e]+)").expect("a regex"));
-	let payload: Vec<u8> = (0..data.len() / 512).flat_map(|i| data[i * 512 + 32..i * 512 + 288].iter().copied()).collect();
+	let payload: Vec<u8> = (0..data.len() / BLOCK).flat_map(|i| data[i * BLOCK + 32..i * BLOCK + 288].iter().copied()).collect();
 	RE.captures(&payload).map(|c| String::from_utf8_lossy(&c[1]).into_owned())
 }
 
@@ -87,12 +51,12 @@ pub fn uf2_version(data: &[u8]) -> Option<String> {
 pub fn flash_range(data: &[u8], lo: u32, hi: u32) -> Option<Vec<u8>> {
 	let mut out = vec![0u8; (hi - lo) as usize];
 	let mut have = vec![false; out.len()];
-	for i in 0..data.len() / 512 {
+	for i in 0..data.len() / BLOCK {
 		let [_, _, _, addr, size, ..] = header(data, i);
 		for k in 0..size.min(MAX_PAYLOAD) {
 			let a = addr.wrapping_add(k);
 			if (lo..hi).contains(&a) {
-				out[(a - lo) as usize] = data[i * 512 + 32 + k as usize];
+				out[(a - lo) as usize] = data[i * BLOCK + 32 + k as usize];
 				have[(a - lo) as usize] = true;
 			}
 		}
@@ -103,15 +67,16 @@ pub fn flash_range(data: &[u8], lo: u32, hi: u32) -> Option<Vec<u8>> {
 /// The blocks with `lo <= address < hi` that are not erased flash, renumbered into a UF2 of their
 /// own (a backup's parts, each restorable by itself).
 pub fn uf2_extract(data: &[u8], lo: u32, hi: u32) -> Vec<u8> {
-	let keep: Vec<&[u8]> = (0..data.len() / 512)
-		.map(|i| &data[i * 512..(i + 1) * 512])
-		.filter(|b| {
-			let (addr, size) = (u32_at(b, 12), u32_at(b, 16) as usize);
-			lo <= addr && addr < hi && b[32..(32 + size).min(512)].iter().any(|&x| x != 0xFF)
+	let keep: Vec<&[u8]> = (0..data.len() / BLOCK)
+		.filter(|&i| {
+			let [_, _, _, addr, size, ..] = header(data, i);
+			let b = &data[i * BLOCK..(i + 1) * BLOCK];
+			lo <= addr && addr < hi && b[32..(32 + size as usize).min(BLOCK)].iter().any(|&x| x != 0xFF)
 		})
+		.map(|i| &data[i * BLOCK..(i + 1) * BLOCK])
 		.collect();
 	let n = keep.len() as u32;
-	let mut out = Vec::with_capacity(keep.len() * 512);
+	let mut out = Vec::with_capacity(keep.len() * BLOCK);
 	for (k, b) in keep.iter().enumerate() {
 		out.extend_from_slice(&b[..20]);
 		out.extend_from_slice(&(k as u32).to_le_bytes());
@@ -121,13 +86,9 @@ pub fn uf2_extract(data: &[u8], lo: u32, hi: u32) -> Vec<u8> {
 	out
 }
 
-/// Refuses a config UF2 that is not whole Striso-family blocks of 256 bytes, in order, each inside
-/// the config sector (the board builds it, Stcc; this is the copier's own check before the drive).
-pub fn check_config_uf2(data: &[u8]) -> Result<()> {
-	check_blocks(data, "config ", CONFIG_START, CONFIG_END, Some(256)).map_err(Error::Refused)
-}
-
-/// The config UF2 of a Stcc reply (`c uf2 <bytes>`, hex lines, `c end`), checked.
+/// The config UF2 of a Stcc reply (`c uf2 <bytes>`, hex lines, `c end`), checked: striso-proto's
+/// reading, and its check (save_touch::check_config_uf2: whole Striso blocks of 256 bytes, in order,
+/// each inside the config sector), as Striso Live's Save to Striso.
 pub fn config_uf2_from_reply(reply: &str) -> Result<Vec<u8>> {
 	const STCC: &str = "Stcc (the board-built config)";
 	let lines: Vec<&str> = reply.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
@@ -137,19 +98,17 @@ pub fn config_uf2_from_reply(reply: &str) -> Result<Vec<u8>> {
 	if let Some(why) = lines[0].strip_prefix("c err") {
 		return Err(Error::board_refused(STCC, why.trim_start_matches(':').trim()));
 	}
-	// (striso-proto's reading and its check, as Striso Live's Save to Striso; then the copier's
-	// stricter check. Its error is text: its check's refusals are the ones that say so)
-	let data = striso_proto::save_touch::parse_config_reply(&lines).map_err(|e| match e.message.strip_prefix("REFUSED: ") {
-		Some(why) => Error::Refused(format!("config {why}")),
+	// (its error is text: its check's refusals are the ones that say so)
+	striso_proto::save_touch::parse_config_reply(&lines).map_err(|e| match e.message.strip_prefix("REFUSED: ") {
+		Some(why) => Error::Refused(why.to_string()),
 		None => Error::malformed(STCC, e.message),
-	})?;
-	check_config_uf2(&data)?;
-	Ok(data)
+	})
 }
 
 #[cfg(test)]
 pub mod tests {
 	use super::*;
+	use striso_proto::uf2::{FAMILY, FLAG_FAMILY, MAGIC_END, MAGIC0, MAGIC1};
 
 	/// A UF2 block at `addr` with `payload` (number `n` of `total`).
 	pub fn block(addr: u32, payload: &[u8], n: u32, total: u32, family: u32) -> Vec<u8> {

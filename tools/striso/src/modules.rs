@@ -18,7 +18,9 @@ use std::time::Duration;
 
 use awva_package as pkg;
 use regex::Regex;
-use striso_proto::modules::{ModuleLine, ModuleSlot, SlotState, crc32, module_install_head, parse_module_line, parse_module_slot};
+use striso_proto::modules::{
+	ModuleLine, ModuleSlot, SlotLimits, SlotState, crc32, module_install_head, parse_module_line, parse_module_slots,
+};
 use striso_proto::protocol::parse_voice_line;
 
 use crate::error::{Error, Result};
@@ -152,24 +154,17 @@ pub fn parse_package(data: Vec<u8>, tag: &str, path: &Path) -> Result<Package> {
 	})
 }
 
-/// Stco: the slot limits (its first line, in its order) and the slots.
-pub fn parse_slots(reply: &str) -> (Vec<(String, i64)>, BTreeMap<i32, ModuleSlot>) {
-	let mut limits = Vec::new();
-	let mut slots = BTreeMap::new();
-	for line in reply.lines() {
-		let line = line.trim();
-		if let Some(rest) = line.strip_prefix("slot limits ") {
-			let w: Vec<&str> = rest.split_whitespace().collect();
-			limits = w.chunks(2).filter(|c| c.len() == 2).filter_map(|c| Some((c[0].to_string(), c[1].parse().ok()?))).collect();
-		} else if let Some(s) = parse_module_slot(line) {
-			slots.insert(s.slot, s);
-		}
-	}
-	(limits, slots)
+/// Stco: the slot limits and the slots by number (striso-proto's ModuleSlots); None: no slot
+/// listing (a firmware without a module store).
+pub fn parse_slots(reply: &str) -> Option<(SlotLimits, BTreeMap<i32, ModuleSlot>)> {
+	let lines: Vec<&str> = reply.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+	let m = parse_module_slots(&lines)?;
+	Some((m.limits, m.slots.into_iter().map(|s| (s.slot, s)).collect()))
 }
 
-fn limit(limits: &[(String, i64)], name: &str) -> Option<i64> {
-	limits.iter().find(|(k, _)| k == name).map(|(_, v)| *v)
+/// The limits as Stco's first line says them.
+pub fn limits_text(l: &SlotLimits) -> String {
+	format!("hot {} stream {} bulk {} stack {} voices {} abi {} image {}", l.hot, l.stream, l.bulk, l.stack, l.voices, l.abi, l.image)
 }
 
 /// A loaded engine module as Stce lists it.
@@ -251,24 +246,24 @@ pub fn predict_slots<'a>(slots: &BTreeMap<i32, ModuleSlot>, pkgs: &'a [Package])
 }
 
 /// What in a package the board refuses (its slot limits, Stco's first line); empty if nothing.
-pub fn check_fits(p: &Package, limits: &[(String, i64)]) -> Vec<String> {
+pub fn check_fits(p: &Package, l: &SlotLimits) -> Vec<String> {
 	let mut why = Vec::new();
-	if let Some(a) = limit(limits, "abi")
-		&& i64::from(p.abi) != a
-	{
-		why.push(format!("ABI {}, the board's is {a}", p.abi));
+	if p.abi != l.abi {
+		why.push(format!("ABI {}, the board's is {}", p.abi, l.abi));
 	}
-	for (v, name) in [(p.image_size, "image"), (p.hot, "hot"), (p.stream, "stream"), (p.bulk, "bulk"), (p.stack, "stack")] {
-		if let Some(l) = limit(limits, name)
-			&& i64::from(v) > l
-		{
-			why.push(format!("{name} {v} over the board's {l}"));
+	for (v, name, max) in [
+		(p.image_size, "image", l.image),
+		(p.hot, "hot", l.hot),
+		(p.stream, "stream", l.stream),
+		(p.bulk, "bulk", l.bulk),
+		(p.stack, "stack", l.stack),
+	] {
+		if v > max {
+			why.push(format!("{name} {v} over the board's {max}"));
 		}
 	}
-	if let Some(n) = limit(limits, "voices")
-		&& i64::from(p.max_voices) < n
-	{
-		why.push(format!("{} voices, the board plays {n}", p.max_voices));
+	if i64::from(p.max_voices) < i64::from(l.voices) {
+		why.push(format!("{} voices, the board plays {}", p.max_voices, l.voices));
 	}
 	why
 }
@@ -377,7 +372,7 @@ pub fn install_one(link: &mut dyn Link, p: &Package, slot: Option<i32>, out: &mu
 		return Err(Error::Failed(format!("the board took slot {}, the plan said {k}", done.slot)));
 	}
 	// read back: the slot as the board lists it now (Stco inspects it: its header, record, image crc)
-	let (_, slots) = parse_slots(&link.command(b"o", Duration::from_secs(1)));
+	let slots = parse_slots(&link.command(b"o", Duration::from_secs(1))).map(|(_, s)| s).unwrap_or_default();
 	let s = slots.get(&done.slot);
 	let ok = s.is_some_and(|s| {
 		s.state == SlotState::Ok
@@ -405,7 +400,7 @@ pub fn install_one(link: &mut dyn Link, p: &Package, slot: Option<i32>, out: &mu
 /// entries) and in the voice list (Stcv). The problems (empty when none).
 pub fn verify_installed(link: &mut dyn Link, pkgs: &[Package], out: &mut dyn std::io::Write) -> Vec<String> {
 	let mut bad = Vec::new();
-	let (_, slots) = parse_slots(&link.command(b"o", Duration::from_secs(1)));
+	let slots = parse_slots(&link.command(b"o", Duration::from_secs(1))).map(|(_, s)| s).unwrap_or_default();
 	let (engines, errs) = parse_engines(&link.command(b"e", Duration::from_secs(1)));
 	let voices: Vec<_> = link.command(b"v", Duration::from_secs(1)).lines().filter_map(parse_voice_line).collect();
 	for p in pkgs {
@@ -524,11 +519,10 @@ pub fn install_modules(o: &InstallOptions, link: &mut dyn FnMut() -> Result<Box<
 		let _ = writeln!(out, "verified: {} engines installed, loaded and in the voice list", pkgs.len());
 		return Ok(());
 	}
-	let (limits, slots) = parse_slots(&link.command(b"o", Duration::from_secs(1)));
-	if limits.is_empty() {
+	let Some((limits, slots)) = parse_slots(&link.command(b"o", Duration::from_secs(1))) else {
 		return Err(Error::Refused("nothing written: the board doesn't list module slots (Stco): its firmware has no module store".into()));
-	}
-	let _ = writeln!(out, "slot limits: {}", limits.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(" "));
+	};
+	let _ = writeln!(out, "slot limits: {}", limits_text(&limits));
 	// the image: strisy built in, every other engine a module (an engine in the voice list that no
 	// slot gives is built in)
 	let from_slots: Vec<String> = parse_engines(&link.command(b"e", Duration::from_secs(1))).0.into_iter().map(|e| e.id).collect();
@@ -638,12 +632,11 @@ pub fn install_modules(o: &InstallOptions, link: &mut dyn FnMut() -> Result<Box<
 
 /// slots: the board's module slots (Stco) and the engines loaded from them (Stce), read only.
 pub fn show_slots(link: &mut dyn Link, out: &mut dyn std::io::Write) -> Result<()> {
-	let (limits, slots) = parse_slots(&link.command(b"o", Duration::from_secs(1)));
-	if limits.is_empty() && slots.is_empty() {
+	let Some((limits, slots)) = parse_slots(&link.command(b"o", Duration::from_secs(1))) else {
 		return Err(Error::no_reply("Stco (the module slots: a firmware without a module store has none)"));
-	}
+	};
 	let (engines, errs) = parse_engines(&link.command(b"e", Duration::from_secs(1)));
-	let _ = writeln!(out, "slot limits: {}", limits.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(" "));
+	let _ = writeln!(out, "slot limits: {}", limits_text(&limits));
 	for (k, s) in &slots {
 		let loaded = engines
 			.iter()
@@ -696,7 +689,8 @@ pub mod tests {
 
 	/// A board's CURRENT.UF2: the app's version, and all of bank 2 with the devspec's UID (words 0..2).
 	fn current_uf2(version: &str, uid: [u32; 3]) -> Vec<u8> {
-		use crate::uf2::{APP_START, FAMILY, FLASH_END, PRESETS_START, SETTINGS_START};
+		use crate::uf2::{APP_START, FLASH_END, PRESETS_START, SETTINGS_START};
+		use striso_proto::uf2::FAMILY;
 		let n = 1 + (FLASH_END - PRESETS_START) / 256;
 		let mut out = crate::uf2::tests::block(APP_START, format!("striso_control_{version}\r\n").as_bytes(), 0, n, FAMILY);
 		for (i, a) in (PRESETS_START..FLASH_END).step_by(256).enumerate() {
@@ -971,7 +965,7 @@ pub mod tests {
 		refused_with(current_uf2("Striso_v2.2.4-strisy-dirty", [1, 2, 3]), "the board runs Striso_v2.2.4-strisy");
 		// the version alone (the release image, the build's UF2): not this board's bank 2
 		refused_with(
-			crate::uf2::tests::block(crate::uf2::APP_START, b"striso_control_Striso_v2.2.4-strisy\r\n", 0, 1, crate::uf2::FAMILY),
+			crate::uf2::tests::block(crate::uf2::APP_START, b"striso_control_Striso_v2.2.4-strisy\r\n", 0, 1, striso_proto::uf2::FAMILY),
 			"doesn't hold all of bank 2",
 		);
 		// another board's CURRENT.UF2
@@ -1143,8 +1137,9 @@ pub mod tests {
 	#[test]
 	fn the_plan_is_the_boards_pick() {
 		let (_, slots) = parse_slots(
-			"slot limits abi 8 image 43360\r\nslot 0 va 1 8 100 ok\r\nslot 1 partial\r\nslot 2 modal 1 8 100 disabled: faulted (pc 0x1, cfsr 0x2)\r\nslot 3 empty\r\nslot end\r\n",
-		);
+			"slot limits hot 24576 stream 102400 bulk 163840 stack 3072 voices 10 abi 8 image 43360\r\nslot 0 va 1 8 100 ok\r\nslot 1 partial\r\nslot 2 modal 1 8 100 disabled: faulted (pc 0x1, cfsr 0x2)\r\nslot 3 empty\r\nslot end\r\n",
+		)
+		.unwrap();
 		let pkgs: Vec<Package> = ["modal", "bowed", "wind", "va", "ep"]
 			.iter()
 			.map(|i| parse_package(make_package(i, "2", 8, 100, BOARD_TAG), BOARD_TAG, Path::new(i)).unwrap())
