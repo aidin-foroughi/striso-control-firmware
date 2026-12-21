@@ -132,6 +132,9 @@ bool load(Module& m) {
 	}
 	m.file = copies_dir() / ("fw_" + std::to_string(pid()) + "_" + std::to_string(++counter) + src.extension().string());
 	std::error_code ec;
+	// (a copy left at the name by a process gone, its pid reused, is removed, never written over in
+	// place: macOS kills a process that maps a library rewritten under the same file; module_image_host.cpp)
+	fs::remove(m.file, ec);
 	fs::copy_file(src, m.file, fs::copy_options::overwrite_existing, ec);
 	if (ec) {
 		last_error = "striso_virtual: cannot copy " + src.string() + " to " + m.file.string() + ": " + ec.message();

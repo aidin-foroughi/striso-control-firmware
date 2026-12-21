@@ -20,6 +20,7 @@
 #include <windows.h>
 #else
 #include <dlfcn.h>
+#include <unistd.h>
 #endif
 
 #include "ch.h"
@@ -85,10 +86,21 @@ std::filesystem::path slot_file(int slot, uint32_t size) {
 #else
 	const char* ext = ".so";
 #endif
-	// (unique per loaded copy of the board's code, and per load)
-	const fs::path p = dir / ("module_" + std::to_string(reinterpret_cast<uintptr_t>(&n)) + "_" + std::to_string(slot) + "_" + std::to_string(++n) + ext);
+#if defined(_WIN32)
+	const unsigned long process = GetCurrentProcessId();
+#else
+	const unsigned long process = static_cast<unsigned long>(getpid());
+#endif
+	// Unique per process, per loaded copy of the board's code and per load. (The copy's address
+	// alone was not unique across processes: two at once, under ctest -j, could pick the same name
+	// and one rewrote the library the other had mapped, in place. On macOS that killed the other
+	// process, or under Rosetta gave a render low bits apart: a different test each run.) A file
+	// left at the name by a process gone (its pid reused) is removed first, never written over in
+	// place: the new image is a new file.
+	const fs::path p = dir / ("module_" + std::to_string(process) + "_" + std::to_string(reinterpret_cast<uintptr_t>(&n)) + "_" + std::to_string(slot) + "_" + std::to_string(++n) + ext);
 	std::vector<uint8_t> bytes(size);
 	if (!modules::storage().read(slot, 0, bytes.data(), size)) return {};
+	remove_file(p);
 	FILE* f = std::fopen(p.string().c_str(), "wb");
 	if (!f) return {};
 	const bool ok = std::fwrite(bytes.data(), 1, size, f) == size;
