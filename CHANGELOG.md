@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased: the expressive synth fork (aidin-foroughi/striso-control-firmware)
+
+The fork's changes since upstream v2.2.4 (the README's "What this fork adds" has them in detail).
+
+## Added
+- Engine modules: awva's engines (va, modal, bowed, wind, ep, brass, accordion, clarinet, reed,
+  sine) installed into 15 flash slots in bank 2 (`striso install-modules`; a release's
+  `striso_modules_<version>.zip`), next to the built-in strisy. A module that faults is disabled,
+  never run in a loop; safe boot (octave down at power on) loads none.
+- strisy: the original sound, rewritten in C++ (about 5x less CPU).
+- A class-compliant USB Audio Class 2.0 sound card, "Striso Synth" (48 kHz, 24 or 16 bit).
+- MIDI 2.0: USB MIDI 2.0 (alt setting 1), the `midi2` MIDI mode, MIDI 2.0 in.
+- Live control over the USB console: every synth and effect parameter, the touch sensitivity and
+  per-key factors, read and set while playing, saved to the board; voice keys; sound presets.
+- The virtual board (striso_virtual): the firmware's logic as a PC library, for Striso Live and
+  the tests.
+- The board tool (`tools/striso`): guarded flash, backup, module install, diagnostics.
+
+## Fixed
+- The motion sensor's I2C bus recovers after a reboot; the key stream saturates instead of wrapping;
+  the system reset no longer drops into the bootloader by accident; a hardware watchdog restarts a
+  hung board; every thread's stack has an MPU guard.
+
+## Changed
+- Built with CMake (`tools/build.sh` in Docker, or the CMake presets); the Makefile is a thin
+  wrapper with no flash targets (`striso flash` flashes).
+
 ## v2.2.4 - 2026-01-01
 
 Bugfix release.
