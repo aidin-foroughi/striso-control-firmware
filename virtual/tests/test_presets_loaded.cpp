@@ -1,11 +1,14 @@
 // The sound presets of a loaded engine (a package's, installed into a slot): the same commands,
-// the same store, the engine reached through its component (load_preset, save_preset; a factory
-// preset's text from a fresh instance of it). modal2 (fixtures/nsc_renamed.cpp) is the modal engine's
+// the same store, the engine reached through its component (load_preset, save_preset). A factory
+// preset has no text, as on the board (its file stays in the package): these tests upload the
+// engine's preset files. modal2 (fixtures/nsc_renamed.cpp) is the modal engine's
 // component under its own id, installed next to modal's own package, so the two compare.
 // With STRISO_SAX_PACKAGE set (the sax's engine package, a .awvapkg file), the same for the sax.
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -57,6 +60,22 @@ uint16_t id_of(vt::Board& b, const std::string& engine, const std::string& title
 	return 0;
 }
 
+// modal's factory preset file titled `title`, as `engine`'s (modal2: modal's component under its own id)
+std::string factory_file(const std::string& engine, const std::string& title) {
+	for (const auto& f : std::filesystem::directory_iterator(std::filesystem::path(AWVA_PRESETS_DIR) / "modal")) {
+		std::ifstream in(f.path(), std::ios::binary);
+		std::stringstream ss;
+		ss << in.rdbuf();
+		std::string t = ss.str();
+		if (t.find("\"title\": \"" + title + "\"") == std::string::npos) continue;
+		const std::string id = R"("id": "modal",)";
+		REQUIRE(t.find(id) != std::string::npos);
+		return t.replace(t.find(id), id.size(), R"("id": ")" + engine + "\",");
+	}
+	FAIL("no modal preset " << title);
+	return {};
+}
+
 // a preset's text (Stcj), as it was stored or made
 std::string text_of(vt::Board& b, uint16_t id) {
 	const std::vector<std::string> l = lines(b.cmd("j" + le16(id), 200));
@@ -104,7 +123,7 @@ std::string replace(std::string s, const std::string& a, const std::string& b) {
 
 } // namespace
 
-TEST_CASE("presets of a loaded engine: listed from its descriptor, its texts from the component") {
+TEST_CASE("presets of a loaded engine: listed from its descriptor, a factory preset without text as on the board") {
 	const test_packages::Store st{"modal", "modal2"};
 	vt::Board b = loaded(st);
 	// modal2's factory presets after modal's (its slot after modal's), as modal's
@@ -112,13 +131,9 @@ TEST_CASE("presets of a loaded engine: listed from its descriptor, its texts fro
 		CAPTURE(t);
 		CHECK(id_of(b, "modal", t) != 0);
 		CHECK(id_of(b, "modal2", t) == id_of(b, "modal", t) + 256);
+		const uint16_t id = id_of(b, "modal2", t);
+		CHECK(lines(b.cmd("j" + le16(id))) == std::vector<std::string>{"j err no text " + std::to_string(id)});
 	}
-	// a factory text: the component's own at that preset, modal's values
-	const std::string m2 = text_of(b, id_of(b, "modal2", "marimba"));
-	const std::string m = text_of(b, id_of(b, "modal", "marimba"));
-	CHECK(m2.find("\"id\": \"modal2\"") != std::string::npos);
-	CHECK(m2.find("\"title\": \"marimba\"") != std::string::npos);
-	CHECK(m2.substr(m2.find("\"params\"")) == m.substr(m.find("\"params\"")));
 }
 
 TEST_CASE("presets of a loaded engine: opened, saved, loaded back, bit for bit as through the component") {
@@ -126,8 +141,8 @@ TEST_CASE("presets of a loaded engine: opened, saved, loaded back, bit for bit a
 	vt::Board b = loaded(st);
 	const uint16_t fid = id_of(b, "modal2", "kalimba");
 	REQUIRE(fid != 0);
-	// the factory text installed and opened: the factory voice, values and sound
-	const std::string text = text_of(b, fid);
+	// the factory file installed and opened: the factory voice, values and sound
+	const std::string text = factory_file("modal2", "kalimba");
 	REQUIRE(lines(b.send(upload(1, text), vt::kUploadMs)) == std::vector<std::string>{"F ok 1"});
 	const std::vector<std::string> o = lines(b.cmd("O" + le16(1), 60));
 	REQUIRE(o.size() == 1);
@@ -159,7 +174,7 @@ TEST_CASE("presets of a loaded engine: opened, saved, loaded back, bit for bit a
 TEST_CASE("presets of a loaded engine: another version's preset by name, the report as for a compiled-in one") {
 	const test_packages::Store st{"modal", "modal2"};
 	vt::Board b = loaded(st);
-	std::string t = text_of(b, id_of(b, "modal2", "bell"));
+	std::string t = factory_file("modal2", "bell");
 	t = replace(t, "\"level\": ", "\"retired\": 1,\n    \"level\": ");
 	t = replace(t, "\"decay\": 1", "\"decay\": 99");
 	REQUIRE(lines(b.send(upload(1, t), vt::kUploadMs)) == std::vector<std::string>{"F ok 1"});
@@ -175,7 +190,7 @@ TEST_CASE("presets keep their heroes: a preset's own heroes on StcH and in a sav
 	vt::Board b = loaded(st);
 	for (const char* engine : {"modal", "modal2"}) {
 		CAPTURE(engine);
-		std::string t = text_of(b, id_of(b, engine, "vibraphone"));
+		std::string t = factory_file(engine, "vibraphone");
 		const size_t h = t.find("\"heroes\": [");
 		REQUIRE(h != std::string::npos);
 		t.replace(h, t.find(']', h) + 1 - h, R"("heroes": ["decay", "hard", "rub"])");
@@ -192,7 +207,7 @@ TEST_CASE("presets keep their heroes: a preset's own heroes on StcH and in a sav
 	}
 }
 
-TEST_CASE("presets of the sax package (STRISO_SAX_PACKAGE): listed, its texts, opened exact") {
+TEST_CASE("presets of the sax package (STRISO_SAX_PACKAGE): listed, opened, no text") {
 	const char* pkg = std::getenv("STRISO_SAX_PACKAGE");
 	if (pkg == nullptr || *pkg == 0) {
 		MESSAGE("STRISO_SAX_PACKAGE not set: skipped");
@@ -204,15 +219,7 @@ TEST_CASE("presets of the sax package (STRISO_SAX_PACKAGE): listed, its texts, o
 		CAPTURE(t);
 		const uint16_t fid = id_of(b, "sax", t);
 		REQUIRE(fid != 0);
-		const std::string text = text_of(b, fid);
-		CHECK(text.find("\"id\": \"sax\"") != std::string::npos);
-		const std::vector<std::string> w = lines(b.send(upload(1, text), vt::kUploadMs));
-		REQUIRE(w.size() == 1);
-		REQUIRE(w[0].rfind("F ok ", 0) == 0);
-		const uint16_t id = static_cast<uint16_t>(std::atoi(w[0].c_str() + 5));
-		CHECK(lines(b.cmd("O" + le16(id), 60)).at(0).find(" exact") != std::string::npos);
-		const std::vector<std::string> mine = values(b);
-		REQUIRE(lines(b.cmd("O" + le16(fid), 60)).size() == 1);
-		CHECK(values(b) == mine);
+		CHECK(lines(b.cmd("j" + le16(fid))) == std::vector<std::string>{"j err no text " + std::to_string(fid)});
+		CHECK(lines(b.cmd("O" + le16(fid), 60)).at(0).rfind("O ok " + std::to_string(fid) + " voice ", 0) == 0);
 	}
 }

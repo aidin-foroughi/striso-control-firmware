@@ -160,25 +160,9 @@ void close_image(int slot) {
 	im = Image{};
 }
 
-// a loaded module's factory preset: a fresh instance of its own (the PC's heap), at the preset,
-// saved under the preset's name
-const char* factory_text(int slot, int preset) {
-	static char text[8192];
-	const nsc_component* c = image(slot).c;
-	if (c == nullptr || preset < 0 || preset >= c->desc->num_presets) return nullptr;
-	nsc_instance in{};
-	if (nsc_instance_new(c, &in) != 0) return nullptr;
-	uint32_t n = 0;
-	const nsc_config cfg = {48000, 0, 1};
-	running_enter(slot); // (its code, on this thread)
-	if (c->init(in.state, in.stream, in.bulk, &cfg) == 0) {
-		c->set_preset(in.state, preset);
-		n = c->save_preset(in.state, c->desc->presets[preset].name, text, sizeof text);
-	}
-	running_leave();
-	nsc_instance_free(&in);
-	return n > 0 ? text : nullptr;
-}
+// as the board's (src/synth/module_image.cpp): a module's preset files stay in its package, so its
+// factory presets have no text here either ("j err no text")
+const char* factory_text(int /*slot*/, int /*preset*/) { return nullptr; }
 
 // --- a module's fault (module_fault.hpp) ---------------------------------------------------------
 
