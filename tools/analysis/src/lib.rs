@@ -31,10 +31,22 @@ fn take_flag(args: &mut Vec<String>, name: &str) -> bool {
 	args.len() != n
 }
 
-/// A render's WAV copy: the same name with .wav for its extension (never the render itself).
+/// A render's WAV copy: the same name with .wav for its extension (never the render itself: an
+/// extension .wav in any case is refused, as the file systems that ignore case would overwrite it).
 fn wav_beside(p: &Path) -> Result<PathBuf, String> {
-	let w = p.with_extension("wav");
-	if w == p { Err(format!("{}: is a .wav already (--wav writes the renders' .wav copies)", p.display())) } else { Ok(w) }
+	if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("wav")) {
+		return Err(format!("{}: is a .wav already (--wav writes the renders' .wav copies)", p.display()));
+	}
+	Ok(p.with_extension("wav"))
+}
+
+/// The two renders' WAV copies, refused when they would be one file (a.f32 and a.raw).
+fn wavs_beside(r: &Path, t: &Path) -> Result<[PathBuf; 2], String> {
+	let (a, b) = (wav_beside(r)?, wav_beside(t)?);
+	if a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy()) {
+		return Err(format!("{} and {}: both copies would be {}", r.display(), t.display(), a.display()));
+	}
+	Ok([a, b])
 }
 
 /// Runs a command line (without the program's name), its report to `out`. Ok: the exit status
@@ -53,15 +65,16 @@ pub fn run(argv: &[String], out: &mut dyn std::io::Write) -> Result<i32, String>
 		("compare", a) => {
 			let (wav, perceptual) = (take_flag(a, "--wav"), take_flag(a, "--perceptual"));
 			let [r, t] = &a[..] else { return Err("compare <ref.f32> <test.f32> [--wav] [--perceptual]".into()) };
+			let wavs = if wav { Some(wavs_beside(Path::new(r), Path::new(t))?) } else { None }; // (before reading)
 			let (refr, test) = (audio::load_f32(&path(r))?, audio::load_f32(&path(t))?);
 			let (report, problems) = compare::compare(&refr, &test, perceptual);
 			lines = report;
 			status = i32::from(problems > 0);
-			if wav {
+			if let Some([wr, wt]) = wavs {
 				let n = refr.len().min(test.len());
 				// scaled as the board plays them at its usual volume: (63/127)^2 ~ 0.25
-				for (p, x) in [(r, &refr), (t, &test)] {
-					audio::write_wav16(&wav_beside(Path::new(p))?, &x[..n], 0.25)?;
+				for (p, x) in [(wr, &refr), (wt, &test)] {
+					audio::write_wav16(&p, &x[..n], 0.25)?;
 				}
 			}
 		}
@@ -88,5 +101,8 @@ mod tests {
 		assert_eq!(wav_beside(Path::new("out.f32s/ref.f32")).unwrap(), Path::new("out.f32s/ref.wav")); // (before: out.wavs/ref.wav)
 		assert_eq!(wav_beside(Path::new("ref.raw")).unwrap(), Path::new("ref.wav")); // (before: ref.raw, overwritten)
 		assert!(wav_beside(Path::new("ref.wav")).is_err());
+		assert!(wav_beside(Path::new("ref.WAV")).is_err()); // (before: ref.wav, the render itself where case is ignored)
+		assert!(wavs_beside(Path::new("a.f32"), Path::new("a.raw")).is_err()); // (before: a.wav written twice)
+		assert!(wavs_beside(Path::new("a.f32"), Path::new("b.f32")).is_ok());
 	}
 }

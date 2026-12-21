@@ -41,7 +41,7 @@ pub fn compare(refr: &[f64], test: &[f64], perceptual: bool) -> (Vec<String>, us
 	} else if lengths.is_none() {
 		out.push("bit-identical".into());
 	} else {
-		out.push(format!("the first {n} samples bit-identical"));
+		out.push(format!("the first {n} samples the same, bit for bit"));
 	}
 	let mut problems = usize::from(lengths.is_some());
 	out.extend(lengths);
