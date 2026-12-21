@@ -75,7 +75,7 @@ fn reads_the_board() {
 	let mut link = VirtualLink::new(&lib, Some(&store)).unwrap();
 	let r = striso::board::select_voice(&mut link, "1").unwrap();
 	assert!(r.starts_with("voice 1 "), "{r}");
-	assert!(striso::board::voices(&mut link).iter().any(|v| v.index == 1 && v.current));
+	assert!(striso::board::voices(&mut link).unwrap().iter().any(|v| v.index == 1 && v.current));
 	let r = striso::board::select_voice(&mut link, "nothing-like-it").unwrap_err();
 	assert!(matches!(r, striso::Error::Usage(_)) && r.to_string().contains("matches nothing"), "{r}");
 	let (_, touch) = striso::board::params(&mut link, Target::Touch);
@@ -115,7 +115,7 @@ fn installs_modules_and_verifies_them() {
 	let st = s(&store);
 	let order = ["--order", "va,modal,sine"];
 	let dry = run(&[&["--virtual", l, "install-modules", dir, "--dry-run"][..], &order].concat()).unwrap();
-	assert!(dry.contains("plan on an empty board: slot 0: va, slot 1: modal, slot 2: sine"), "{dry}");
+	assert!(dry.contains("to install, in this order: va, modal, sine"), "{dry}");
 	// nothing written without --yes
 	let r = run(&[&["--virtual", l, "--store", st, "install-modules", dir][..], &order].concat()).unwrap_err();
 	assert!(r.starts_with("REFUSED: nothing written: run again with --yes"), "{r}");
@@ -127,7 +127,7 @@ fn installs_modules_and_verifies_them() {
 	assert!(r.contains("verified: 3 engines installed, loaded and in the voice list"), "{r}");
 	// again: each into the slot it has
 	let r = run(&[&["--virtual", l, "--store", st, "install-modules", dir, "--yes"][..], &order].concat()).unwrap();
-	assert!(r.contains("(replaces it)") && r.contains("installed 3"), "{r}");
+	assert!(r.contains("slot  0: va ") && r.contains("slot  2: sine ") && r.contains("installed 3"), "{r}");
 	let slots = run(&["--virtual", l, "--store", st, "slots"]).unwrap();
 	assert!(slots.contains("slot  3: empty"), "{slots}");
 	// the board's own image is refused for the virtual board: no image for this computer

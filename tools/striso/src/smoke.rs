@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use regex::Regex;
-use striso_proto::protocol::{parse_load, parse_voice_line, select_voice_command};
+use striso_proto::protocol::{parse_load, select_voice_command};
 
 use crate::board::SHORT;
 use crate::error::{Error, Result};
@@ -88,9 +88,9 @@ fn w(n: i32) -> Vec<u8> {
 	select_voice_command(n).map(|c| c[3..].to_vec()).unwrap_or_default()
 }
 
-/// (index, name, current) of every voice entry (Stcv).
-fn voices(link: &mut dyn Link) -> Vec<(i32, String, bool)> {
-	link.command(b"v", SHORT).lines().filter_map(parse_voice_line).map(|v| (v.index, v.name, v.current)).collect()
+/// (index, name, current) of every voice entry (Stcv); Err: why there is no list.
+fn voices(link: &mut dyn Link) -> std::result::Result<Vec<(i32, String, bool)>, String> {
+	crate::board::voices(link).map(|vs| vs.into_iter().map(|v| (v.index, v.name, v.current)).collect()).map_err(|e| e.to_string())
 }
 
 /// The smoke test: by default it only reads the board's state and leaves it as it found it.
@@ -157,9 +157,12 @@ impl<'a> Smoke<'a> {
 	/// StcW to the next voice entry, its reply and StcY's voice; then StcW back, and 'v' marks it
 	/// current again.
 	pub fn voice_w(&mut self) -> bool {
-		let vs = voices(self.link);
+		let vs = match voices(self.link) {
+			Ok(vs) => vs,
+			Err(e) => return self.result(false, "voice W", &format!("the voice list ('v'): {e}")),
+		};
 		let Some(here) = vs.iter().find(|v| v.2).map(|v| v.0) else {
-			return self.result(false, "voice W", "no voice list ('v'), or none marked current");
+			return self.result(false, "voice W", "no voice marked current in the voice list ('v')");
 		};
 		let pos = vs.iter().position(|v| v.0 == here).unwrap_or(0);
 		let there = vs[(pos + 1) % vs.len()].0;
@@ -170,7 +173,10 @@ impl<'a> Smoke<'a> {
 		let mut ok = r.starts_with(&format!("voice {there} ")) && self.link.command(b"Y", SHORT).contains(&format!(" voice={there} "));
 		let back = self.link.command(&w(here), SHORT).trim().to_string();
 		ok = ok && back.starts_with(&format!("voice {here} "));
-		let now: Vec<i32> = voices(self.link).iter().filter(|v| v.2).map(|v| v.0).collect();
+		let now: Vec<i32> = match voices(self.link) {
+			Ok(vs) => vs.iter().filter(|v| v.2).map(|v| v.0).collect(),
+			Err(e) => return self.result(false, "voice W", &format!("back to {here}, the voice list ('v'): {e}")),
+		};
 		ok = ok && now == [here];
 		self.result(ok, "voice W", &format!("{there}: \"{r}\", back to {here}: \"{back}\", current now {now:?}"))
 	}
@@ -191,9 +197,12 @@ impl<'a> Smoke<'a> {
 	/// Steps every voice entry with StcW and reads the synth's load since the switch (StcL: its peak
 	/// block, which contains the switch); then back to the voice it had. Plays nothing.
 	pub fn switch_all(&mut self, settle: Duration) -> bool {
-		let vs = voices(self.link);
+		let vs = match voices(self.link) {
+			Ok(vs) => vs,
+			Err(e) => return self.result(false, "switch all", &format!("the voice list ('v'): {e}")),
+		};
 		let Some(cur) = vs.iter().find(|v| v.2).map(|v| v.0) else {
-			return self.result(false, "switch all", "no voice list ('v'), or none marked current");
+			return self.result(false, "switch all", "no voice marked current in the voice list ('v')");
 		};
 		let (mut worst, mut over, mut budget) = ((-1i64, String::new()), Vec::new(), 0i64);
 		for (n, name, _) in &vs {
@@ -288,7 +297,11 @@ mod tests {
 				b"Y" => format!("Y 1 voice={} midi=mpe ch=2 voices=10\r\n", self.voice),
 				b"X" => self.layout.clone(),
 				b"H" => format!("H {} cut_base res | rvmix dlmix\r\n", self.voice),
-				b"v" => NAMES.iter().enumerate().map(|(n, s)| format!("{} {n} {s}\r\n", if n == self.voice { '*' } else { ' ' })).collect(),
+				b"v" => {
+					let list: String =
+						NAMES.iter().enumerate().map(|(n, s)| format!("{} {n} {s}\r\n", if n == self.voice { '*' } else { ' ' })).collect();
+					list + "v end\r\n"
+				}
 				[b'W', lo, hi] => {
 					if !self.has_w {
 						return String::new();

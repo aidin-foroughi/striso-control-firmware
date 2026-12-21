@@ -9,7 +9,8 @@
 # contracts a multiply-add, so the board's arithmetic is the PC's: awva's golden.<engine>.default).
 # Included by tools/target_render/CMakeLists.txt (preset firmware). strisy is not a module: it
 # stays compiled into the firmware.
-#   nsc_module_<v>         build/firmware/modules/<v>.elf, <v>.nscm (the board image), <v>.awvapkg
+#   nsc_module_<v>         build/firmware/modules/<v>.elf, <v>.nscm (the board image), <v>.awvapkg;
+#                          the folder's order.txt (cmake/factory.cmake's list: the install's order)
 #   target_render_module   the QEMU installer, loader and renderer
 #   target_modules         all of them (also part of target_renders)
 
@@ -65,6 +66,10 @@ if(AWVA_RUST_ENGINES)
     list(APPEND _module_engines ${v})
   endforeach()
 endif()
+# the install's order beside the packages (striso install-modules <this folder> reads it): the
+# factory list's (cmake/factory.cmake, included by the top CMakeLists.txt)
+list(JOIN STRISO_FACTORY_MODULES "\n" _order)
+file(CONFIGURE OUTPUT "${_mout}/order.txt" CONTENT "${_order}\n" @ONLY)
 
 # the test modules that fault (tests/fault_module/fault_module.c, C: a module's rules as the Rust
 # ones, module.ld): fault_init, fault_first, fault_later, fault_hang, fault_stack (FAULT_AT 0..4), for

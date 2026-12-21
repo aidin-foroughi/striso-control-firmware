@@ -1,8 +1,9 @@
 //! The board's console (interface 2, bulk 0x02 / 0x82), on USB (striso-usb, nusb) or on the
 //! virtual board (striso-virtual: the firmware compiled for this computer), behind one [`Link`].
 //!
-//! A command is "Stc" and its bytes; its reply is what the board sends until it goes quiet. On the
-//! virtual board the tool runs the board's time itself: its waits ([`Link::sleep`], a read's
+//! A command is "Stc" and its bytes. A list's reply ends with its end line (the voice list's
+//! "v end", the slots' "slot end", the engines' "e end": [`Link::list`]), and one without it is an
+//! error; any other reply is what the board sends until it goes quiet. On the virtual board the tool runs the board's time itself: its waits ([`Link::sleep`], a read's
 //! timeout) are the board's time, not the wall clock's.
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -64,6 +65,27 @@ pub trait Link {
 			return String::new();
 		}
 		self.read_quiet(wait)
+	}
+
+	/// "Stc" + `cmd`, a list whose last line is `end`: its lines up to that one. Err when `end`
+	/// doesn't come within `timeout` (a list cut short is never read as the whole list).
+	fn list(&mut self, cmd: &[u8], end: &str, timeout: Duration) -> Result<String> {
+		let asked = format!("Stc{}", latin1(cmd));
+		let mut c = b"Stc".to_vec();
+		c.extend_from_slice(cmd);
+		self.write(&c)?;
+		let (mut text, deadline) = (String::new(), self.clock() + timeout);
+		while self.clock() < deadline {
+			text += &latin1(&self.read(Duration::from_millis(50)));
+			if let Some(i) = text.split_inclusive('\n').position(|l| l.trim() == end) {
+				return Ok(text.split_inclusive('\n').take(i + 1).collect());
+			}
+		}
+		Err(if text.trim().is_empty() {
+			Error::no_reply(asked)
+		} else {
+			Error::malformed(asked, format!("cut short, no {end:?} line: {:?}", text.trim()))
+		})
 	}
 
 	/// What comes until the board is quiet for `wait` (at most `wait` + 3 s).
@@ -199,9 +221,7 @@ impl Link for UsbLink {
 	}
 
 	fn present(&mut self) -> Result<bool> {
-		striso_usb::probe_blocking()
-			.map(|p| p.present)
-			.map_err(|e| Error::Link(UsbError::new(UsbErrorCode::Other, e)))
+		striso_usb::probe_blocking().map(|p| p.present).map_err(|e| Error::Link(UsbError::new(UsbErrorCode::Other, e)))
 	}
 
 	fn drive(&mut self) -> Result<Option<PathBuf>> {
@@ -261,11 +281,9 @@ impl VirtualLink {
 
 	fn boot(&mut self) -> Result<()> {
 		self.board = None; // (the old board is gone before the new one opens its store)
-		let o = BoardOptions {
-			module_store: self.store.as_ref().map(|s| s.to_string_lossy().into_owned()),
-			..BoardOptions::default()
-		};
-		let b = VirtualBoard::new(&self.lib.to_string_lossy(), o).map_err(|e| UsbError::new(UsbErrorCode::Other, format!("the virtual board didn't boot: {e}")))?;
+		let o = BoardOptions { module_store: self.store.as_ref().map(|s| s.to_string_lossy().into_owned()), ..BoardOptions::default() };
+		let b = VirtualBoard::new(&self.lib.to_string_lossy(), o)
+			.map_err(|e| UsbError::new(UsbErrorCode::Other, format!("the virtual board didn't boot: {e}")))?;
 		self.board = Some(b);
 		Ok(())
 	}

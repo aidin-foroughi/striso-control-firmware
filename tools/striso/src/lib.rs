@@ -62,11 +62,12 @@ Changing the board:
                      the reboot and checks the board: the console, the version, the load, the stack
   check-uf2 <file.uf2> [--version <v> | --version-header <fwversion.h>]
                      no board: flash's checks of the file, and the version it carries
-  install-modules <dir> [--order va,modal,...] [--dry-run | --verify] [--yes (--backup <CURRENT.UF2> | --backup-done)]
-                     engine packages (<dir>/<id>.awvapkg) into the module slots, guarded: every check
-                     first, writes only with --yes and a firmware backup, each slot read back, the
-                     first failure stops; --verify after the next boot (--virtual: on the virtual
-                     board, its slots in --store, default <dir>/virtual.store)
+  install-modules <dir> [--order va,modal,...] [--dry-run | --verify] [--yes]
+                     engine packages (<dir>/<id>.awvapkg) into the module slots, in --order, else
+                     <dir>/order.txt's (the build's), guarded: every check first, states what an
+                     install can lose, writes only with --yes, each slot read back, the first
+                     failure stops; --verify after the next boot (--virtual: on the virtual board,
+                     its slots in --store, default <dir>/virtual.store)
 
 --virtual runs a command on the virtual board (striso_virtual, the firmware compiled for this
 computer) instead of the board on USB; its slots: --store <file>, else a copy of the build's
@@ -182,7 +183,7 @@ pub fn run(argv: &[String], out: &mut dyn std::io::Write) -> Result<()> {
 			match args.first() {
 				Some(which) => say(out, &board::select_voice(l.as_mut(), which)?),
 				None => {
-					for v in board::voices(l.as_mut()) {
+					for v in board::voices(l.as_mut())? {
 						say(out, &format!("{} {:2} {}", if v.current { '*' } else { ' ' }, v.index, v.name));
 					}
 				}
@@ -303,16 +304,11 @@ pub fn run(argv: &[String], out: &mut dyn std::io::Write) -> Result<()> {
 				dry_run: flag(&mut args, "--dry-run"),
 				verify: flag(&mut args, "--verify"),
 				yes: flag(&mut args, "--yes"),
-				backup: option(&mut args, "--backup")?.map(PathBuf::from),
-				backup_done: flag(&mut args, "--backup-done"),
 				tag: link::image_tag(vl.is_some()),
-				virtual_board: vl.is_some(),
 				..Default::default()
 			};
 			let [dir] = &args[..] else {
-				return Err(Error::usage(
-					"install-modules <dir> [--order a,b,...] [--dry-run | --verify] [--yes (--backup <file> | --backup-done)]",
-				));
+				return Err(Error::usage("install-modules <dir> [--order a,b,...] [--dry-run | --verify] [--yes]"));
 			};
 			o.dir = PathBuf::from(dir);
 			let store = a.store.clone().unwrap_or_else(|| o.dir.join("virtual.store"));

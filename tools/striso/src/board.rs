@@ -46,17 +46,14 @@ pub fn load_line(l: &LoadReading) -> String {
 	)
 }
 
-/// The voice list (Stcv): every entry, the current one marked.
-pub fn voices(link: &mut dyn Link) -> Vec<VoiceEntry> {
-	link.command(b"v", SHORT).lines().filter_map(parse_voice_line).collect()
+/// The voice list (Stcv, ended by "v end"): every entry, the current one marked.
+pub fn voices(link: &mut dyn Link) -> Result<Vec<VoiceEntry>> {
+	Ok(link.list(b"v", "v end", Duration::from_secs(1))?.lines().filter_map(parse_voice_line).collect())
 }
 
 /// Switches to an entry by index, full name ("va:pad") or a unique part ("pad", "bowed"): StcW.
 pub fn select_voice(link: &mut dyn Link, which: &str) -> Result<String> {
-	let vs = voices(link);
-	if vs.is_empty() {
-		return Err(Error::no_reply("Stcv (the voice list)"));
-	}
+	let vs = voices(link)?;
 	let matched: Vec<&VoiceEntry> = if let Ok(n) = which.parse::<i32>() {
 		vs.iter().filter(|v| v.index == n).collect()
 	} else {
@@ -193,5 +190,51 @@ mod tests {
 		assert_eq!(set_line(&p, 99999.0), "cutoff = 20000 (asked 99999; its range is 20 .. 20000)"); // (before: "cutoff = 99999")
 		let i = Param::new(3, "cutoff", "filter", 0.0, 8.0, 1.0, Kind::Integer);
 		assert_eq!(set_line(&i, 2.6), "cutoff = 3 (asked 2.6; its range is 0 .. 8)");
+	}
+
+	/// A console that answers Stcv with `reply`, then stays quiet.
+	struct Quiet {
+		reply: String,
+		t: Duration,
+	}
+
+	impl Link for Quiet {
+		fn write(&mut self, _: &[u8]) -> Result<()> {
+			Ok(())
+		}
+		fn read(&mut self, d: Duration) -> Vec<u8> {
+			self.t += d;
+			std::mem::take(&mut self.reply).into_bytes()
+		}
+		fn sleep(&mut self, d: Duration) {
+			self.t += d;
+		}
+		fn present(&mut self) -> Result<bool> {
+			Ok(true)
+		}
+		fn drive(&mut self) -> Result<Option<std::path::PathBuf>> {
+			Ok(None)
+		}
+		fn disconnect(&mut self) {}
+		fn label(&self) -> String {
+			"quiet".into()
+		}
+		fn clock(&mut self) -> Duration {
+			self.t
+		}
+	}
+
+	#[test]
+	fn the_voice_list_is_whole_only_with_its_end_line() {
+		let mut l = Quiet { reply: "* 0 strisy\r\n  1 va:classic\r\nv end\r\n".into(), t: Duration::ZERO };
+		let vs = voices(&mut l).unwrap();
+		assert_eq!(vs.iter().map(|v| v.name.as_str()).collect::<Vec<_>>(), ["strisy", "va:classic"]);
+		assert!(vs[0].current);
+		// cut short (the connection's end, a lost packet): an error, not a list of 2 (before: Ok)
+		let mut l = Quiet { reply: "* 0 strisy\r\n  1 va:classic\r\n".into(), t: Duration::ZERO };
+		let r = voices(&mut l).unwrap_err();
+		assert!(r.to_string().contains("cut short") && r.to_string().contains("v end"), "{r}");
+		let mut l = Quiet { reply: String::new(), t: Duration::ZERO };
+		assert!(matches!(voices(&mut l).unwrap_err(), Error::Board { error: striso_proto::client::ClientError::TimedOut, .. }));
 	}
 }

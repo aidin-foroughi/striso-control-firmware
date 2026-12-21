@@ -226,7 +226,7 @@ In a checkout from before this layout, `git submodule update --init` puts the su
   - list and set live parameters (`params`, `set`) and select voices (`voice`);
   - save the touch settings (`save-touch`: the board builds the config, the tool checks it, backs up the old one and reads the values back after the reboot);
   - back up the board (`backup`: `CURRENT.UF2`, all 2 MB, and its restorable parts) and flash safely (`flash`): it refuses any block outside the app region (bank 1), backs up first and health-checks the board after the reboot (the console, the version, the load, the synth's stack), with the recovery steps when something is wrong; `check-uf2` runs the file's checks alone;
-  - install the engine modules (`install-modules`, guarded: [doc/install_modules.md](doc/install_modules.md));
+  - install the engine modules (`install-modules`, guarded, in the build's order: [doc/install_modules.md](doc/install_modules.md));
   - check the board (`smoke`, `check-scan`), record the key stream (`record-keys`), the raw key scans (`record-raw`) and every key's pressure under a load (`calib`), and read the USB descriptors (`descriptors`, checked by `tools/usbaudio/check_descriptors.py --dump`).
 
   `--virtual <striso_virtual library>` runs any command on the virtual board instead (`--store <file>`: its module slots). Its tests (`cargo test` in `tools/striso`; ctest `striso_cli` with the virtual board's build) cover the guards on fake consoles and run against the virtual board.
