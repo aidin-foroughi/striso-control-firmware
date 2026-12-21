@@ -1,5 +1,5 @@
 # Firmware version string, as the firmware Makefile and tools/build.sh made it:
-#   <commit date YYYY-MM-DD>_<git describe --tags --always --long --dirty>[_<voice>]
+#   <commit date YYYY-MM-DD>_<git describe of a version tag or v0.0.0-g<hash>[-dirty]>[_<voice>]
 # e.g. 2026-10-23_v2.2.4-69-gd9d7b7c_all. The board reports it (USB console 'version', INFO_FW.TXT)
 # and the board tool (tools/striso) checks it after flashing. The voice suffix is left out for the default
 # voice (strisy).
@@ -21,10 +21,14 @@ function(_striso_describe dir out)
     execute_process(COMMAND "${GIT_EXECUTABLE}" --no-pager show -s --date=short --format=%ad
                     WORKING_DIRECTORY "${dir}" OUTPUT_VARIABLE date
                     OUTPUT_STRIP_TRAILING_WHITESPACE RESULT_VARIABLE rc1 ERROR_QUIET)
-    execute_process(COMMAND "${GIT_EXECUTABLE}" --no-pager describe --tags --always --long --dirty
+    execute_process(COMMAND "${GIT_EXECUTABLE}" --no-pager describe --tags --match "v[0-9]*" --always --long --dirty
                     WORKING_DIRECTORY "${dir}" OUTPUT_VARIABLE desc
                     OUTPUT_STRIP_TRAILING_WHITESPACE RESULT_VARIABLE rc2 ERROR_QUIET)
     if(rc1 EQUAL 0 AND rc2 EQUAL 0)
+      # A shallow clone may have no reachable version tag. Live requires _v in the reply.
+      if(NOT desc MATCHES "^v")
+        set(desc "v0.0.0-g${desc}")
+      endif()
       set(v "${date}_${desc}")
     endif()
   endif()

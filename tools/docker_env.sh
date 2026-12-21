@@ -60,6 +60,11 @@ image_build_dir() {
 striso_git_version() {
   local d v
   d="$(git -C "$FW" --no-pager show -s --date=short --format=%ad)" || return 1
-  v="$(git -C "$FW" --no-pager describe --tags --always --long --dirty)" || return 1
+  v="$(git -C "$FW" --no-pager describe --tags --match 'v[0-9]*' --always --long --dirty)" || return 1
+  # Same fallback as cmake/StrisoVersion.cmake for clones without a version tag.
+  case "$v" in
+  v*) ;;
+  *) v="v0.0.0-g$v" ;;
+  esac
   echo "${d}_${v}"
 }

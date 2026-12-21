@@ -21,6 +21,7 @@ Darwin)
   ;;
 *) echo "ci/virtual.sh: for Windows or macOS" >&2; exit 2 ;;
 esac
+ci/test-version.sh
 tools/virtual.sh all
 if [ -n "${CCACHE:-}" ]; then "$CCACHE" --show-stats; fi
 if [ "$(uname -s)" = Darwin ]; then python3 tools/ctest_arch.py -j "$jobs" "$build" arch -x86_64; fi
