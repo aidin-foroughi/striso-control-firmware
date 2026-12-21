@@ -199,3 +199,44 @@ ENGINE_CASE(accordion)
 ENGINE_CASE(clarinet)
 ENGINE_CASE(reed)
 ENGINE_CASE(sine)
+
+namespace {
+// every voice's notes started, as the engine got them last block
+uint32_t notes_started(vt::Board& bd) {
+	uint32_t n = 0;
+	for (int v = 0; v < NV; v++) n += static_cast<uint32_t>(sv_test(bd.b, SV_TEST_VOICE_STARTS, v));
+	return n;
+}
+} // namespace
+
+TEST_CASE("message path: a release the full lane refused is sent later, the key's messages behind it dropped, as by the scanner") {
+	vt::Board bd;
+	bd.run_ms(50);
+	const auto underruns = [&] {
+		sv_state st{};
+		st.size = sizeof st;
+		sv_get_state(bd.b, &st);
+		return st.underruns;
+	};
+	const uint32_t before = notes_started(bd);
+	sv_inject_key(bd.b, 0, 30, 6000, 3000, 0, 0); // key 30 on
+	bd.run_ms(20);
+	REQUIRE(notes_started(bd) == before + 1);
+	// key 40's messages until the lane refuses one; then key 30's release is refused and kept, and
+	// retried first: it goes, and the press after it, refused, is dropped (key_scanner.hpp: a refused
+	// note-off is retried before anything else of its key; nothing else is retried)
+	const uint32_t u0 = underruns();
+	for (int i = 0; i < 100 && underruns() == u0; i++) REQUIRE(sv_inject_key(bd.b, 0, 40, 6000, 3000, 0, 0) == 0);
+	REQUIRE(underruns() == u0 + 1);
+	REQUIRE(sv_inject_key(bd.b, 0, 30, 0, 0, 0, 0) == 0);
+	REQUIRE(underruns() == u0 + 2); // (the release: refused)
+	REQUIRE(sv_inject_key(bd.b, 0, 30, 6000, 3000, 0, 0) == 0);
+	bd.run_ms(50);
+	CHECK(notes_started(bd) == before + 2); // key 40's note only: key 30 was not struck again
+	sv_state st{};
+	st.size = sizeof st;
+	sv_get_state(bd.b, &st);
+	int sounding = 0;
+	for (int v = 0; v < NV; v++) sounding += st.controls[v][1] > 0 ? 1 : 0; // (pressure)
+	CHECK(sounding == 1); // key 40 alone: key 30's release went
+}

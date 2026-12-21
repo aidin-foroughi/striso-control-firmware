@@ -4,10 +4,13 @@
  * The "read_buttons" thread sends the injected key and control messages with event_send, where
  * the real scanner does (update_button, the aux buttons), so the firmware's own path runs from
  * there: the message queue (its lane), the control thread (synth_message, the binary stream),
- * synth_control's key handling. A release (pres 0) the lane refuses is retried at the next ticks,
- * as the scanner retries a refused note-off (key_scanner.hpp off_pending): until it is sent the
- * key's later messages wait behind it, and every other key and the UMP input go on meanwhile; any
- * other message the lane refuses is dropped, as the scanner's.
+ * synth_control's key handling. A refused message is what the scanner does with it
+ * (key_scanner.hpp off_pending): a release (pres 0) is kept, one per key, and retried first at the
+ * next ticks; until it is sent the key's other messages are dropped and a later release of it only
+ * replaces its velocity. Any other message the lane refuses is dropped. A release is never dropped:
+ * with every pending place taken the thread stops taking messages from the inbox until one is free
+ * (so sv_inject_key refuses when the inbox is full), while every pending key and the UMP input go
+ * on.
  *
  * The calibration is button_read.c's: the boot calibration and StcC's reset are key_calibration.c's
  * (ks_boot_calibration, ks_reset_calibration) into the scanner's ks_cal, the per-key sensitivity
@@ -51,9 +54,14 @@ static unsigned in_head, in_tail;
 static uint32_t ump_inbox[UMP_INBOX];
 static unsigned ump_head, ump_tail;
 static thread_t* tpReadButtons;
-/* a refused release and the messages of its key after it, in order (the next ticks retry them) */
-static inmsg_t waiting[INBOX];
-static int n_waiting;
+/* the releases the lane refused, one per key (src, id), with their velocity: the next ticks retry
+ * them (key_scanner.hpp off_pending, off_velo) */
+#define PENDING 256
+typedef struct {
+	int src, id, velo;
+} pending_t;
+static pending_t pending[PENDING];
+static int n_pending;
 scan_cal_t ks_cal[SCAN_BUTTONS];
 static int32_t c_force_factory[N_BUTTONS];
 static int32_t zero_offset[N_BUTTONS];
@@ -104,24 +112,37 @@ static void ump_drain(void) {
 }
 
 static int is_release(const inmsg_t* m) { return m->size == 6 && m->msg[2] == 0; }
-static int same_key(const inmsg_t* a, const inmsg_t* b) { return a->msg[0] == b->msg[0] && a->msg[1] == b->msg[1]; }
 
-/* m sent, or, a release the lane refused, kept to retry (with what comes after it of its key) */
-static void send_or_wait(const inmsg_t* m, int behind) {
-	if (behind || (!event_send(m->msg[0], m->msg[1], m->size - 2, &m->msg[2]) && is_release(m))) {
-		if (n_waiting < INBOX) waiting[n_waiting++] = *m;
-	}
+static int send(const inmsg_t* m) { return event_send(m->msg[0], m->msg[1], m->size - 2, &m->msg[2]); }
+
+/* key (src, id)'s refused release, -1: none (a control message has none) */
+static int pending_of(const inmsg_t* m) {
+	if (m->size != 6) return -1;
+	for (int i = 0; i < n_pending; i++)
+		if (pending[i].src == m->msg[0] && pending[i].id == m->msg[1]) return i;
+	return -1;
 }
 
-/* the waiting messages again, in order: one behind a release of its key still refused waits on */
-static void retry_waiting(void) {
-	const int n = n_waiting;
-	n_waiting = 0;
-	for (int i = 0; i < n; i++) {
-		int behind = 0;
-		for (int j = 0; j < n_waiting && !behind; j++) behind = same_key(&waiting[j], &waiting[i]);
-		send_or_wait(&waiting[i], behind);
+/* the refused releases again, first (the scanner's retry_off) */
+static void retry_pending(void) {
+	int kept = 0;
+	for (int i = 0; i < n_pending; i++) {
+		const inmsg_t m = {6, {pending[i].src, pending[i].id, 0, pending[i].velo, 0, 0}};
+		if (!send(&m)) pending[kept++] = pending[i];
 	}
+	n_pending = kept;
+}
+
+/* m as the scanner sends it; 0: not taken (a release with nowhere to wait: it stays in the inbox) */
+static int take(const inmsg_t* m) {
+	const int p = pending_of(m);
+	if (p >= 0) {
+		if (is_release(m)) pending[p].velo = m->msg[3]; /* (anything else of the key: dropped) */
+		return 1;
+	}
+	if (is_release(m) && n_pending == PENDING) return 0;
+	if (!send(m) && is_release(m)) pending[n_pending++] = (pending_t){m->msg[0], m->msg[1], m->msg[3]};
+	return 1;
 }
 
 static THD_WORKING_AREA(waThreadReadButtons, 256);
@@ -129,16 +150,10 @@ static void ThreadReadButtons(void* arg) {
 	(void)arg;
 	chRegSetThreadName("read_buttons");
 	while (TRUE) {
-		retry_waiting();
-		while (in_tail != in_head) {
-			const inmsg_t m = inbox[in_tail % INBOX];
-			in_tail++;
-			int behind = 0;
-			for (int j = 0; j < n_waiting && !behind; j++) behind = same_key(&waiting[j], &m);
-			send_or_wait(&m, behind);
-		}
+		retry_pending();
+		while (in_tail != in_head && take(&inbox[in_tail % INBOX])) in_tail++;
 		ump_drain();
-		if (n_waiting) {
+		if (n_pending) {
 			chThdSleep(1); /* (the next tick's retry) */
 			continue;
 		}
