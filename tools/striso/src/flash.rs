@@ -12,7 +12,7 @@ use striso_proto::save_touch::write_backup;
 use crate::board::{self, SHORT};
 use crate::error::{Error, Result};
 use crate::link::{Link, wait_for};
-use crate::uf2::{self, APP_END, APP_START, FLASH_END, PRESETS_END, PRESETS_START, SETTINGS_START};
+use crate::uf2::{self, APP_END, APP_START, DEVSPEC_START, FLASH_END, PRESETS_END, PRESETS_START};
 
 /// Where backups and the official releases are (outside the repository: next to the firmware
 /// checkout by default).
@@ -63,7 +63,7 @@ pub fn enter_bootloader(link: &mut dyn Link) -> Result<PathBuf> {
 
 /// Copies the drive (CURRENT.UF2: the whole flash, the devspec included; CONFIG.UF2, the info files)
 /// to `<backups>/<time>_<firmware>`, checks the copy, and writes its restorable parts:
-/// RESTORE_app_only.uf2, RESTORE_presets.uf2, RESTORE_settings_sector.uf2.
+/// RESTORE_app_only.uf2, RESTORE_presets.uf2, RESTORE_devspec.uf2.
 pub fn backup(drive: &Path, backups: &Path, out: &mut dyn std::io::Write) -> Result<PathBuf> {
 	let info = drive.join("INFO_FW.TXT");
 	let fw_text = std::fs::read(&info).map_err(Error::file(&info))?;
@@ -88,7 +88,7 @@ pub fn backup(drive: &Path, backups: &Path, out: &mut dyn std::io::Write) -> Res
 	for (name, lo, hi) in [
 		("RESTORE_app_only.uf2", APP_START, APP_END),
 		("RESTORE_presets.uf2", PRESETS_START, PRESETS_END),
-		("RESTORE_settings_sector.uf2", SETTINGS_START, FLASH_END),
+		("RESTORE_devspec.uf2", DEVSPEC_START, FLASH_END),
 	] {
 		std::fs::write(dest.join(name), uf2::uf2_extract(&current, lo, hi)).map_err(Error::file(&dest.join(name)))?;
 	}
@@ -249,7 +249,7 @@ mod tests {
 			block(CONFIG_START, &[1; 256], 0, 4, FAMILY),
 			block(APP_START, &[2; 256], 1, 4, FAMILY),
 			block(PRESETS_START, &[3; 256], 2, 4, FAMILY),
-			block(SETTINGS_START, &[4; 256], 3, 4, FAMILY),
+			block(DEVSPEC_START, &[4; 256], 3, 4, FAMILY),
 		]
 		.concat();
 		std::fs::write(drive.join("CURRENT.UF2"), &current).unwrap();
@@ -260,7 +260,7 @@ mod tests {
 		assert!(name.ends_with("_striso_control_2026-12-19_v2.2.4-1-gabc_def"), "{name}");
 		assert_eq!(std::fs::read(dest.join("CURRENT.UF2")).unwrap(), current);
 		assert!(std::fs::read(dest.join("INFO_FW.TXT")).is_ok());
-		for (f, first) in [("RESTORE_app_only.uf2", 2u8), ("RESTORE_presets.uf2", 3), ("RESTORE_settings_sector.uf2", 4)] {
+		for (f, first) in [("RESTORE_app_only.uf2", 2u8), ("RESTORE_presets.uf2", 3), ("RESTORE_devspec.uf2", 4)] {
 			let d = std::fs::read(dest.join(f)).unwrap();
 			assert_eq!((d.len(), d[32]), (512, first), "{f}");
 		}

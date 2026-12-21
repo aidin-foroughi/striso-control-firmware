@@ -15,8 +15,8 @@ pub const APP_END: u32 = 0x0810_0000;
 /// Bank 2's sound preset store.
 pub const PRESETS_START: u32 = 0x0810_0000;
 pub const PRESETS_END: u32 = 0x0814_0000;
-/// The settings sector (bank 2's last: the devspec, serial and calibration).
-pub const SETTINGS_START: u32 = 0x081E_0000;
+/// The devspec sector (bank 2's last: the serial and the factory calibration).
+pub const DEVSPEC_START: u32 = 0x081E_0000;
 pub const FLASH_END: u32 = 0x0820_0000;
 
 /// Refuses anything that is not a whole Striso app image confined to the app region (the
@@ -195,7 +195,7 @@ pub mod tests {
 		let a = app(APP_START, b"striso_control_2026-10-23_v2.2.4-69-gd9d7b7c_all\r\n");
 		assert!(check_uf2(&a).is_ok(), "an app block");
 		assert!(refused(check_uf2(&app(0x0800_0000, b"x"))), "the bootloader");
-		assert!(refused(check_uf2(&app(SETTINGS_START, b"x"))), "the settings sector");
+		assert!(refused(check_uf2(&app(DEVSPEC_START, b"x"))), "the devspec sector");
 		assert!(refused(check_uf2(&app(PRESETS_START, b"x"))), "the preset store (bank 2)");
 		assert!(refused(check_uf2(&app(0x0818_0000, b"x"))), "the module slots (bank 2)");
 		assert!(refused(check_uf2(&app(APP_END - 128, &[b'x'; 256]))), "across the end of bank 1");
@@ -232,7 +232,7 @@ pub mod tests {
 			block(APP_START, &[2; 256], 1, 5, FAMILY),
 			block(APP_START + 256, &erased, 2, 5, FAMILY),
 			block(PRESETS_START, &[3; 256], 3, 5, FAMILY),
-			block(SETTINGS_START, &[4; 256], 4, 5, FAMILY),
+			block(DEVSPEC_START, &[4; 256], 4, 5, FAMILY),
 		]
 		.concat();
 		let app_only = uf2_extract(&all, APP_START, APP_END);
@@ -241,6 +241,6 @@ pub mod tests {
 		assert!(check_uf2(&app_only).is_ok());
 		let presets = uf2_extract(&all, PRESETS_START, PRESETS_END);
 		assert_eq!(header(&presets, 0)[3..7], [PRESETS_START, 256, 0, 1]);
-		assert_eq!(uf2_extract(&all, SETTINGS_START, FLASH_END)[32], 4);
+		assert_eq!(uf2_extract(&all, DEVSPEC_START, FLASH_END)[32], 4);
 	}
 }
