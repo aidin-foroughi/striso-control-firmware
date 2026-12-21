@@ -48,11 +48,10 @@ static volatile uint32_t prof_blocks;
 
 #include "awva_fx.h"
 #include "nsc/shim.h"
-// the engine built into this firmware image, strisy, as an engine component (nsc/shim.h) with its
-// parameters' declared defaults (defaults_strisy.h, measured at build time: awva_defaults). Every
-// other engine is a module in a slot (awva's engines, Rust: module_loader.hpp), listed after it.
+// the engine built into this firmware image, strisy, as an engine component (nsc/shim.h: its
+// parameters' declared defaults are its table's def). Every other engine is a module in a slot
+// (awva's engines, Rust: module_loader.hpp), listed after it.
 #include "striso_dsp/engines/strisy.h"
-#include "defaults_strisy.h"
 #define SYNTH_BUILT_IN E::strisy
 // at power on: the va's first entry (its classic preset) when its module is installed, else the
 // first entry (strisy's)
@@ -165,7 +164,7 @@ static bool add_engine(const nsc_component* c, int slot, const char* (*factory_t
 	awva::ParamDesc* pd = &param_pool[static_cast<size_t>(param_pool_used)];
 	for (int i = 0; i < np; i++) {
 		const nsc_param& p = d.params[i];
-		pd[i] = {p.name, p.group, p.min, p.max, static_cast<awva::ParamKind>(p.kind), p.label, p.hover, p.icon};
+		pd[i] = {p.name, p.group, p.min, p.max, static_cast<awva::ParamKind>(p.kind), p.def, p.label, p.hover, p.icon};
 	}
 	param_pool_used += np;
 	Engine& e = engines[static_cast<size_t>(num_engines)];
@@ -299,7 +298,8 @@ static void engine_process(int k, float* out) {
 alignas(AWVA_FX_ALIGN) static uint8_t fx_hot[AWVA_FX_HOT_BYTES] __attribute__((section(".ram5_clear")));
 alignas(AWVA_FX_ALIGN) static uint8_t fx_stream[AWVA_FX_STREAM_BYTES] __attribute__((section(".ram1_clear")));
 alignas(AWVA_FX_ALIGN) static uint8_t fx_bulk[AWVA_FX_BULK_BYTES];
-static void fx_init(void) { awva_fx_init(fx_hot, fx_stream, fx_bulk, SAMPLINGFREQ); }
+static_assert(SAMPLINGFREQ >= 11025 && SAMPLINGFREQ <= 192000, "the effects' rates (awva_fx_init refuses others)");
+static void fx_init(void) { (void)awva_fx_init(fx_hot, fx_stream, fx_bulk, SAMPLINGFREQ); }
 
 // ---------------------------------------------------------------------------------------------
 // Live parameters: writes from the USB console are queued and applied at the start of an audio
@@ -451,6 +451,7 @@ static void apply_load(int k) {
 
 synth_interface_t synth_interface;
 static float dump;
+static uint32_t dump_starts;
 float volume = 1.0f;
 volatile synth_load_t synth_load;
 
@@ -511,6 +512,7 @@ static void synthThread(void* arg) { // THE SYNTH THREAD
 		synth_interface.pres[v] = used ? &controls_vc[v].pressure : &dump;
 		synth_interface.vpres[v] = used ? &controls_vc[v].pressure_rate : &dump;
 		synth_interface.but_y[v] = used ? &controls_vc[v].timbre : &dump;
+		synth_interface.starts[v] = used ? &controls_vc[v].starts : &dump_starts;
 	}
 
 	while (true) {

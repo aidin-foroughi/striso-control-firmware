@@ -85,7 +85,7 @@ private:
 RamFlash store;
 
 constexpr nscpkg::Target BOARD = {modules::kBoardTag, "armv7em", "fpv5-d16", "softfp", modules::kStateArena, modules::kFastArena,
-    modules::kLargeArena, modules::kStackSpare, 10};
+    modules::kLargeArena, modules::kStackSpare, 10, modules::kSlotImage};
 
 alignas(32) uint8_t package[256 * 1024];
 alignas(64) uint8_t hot[modules::kStateArena], fast[modules::kFastArena], large[modules::kLargeArena];

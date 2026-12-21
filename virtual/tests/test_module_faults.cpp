@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "doctest/doctest.h"
+#include "nsc/nsc.h"
 #include "striso_virtual.h"
 #include "test_packages.h"
 
@@ -157,7 +158,7 @@ TEST_CASE("module faults: a module that faults later, the last that runs: one re
 	sv_advance_ms(a.b, 2000);
 	CHECK(state(a.b).resets == 1);
 	CHECK(state(a.b).voice == 0);
-	CHECK(has(console(a.b, "o"), "slot 1 fault_later test 8 "));
+	CHECK(has(console(a.b, "o"), "slot 1 fault_later test " + std::to_string(NSC_ABI) + " "));
 	CHECK(has(console(a.b, "o"), " disabled: faulted (usagefault, pc 0x00000000, cfsr 0x00020000)\r\n"));
 	CHECK(first_entry(a.b, "va") > 0); // (the others play on)
 }

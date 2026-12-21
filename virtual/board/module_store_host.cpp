@@ -34,9 +34,6 @@ constexpr const char* kTag = "arm64-linux";
 constexpr const char* kTag = "x86_64-linux";
 #endif
 
-// the board's arenas and voices; no stack limit (a PC library's stack isn't measured, stack_bytes 0)
-constexpr nscpkg::Target kTarget = {kTag, kTag, "", "", modules::kStateArena, modules::kFastArena, modules::kLargeArena, 0, VOICECOUNT};
-
 // A slot here is no flash sector: it holds a PC library, 100 KB .. a few MB (a sanitizer's build
 // is 2 MB and more), so it is 16 MB. The file holds only what was written, compactly:
 //   - each byte is stored inverted (b ^ 0xff), so bytes the file doesn't have (past its end, or a
@@ -50,6 +47,11 @@ constexpr nscpkg::Target kTarget = {kTag, kTag, "", "", modules::kStateArena, mo
 constexpr uint32_t kSlotBytes = 16u * 1024 * 1024;
 constexpr uint32_t kTrailer = 512; // (module_store.hpp: the slot's last kFaultAt = 320 bytes, rounded up)
 static_assert(kTrailer >= modules::kFaultAt && kTrailer % modules::kWord == 0, "the trailer holds the header, the record and the fault mark");
+
+// the board's arenas and voices; no stack limit (a PC library's stack isn't measured, stack_bytes 0);
+// images up to a slot's (its bytes less the trailer the store keeps: module_store.hpp kFaultAt)
+constexpr nscpkg::Target kTarget = {kTag, kTag, "", "", modules::kStateArena, modules::kFastArena, modules::kLargeArena, 0, VOICECOUNT,
+    kSlotBytes - modules::kFaultAt};
 
 class FileStorage final : public modules::Storage {
 public:

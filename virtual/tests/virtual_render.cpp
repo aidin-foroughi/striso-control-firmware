@@ -144,9 +144,10 @@ int main(int argc, char** argv) {
 		return 2;
 	}
 	sv_test(b, SV_TEST_MOTION_OFF, 0);
-	float vc[NV * 5], g[8];
+	float vc[NV * 6] = {}, g[8]; // (per voice: note, pres, vpres, but_x, but_y, starts; at rest)
+	for (int v = 0; v < NV; v++) vc[6 * v] = 69.0f;
 	const auto send = [&]() {
-		for (int v = 0; v < NV; v++) sv_set_engine_controls(b, v, vc + 5 * v);
+		for (int v = 0; v < NV; v++) sv_set_engine_controls(b, v, vc + 6 * v);
 		sv_set_engine_controls(b, -1, g);
 	};
 	if (!switch_from.empty()) {
@@ -182,8 +183,8 @@ int main(int argc, char** argv) {
 			// and the instrument at rest at the start
 			if (blk == 0) {
 				for (int v = 0; v < NV; v++) {
-					const float d[5] = {69.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-					std::memcpy(vc + 5 * v, d, sizeof d);
+					const float d[6] = {69.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+					std::memcpy(vc + 6 * v, d, sizeof d);
 				}
 				const float dg[8] = {1.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 0.0f}; // (the SDK's: no pedal)
 				std::memcpy(g, dg, sizeof dg);
@@ -191,8 +192,10 @@ int main(int argc, char** argv) {
 			const double t = static_cast<double>(blk) * BLOCK / SR;
 			for (; k < events.size() && events[k].t <= t; k++) {
 				const striso::keys::Event& x = events[k];
-				const float c[5] = {x.note, x.pres, x.pres_rate, x.bend, x.timbre};
-				std::memcpy(vc + 5 * x.voice, c, sizeof c);
+				float* c = vc + 6 * x.voice;
+				const float e[5] = {x.note, x.pres, x.pres_rate, x.bend, x.timbre};
+				std::memcpy(c, e, sizeof e);
+				if (x.start) c[5] += 1.0f; // (a key's press: a new note, as keys_ctl.cpp)
 			}
 		} else {
 			perf_default(blk, NV, vc, g);

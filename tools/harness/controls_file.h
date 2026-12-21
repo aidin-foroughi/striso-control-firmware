@@ -1,6 +1,6 @@
 // A controls file, awva's (awva_render --ctl, awva_controls --out): float32 per block of 32
-// frames, 10 voices x (pitch, pressure, pressure rate, timbre), then the instrument's sustain,
-// acceleration in g and spin x y z. keys_ctl writes the key streams as them, awva's
+// frames, 10 voices x (pitch, pressure, pressure rate, timbre, starts: the voice's notes started, a
+// whole number), then the instrument's sustain, acceleration in g and spin x y z. keys_ctl writes the key streams as them, awva's
 // performances.cmake the scripted performances, awva_controls a MIDI input's controls. The tests
 // read them here and play them as awva_render plays them.
 #ifndef STRISO_HARNESS_CONTROLS_FILE_H_
@@ -14,7 +14,7 @@
 
 namespace striso::controls {
 
-constexpr int kVoices = 10, kWidth = kVoices * 4 + 5;
+constexpr int kVoices = 10, kWidth = kVoices * 5 + 5;
 
 struct File {
 	std::vector<float> f;
@@ -28,14 +28,15 @@ struct File {
 		if (b >= blocks()) return;
 		const float* c = block(b);
 		for (int v = 0; v < nv && v < kVoices; v++) {
-			const float* x = c + 4 * v;
+			const float* x = c + 5 * v;
 			vc[v].pitch = x[0];
 			vc[v].pressure = x[1];
 			vc[v].pressure_rate = x[1] > 0.0f || x[2] < 0.0f ? x[2] : 0.0f;
 			vc[v].timbre = x[3];
 			vc[v].gate = x[1] > 0.0f;
+			vc[v].starts = static_cast<uint32_t>(x[4]);
 		}
-		const float* gg = c + 4 * kVoices;
+		const float* gg = c + 5 * kVoices;
 		g = {gg[0], {gg[1], {gg[2], gg[3], gg[4]}}};
 	}
 };

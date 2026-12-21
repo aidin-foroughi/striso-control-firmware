@@ -44,7 +44,7 @@ private:
 
 RamSlots slots;
 constexpr nscpkg::Target kTarget = {modules::kBoardTag, "armv7em", "fpv5-d16", "softfp", modules::kStateArena, modules::kFastArena,
-    modules::kLargeArena, modules::kStackSpare, 10};
+    modules::kLargeArena, modules::kStackSpare, 10, modules::kSlotImage};
 
 } // namespace
 
@@ -74,14 +74,18 @@ void diag(Diag* d) {
 } // namespace bank2
 
 // a package for the board's target, its image `image_size` bytes, no relocations: its size (0: it
-// doesn't fit in cap)
+// doesn't fit in cap). Its sections: the manifest (first, as every package's), then the image.
 extern "C" size_t sim_module_package(uint8_t* out, size_t cap, uint32_t image_size) {
 	using namespace nscpkg;
-	constexpr uint32_t kAt = sizeof(PackageHeader) + sizeof(Section);
-	const uint32_t section = sizeof(ModuleHeader) + image_size, total = kAt + section;
+	static const char kManifest[] = "{\"id\": \"simtest\"}   "; // (20 bytes: the image stays word aligned)
+	constexpr uint32_t kManifestBytes = sizeof kManifest - 1;
+	static_assert(kManifestBytes % 4 == 0, "the image section word aligned");
+	constexpr uint32_t kAt = sizeof(PackageHeader) + 2 * sizeof(Section), kImageAt = kAt + kManifestBytes;
+	const uint32_t section = sizeof(ModuleHeader) + image_size, total = kImageAt + section;
 	if (total > cap) return 0;
 	std::memset(out, 0, total);
-	uint8_t* image = out + kAt + sizeof(ModuleHeader);
+	std::memcpy(out + kAt, kManifest, kManifestBytes);
+	uint8_t* image = out + kImageAt + sizeof(ModuleHeader);
 	for (uint32_t i = 0; i < image_size; i++) image[i] = static_cast<uint8_t>(i * 7 + (i >> 8));
 	ModuleHeader m{};
 	m.magic = MODULE_MAGIC;
@@ -101,23 +105,28 @@ extern "C" size_t sim_module_package(uint8_t* out, size_t cap, uint32_t image_si
 	std::strcpy(m.version, "1.0");
 	m.payload_crc = crc32(0, image, image_size);
 	m.header_crc = crc32(0, &m, 252);
-	std::memcpy(out + kAt, &m, sizeof m);
-	Section sec{};
-	sec.kind = KIND_IMAGE;
-	std::strcpy(sec.tag, kTarget.tag);
-	sec.offset = kAt;
-	sec.size = section;
-	sec.crc = crc32(0, out + kAt, section);
-	std::memcpy(out + sizeof(PackageHeader), &sec, sizeof sec);
+	std::memcpy(out + kImageAt, &m, sizeof m);
+	Section sec[2]{};
+	sec[0].kind = KIND_MANIFEST;
+	std::strcpy(sec[0].tag, "manifest");
+	sec[0].offset = kAt;
+	sec[0].size = kManifestBytes;
+	sec[0].crc = crc32(0, out + kAt, kManifestBytes);
+	sec[1].kind = KIND_IMAGE;
+	std::strcpy(sec[1].tag, kTarget.tag);
+	sec[1].offset = kImageAt;
+	sec[1].size = section;
+	sec[1].crc = crc32(0, out + kImageAt, section);
+	std::memcpy(out + sizeof(PackageHeader), sec, sizeof sec);
 	PackageHeader h{};
 	h.magic = PACKAGE_MAGIC;
 	h.format = FORMAT;
 	h.header_size = sizeof(PackageHeader);
 	h.abi = NSC_ABI;
-	h.n_sections = 1;
+	h.n_sections = 2;
 	h.table_offset = sizeof(PackageHeader);
 	h.file_size = total;
-	h.table_crc = crc32(0, &sec, sizeof sec);
+	h.table_crc = crc32(0, sec, sizeof sec);
 	h.header_crc = crc32(0, &h, 60);
 	std::memcpy(out, &h, sizeof h);
 	return total;

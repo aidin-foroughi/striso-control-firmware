@@ -236,7 +236,7 @@ void render_pair(Board& a, int ea, Board& x, int ex, const striso::controls::Fil
 	for (int k = 0; k < blocks; k++) {
 		player.apply(static_cast<size_t>(k), vc.data(), NV, g);
 		for (int v = 0; v < NV; v++) {
-			const float c[5] = {vc[v].pitch, vc[v].pressure, vc[v].pressure_rate, 0.0f, vc[v].timbre};
+			const float c[6] = {vc[v].pitch, vc[v].pressure, vc[v].pressure_rate, 0.0f, vc[v].timbre, static_cast<float>(vc[v].starts)};
 			sv_set_engine_controls(a.b, v, c);
 			sv_set_engine_controls(x.b, v, c);
 		}
@@ -256,7 +256,7 @@ void render_pair(Board& a, int ea, Board& x, int ex, const striso::controls::Fil
 // (Stco's first line: the board's limits, module_host.hpp)
 // (image: a slot here holds a PC library, module_store_host.cpp: 16 MB less the trailer)
 const std::string kLimits =
-    "slot limits hot 24576 stream 102400 bulk 163840 stack 3072 voices 10 abi " + std::to_string(NSC_ABI) + " image 16776896\r\n";
+    "slot limits hot 24576 stream 204800 bulk 327680 stack 3072 voices 10 abi " + std::to_string(NSC_ABI) + " image 16776896\r\n";
 const std::string kEmpty = [] {
 	std::string e = kLimits;
 	for (int k = 0; k < 15; k++) e += "slot " + std::to_string(k) + " empty\r\n";
@@ -317,7 +317,7 @@ double energy(Board& a, int n, double seconds) {
 	std::vector<float> out(BLK);
 	for (int k = 0; k < static_cast<int>(seconds * SR / BLK); k++) {
 		for (int v = 0; v < 3; v++) {
-			const float c[5] = {60.0f + 4.0f * static_cast<float>(v), 0.5f, 0.0f, 0.0f, 0.0f};
+			const float c[6] = {60.0f + 4.0f * static_cast<float>(v), 0.5f, 0.0f, 0.0f, 0.0f, 1.0f};
 			sv_set_engine_controls(a.b, v, c);
 		}
 		REQUIRE(sv_render_taps(a.b, BLK, nullptr, out.data(), nullptr) == BLK);
@@ -405,8 +405,8 @@ TEST_CASE("module slots: refusals in the firmware's words, before anything is er
 	        "m err accordion: arch armv7em, this is "},
 	    {"float abi", [](Package& p) { std::strcpy(p.header().float_abi, "hard"); }, "m err accordion: float abi hard, this is none"},
 	    {"hot", [](Package& p) { p.header().hot_bytes = 130 * 1024; }, "m err accordion: hot 130 KB > 24 KB"},
-	    {"stream", [](Package& p) { p.header().stream_bytes = 130 * 1024; }, "m err accordion: stream 130 KB > 100 KB"},
-	    {"bulk", [](Package& p) { p.header().bulk_bytes = 200 * 1024; }, "m err accordion: bulk 200 KB > 160 KB"},
+	    {"stream", [](Package& p) { p.header().stream_bytes = 250 * 1024; }, "m err accordion: stream 250 KB > 200 KB"},
+	    {"bulk", [](Package& p) { p.header().bulk_bytes = 400 * 1024; }, "m err accordion: bulk 400 KB > 320 KB"},
 	    {"voices", [](Package& p) { p.header().max_voices = 4; }, "m err accordion: voices 4 < 10"},
 	    {"channels", [](Package& p) { p.header().channels = 3; }, "m err accordion: channels 3"},
 	    {"relocations", [](Package& p) { p.header().reloc_count = 5000; }, "m err accordion: relocations 5000 > 4096"},

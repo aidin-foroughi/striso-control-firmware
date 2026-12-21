@@ -102,24 +102,24 @@ pub struct Package {
 	pub path: PathBuf,
 }
 
+/// The largest image a board's slot holds (src/synth/module_host.hpp kSlotImage).
+const SLOT_IMAGE: u32 = 43360;
+
 /// Reads and checks an engine package with awva's package crate (the format's one reader, the
-/// board's checks in the board's words: nsc/package.h is its C++ side): the container and every
-/// section's crc, then the image for `tag`: its module header against the board (integrity, ABI,
-/// architecture, float ABI, entry, channels) and its relocation list. Err names what is wrong.
+/// board's checks in the board's words: nsc/package.h is its C++ side): the container, every
+/// section's crc and the manifest (Package::parse), then the image for `tag` (Package::image): its
+/// module header against the board (integrity, ABI, architecture, float ABI, entry, channels, the
+/// image against a slot), its payload's crc and its relocation list. Err names what is wrong.
 pub fn read_package(path: &Path, tag: &str) -> Result<Package> {
 	let data = std::fs::read(path).map_err(Error::file(path))?;
 	parse_package(data, tag, path)
 }
 
-/// [`read_package`] of its bytes; Err: Refused, with awva-package's words.
-pub fn parse_package(data: Vec<u8>, tag: &str, path: &Path) -> Result<Package> {
-	pkg::check_file(&data).map_err(Error::Refused)?;
-	if pkg::find_section(&data, pkg::KIND_IMAGE, Some(tag)).is_none() {
-		return Err(Error::Refused(format!("no image for this board ({tag})")));
-	}
-	// the board's (or a virtual board's PC image: its tag is its arch); its own limits come with its
-	// slot listing (Stco), checked by the plan
-	let target = if tag == BOARD_TAG {
+/// The target a package's image is checked against: the board's (or a virtual board's PC image:
+/// its tag is its arch); the board's other limits come with its slot listing (Stco), checked by
+/// the plan.
+fn target(tag: &str) -> pkg::Target {
+	if tag == BOARD_TAG {
 		pkg::Target {
 			tag: tag.into(),
 			arch: "armv7em".into(),
@@ -130,19 +130,31 @@ pub fn parse_package(data: Vec<u8>, tag: &str, path: &Path) -> Result<Package> {
 			bulk_max: u32::MAX,
 			stack_max: u32::MAX,
 			voices: 1,
+			image_max: SLOT_IMAGE,
 		}
 	} else {
 		pkg::Target::pc(tag)
+	}
+}
+
+/// [`read_package`] of its bytes; Err: Refused, with awva-package's words.
+pub fn parse_package(data: Vec<u8>, tag: &str, path: &Path) -> Result<Package> {
+	let p = pkg::Package::parse(&data).map_err(|e| Error::Refused(e.to_string()))?;
+	let image = p.image(&target(tag)).map_err(|e| match e {
+		pkg::Error::NoImage(t) => Error::Refused(format!("no image for this board ({t})")),
+		e => Error::Refused(e.to_string()),
+	})?;
+	let presets = match p.manifest().get("presets") {
+		Some(pkg::json::Value::Arr(a)) => Some(a.len()),
+		_ => None,
 	};
-	let (h, _) = pkg::image_for(&data, &target).map_err(Error::Refused)?;
-	let presets = pkg::find_section(&data, pkg::KIND_MANIFEST, None)
-		.and_then(|m| serde_json::from_slice::<serde_json::Value>(m.of(&data)).ok())
-		.and_then(|m| m.get("presets").and_then(|p| p.as_array()).map(Vec::len));
+	let h = image.header;
+	let image_size = image.code.len() as u32; // (a checked package's: its sizes are u32s)
 	Ok(Package {
-		id: pkg::field_text(&h.id),
-		version: pkg::field_text(&h.version),
+		id: h.id,
+		version: h.version,
 		abi: h.abi,
-		image_size: h.image_size,
+		image_size,
 		stack: h.stack_bytes,
 		hot: h.hot_bytes,
 		stream: h.stream_bytes,
@@ -657,31 +669,34 @@ pub mod tests {
 	use std::cell::RefCell;
 	use std::rc::Rc;
 
+	/// The board's ABI (awva's NSC_ABI): the packages' and the fake board's.
+	pub const ABI: u32 = 9;
+
 	/// An engine package with one image section for `tag`, written by awva's package crate.
 	pub fn make_package(eid: &str, version: &str, abi: u32, image_size: u32, tag: &str) -> Vec<u8> {
-		let mut h = pkg::ModuleHeader {
+		let header = pkg::ModuleHeader {
 			abi,
-			image_size,
+			arch: "armv7em".into(),
+			fpu: "fpv5-d16".into(),
+			float_abi: "softfp".into(),
 			entry_offset: 1,
 			stack_bytes: 400,
 			hot_bytes: 4000,
 			max_voices: 10,
 			channels: 1,
+			id: eid.into(),
+			version: version.into(),
 			..Default::default()
 		};
-		for (f, v) in [
-			(&mut h.arch[..], "armv7em"),
-			(&mut h.fpu[..], "fpv5-d16"),
-			(&mut h.float_abi[..], "softfp"),
-			(&mut h.id[..], eid),
-			(&mut h.version[..], version),
-		] {
-			pkg::put_field(f, v).expect("fits");
-		}
-		let image: Vec<u8> = (0..image_size).map(|i| (i.wrapping_mul(7) & 0xFF) as u8).collect();
-		let manifest = format!("{{\"format\": \"awva-package/2\", \"id\": \"{eid}\", \"presets\": []}}");
-		pkg::write_package(abi, 0, &[(pkg::KIND_MANIFEST, "manifest", manifest.as_bytes()), (pkg::KIND_IMAGE, tag, &h.seal(&image))])
-			.expect("a package")
+		let code: Vec<u8> = (0..image_size).map(|i| (i.wrapping_mul(7) & 0xFF) as u8).collect();
+		let image = pkg::Image { header, relocs: Vec::new(), code: &code };
+		let manifest = pkg::Manifest {
+			label: eid.into(),
+			id: eid.into(),
+			awva: None,
+			engine: vec![("presets".into(), pkg::json::Value::Arr(Vec::new()))],
+		};
+		pkg::Package::write(&manifest, &[(tag, &image)], &[]).expect("a package")
 	}
 
 	/// The fake board's UID, as StcV prints it (uid[2], uid[1], uid[0]).
@@ -743,9 +758,12 @@ pub mod tests {
 		}
 
 		fn finish(&mut self) {
-			let at = pkg::find_section(&self.rx, pkg::KIND_IMAGE, None).expect("an image").offset as usize;
-			let h = pkg::ModuleHeader::read(&self.rx[at..at + pkg::MODULE_HEADER]);
-			let (eid, ver, size) = (pkg::field_text(&h.id), pkg::field_text(&h.version), h.image_size);
+			let (eid, ver, size) = {
+				let p = pkg::Package::parse(&self.rx).expect("a package");
+				let s = p.sections().iter().find(|s| s.kind == pkg::Kind::Image).expect("an image");
+				let image = pkg::Image::parse(s.bytes).expect("an image");
+				(image.header.id, image.header.version, image.code.len() as u32)
+			};
 			if self.mode == Mode::EraseFailed {
 				self.out += "m write 0\r\nm err erase failed\r\n";
 				return;
@@ -757,12 +775,12 @@ pub mod tests {
 			}
 			// every byte came and was checked: now the slot is erased and written
 			self.out += &format!("m write {k}\r\n");
-			self.slots.insert(k, Some((eid.clone(), ver.clone(), 8, size)));
+			self.slots.insert(k, Some((eid.clone(), ver.clone(), ABI as i32, size)));
 			if self.faulted == Some(k) {
 				self.faulted = None; // (a new install replaces the fault mark)
 			}
 			self.writes += 1;
-			self.out += &format!("m ok {k} {eid} {ver} 8\r\n");
+			self.out += &format!("m ok {k} {eid} {ver} {ABI}\r\n");
 		}
 	}
 
@@ -792,7 +810,7 @@ pub mod tests {
 				return Ok(());
 			}
 			if b.starts_with(b"Stcis") {
-				self.need = pkg::rd32(b, 5) as usize;
+				self.need = u32::from_le_bytes(b[5..9].try_into().expect("Stci's size")) as usize;
 				self.rx.clear();
 				self.installs += 1;
 				self.out += "m begin ok armv7em-fpv5-d16-softfp 15\r\n";
@@ -801,8 +819,10 @@ pub mod tests {
 			} else if b == b"StcV" {
 				self.out += &format!("Striso_v2.2.4-strisy {FAKE_UID} virtual\r\n");
 			} else if b == b"Stco" {
-				self.out +=
-					&format!("slot limits hot 24576 stream 102400 bulk 163840 stack 3072 voices 10 abi 8 image {}\r\n", self.image_limit);
+				self.out += &format!(
+					"slot limits hot 24576 stream 102400 bulk 163840 stack 3072 voices 10 abi {ABI} image {}\r\n",
+					self.image_limit
+				);
 				for (k, s) in &self.slots {
 					self.out += &match s {
 						None => format!("slot {k} empty\r\n"),
@@ -900,7 +920,7 @@ pub mod tests {
 		for i in ids {
 			std::fs::write(
 				tmp.path().join(format!("{i}.awvapkg")),
-				make_package(i, "6e18fbb", 8, if *i == "huge" { 50000 } else { 9000 }, BOARD_TAG),
+				make_package(i, "6e18fbb", ABI, if *i == "huge" { 50000 } else { 9000 }, BOARD_TAG),
 			)
 			.unwrap();
 		}
@@ -1032,7 +1052,7 @@ pub mod tests {
 			state: if id.is_some() { SlotState::Ok } else { SlotState::Empty },
 			id: id.map(str::to_string),
 			version: id.map(|_| "6e18fbb".to_string()),
-			abi: id.map(|_| 8),
+			abi: id.map(|_| ABI as i32),
 			bytes: id.map(|_| 9000),
 			reason: None,
 		}
@@ -1045,7 +1065,7 @@ pub mod tests {
 			[slot(0, None), slot(2, Some("va")), slot(5, Some("va"))].into_iter().map(|s| (s.slot, s)).collect();
 		let tmp = tempfile::Builder::new().prefix("striso_cli_dup_").tempdir().unwrap();
 		let f = tmp.path().join("va.awvapkg");
-		std::fs::write(&f, make_package("va", "6e18fbb", 8, 9000, BOARD_TAG)).unwrap();
+		std::fs::write(&f, make_package("va", "6e18fbb", ABI, 9000, BOARD_TAG)).unwrap();
 		let p = parse_package(std::fs::read(&f).unwrap(), BOARD_TAG, &f).unwrap();
 		let plan = predict_slots(&slots, std::slice::from_ref(&p));
 		assert_eq!(plan[0].1, Some(2)); // (before: 5)
@@ -1086,9 +1106,10 @@ pub mod tests {
 	#[test]
 	fn a_dry_run_reads_the_packages_only() {
 		let tmp = tempfile::Builder::new().prefix("striso_cli_dry_").tempdir().unwrap();
-		std::fs::write(tmp.path().join("va.awvapkg"), make_package("va", "6e18fbb", 8, 20000, BOARD_TAG)).unwrap();
-		let mut bad = make_package("modal", "6e18fbb", 8, 20000, BOARD_TAG);
-		bad[500] ^= 0xFF;
+		std::fs::write(tmp.path().join("va.awvapkg"), make_package("va", "6e18fbb", ABI, 20000, BOARD_TAG)).unwrap();
+		let mut bad = make_package("modal", "6e18fbb", ABI, 20000, BOARD_TAG);
+		let n = bad.len();
+		bad[n - 100] ^= 0xFF; // (in the image: the last section)
 		std::fs::write(tmp.path().join("modal.awvapkg"), &bad).unwrap();
 		let o = InstallOptions {
 			dir: tmp.path().into(),
@@ -1099,7 +1120,7 @@ pub mod tests {
 		};
 		let r = install_modules(&o, &mut || Err(crate::link::not_found()), &mut Vec::new()).unwrap_err();
 		assert!(matches!(r, Error::Refused(_)) && r.to_string().contains("modal.awvapkg: section armv7em-fpv5-d16-softfp: crc"), "{r}");
-		std::fs::write(tmp.path().join("modal.awvapkg"), make_package("modal", "6e18fbb", 8, 20000, BOARD_TAG)).unwrap();
+		std::fs::write(tmp.path().join("modal.awvapkg"), make_package("modal", "6e18fbb", ABI, 20000, BOARD_TAG)).unwrap();
 		let mut out = Vec::new();
 		install_modules(&o, &mut || Err(crate::link::not_found()), &mut out).unwrap();
 		assert!(String::from_utf8(out).unwrap().contains("plan on an empty board: slot 0: va, slot 1: modal"));
@@ -1111,11 +1132,11 @@ pub mod tests {
 
 	#[test]
 	fn a_package_is_read_and_checked() {
-		let d = make_package("va", "6e18fbb", 8, 20000, BOARD_TAG);
+		let d = make_package("va", "6e18fbb", ABI, 20000, BOARD_TAG);
 		let p = parse_package(d.clone(), BOARD_TAG, Path::new("va.awvapkg")).unwrap();
 		assert_eq!(
 			(p.id.as_str(), p.version.as_str(), p.abi, p.image_size, p.stack, p.hot, p.max_voices),
-			("va", "6e18fbb", 8, 20000, 400, 4000, 10)
+			("va", "6e18fbb", ABI, 20000, 400, 4000, 10)
 		);
 		let mut short = d.clone();
 		short.pop();
@@ -1137,12 +1158,12 @@ pub mod tests {
 	#[test]
 	fn the_plan_is_the_boards_pick() {
 		let (_, slots) = parse_slots(
-			"slot limits hot 24576 stream 102400 bulk 163840 stack 3072 voices 10 abi 8 image 43360\r\nslot 0 va 1 8 100 ok\r\nslot 1 partial\r\nslot 2 modal 1 8 100 disabled: faulted (pc 0x1, cfsr 0x2)\r\nslot 3 empty\r\nslot end\r\n",
+			"slot limits hot 24576 stream 102400 bulk 163840 stack 3072 voices 10 abi 9 image 43360\r\nslot 0 va 1 9 100 ok\r\nslot 1 partial\r\nslot 2 modal 1 9 100 disabled: faulted (pc 0x1, cfsr 0x2)\r\nslot 3 empty\r\nslot end\r\n",
 		)
 		.unwrap();
 		let pkgs: Vec<Package> = ["modal", "bowed", "wind", "va", "ep"]
 			.iter()
-			.map(|i| parse_package(make_package(i, "2", 8, 100, BOARD_TAG), BOARD_TAG, Path::new(i)).unwrap())
+			.map(|i| parse_package(make_package(i, "2", ABI, 100, BOARD_TAG), BOARD_TAG, Path::new(i)).unwrap())
 			.collect();
 		let plan: Vec<Option<i32>> = predict_slots(&slots, &pkgs).iter().map(|x| x.1).collect();
 		assert_eq!(plan, [Some(2), Some(1), Some(3), Some(0), None]);

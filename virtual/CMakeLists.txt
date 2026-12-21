@@ -69,8 +69,6 @@ add_library(striso_virtual SHARED
   "${_fw}/drivers/led.cpp"
   "${_fw}/drivers/motion_filter.cpp")
 add_dependencies(striso_virtual striso_virtual_fwversion)
-# the built-in engines' declared defaults (cmake/StrisoDefaults.cmake)
-add_dependencies(striso_virtual striso_engine_defaults)
 target_include_directories(striso_virtual
   PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
   PRIVATE
@@ -84,7 +82,6 @@ target_include_directories(striso_virtual
     "${_fw}/app" "${_fw}/drivers" "${_fw}/usb" "${_fw}/synth"
     "${PROJECT_SOURCE_DIR}/board"
     ${STRISO_DSP_INCLUDE_DIRS}
-    "${STRISO_DEFAULTS_DIR}"
     "${_gen}")
 target_compile_definitions(striso_virtual PRIVATE STRISO_VIRTUAL_BUILD
   STRISO_BANK2_WRITES=1 CORTEX_USE_FPU=TRUE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)

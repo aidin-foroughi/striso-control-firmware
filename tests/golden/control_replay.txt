@@ -2,18 +2,18 @@
 # (tools/harness/rec) through synth_control.cpp's message path: every MIDI message sent and every change
 # of the internal synth's voice controls (tests/synth_control). Written by tools/update_goldens.sh control
 # after an intended change of the control logic.
-control_replay.chords.midimono a8397108671b8a73
-control_replay.chords.mono 2c35364a55ad5e8c
-control_replay.chords.mpe de4d5b02002fed1b
-control_replay.chords.normal 5c718d0a9dc8dc51
-control_replay.legato.midimono fb5fd4880f8c666e
-control_replay.legato.mono 0cf3a18a68a46bbb
-control_replay.legato.mpe cca0b595caac39ed
-control_replay.legato.normal 4e1ac54a80d76cbf
+control_replay.chords.midimono a7b1d159a10191c8
+control_replay.chords.mono 328c7c4aaabf97a6
+control_replay.chords.mpe 4287674036f446e4
+control_replay.chords.normal 55bc1d373a2eaaa6
+control_replay.legato.midimono af9870deb4c4b50a
+control_replay.legato.mono f4923601e7555680
+control_replay.legato.mpe a779975b9f30ccc7
+control_replay.legato.normal aeed6a79250f580b
 control_replay.settings.keys 80352382067bc7b5
 control_replay.settings.leds f30677306b50eb51
 control_replay.settings.presets ba011f982f0b5cff
-control_replay.staccato.midimono f64b09412de930f8
-control_replay.staccato.mono c3aa87d60c500aec
-control_replay.staccato.mpe 27fd703391b7afe8
-control_replay.staccato.normal 5ecf05ddbbb56bec
+control_replay.staccato.midimono ee11598e8030fd03
+control_replay.staccato.mono 7392a8fd5114d3b2
+control_replay.staccato.mpe 44603e3c93373260
+control_replay.staccato.normal 8ee37a47bc6638f6

@@ -92,7 +92,7 @@ void render_pair(Board& a, int ea, Board& x, int ex, const striso::controls::Fil
 	for (int k = 0; k < blocks; k++) {
 		player.apply(static_cast<size_t>(k), vc.data(), NV, g);
 		for (int v = 0; v < NV; v++) {
-			const float c[5] = {vc[v].pitch, vc[v].pressure, vc[v].pressure_rate, 0.0f, vc[v].timbre};
+			const float c[6] = {vc[v].pitch, vc[v].pressure, vc[v].pressure_rate, 0.0f, vc[v].timbre, static_cast<float>(vc[v].starts)};
 			sv_set_engine_controls(a.b, v, c);
 			sv_set_engine_controls(x.b, v, c);
 		}

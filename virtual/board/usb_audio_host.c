@@ -35,7 +35,7 @@ void usb_audio_write_commit(void) {
 	ua_write_commit(&ua, ua_tone_on);
 	for (int i = 0; i < 2 * UA_BLOCK; i++) svh_last_block.usb[i] = p[i];
 	svh_synth_taps(svh_last_block.engine, svh_last_block.fx, svh_last_block.fx + UA_BLOCK, svh_last_block.controls,
-	    svh_last_block.globals);
+	    svh_last_block.globals, svh_last_block.starts);
 	svh_last_block.valid = 1;
 	ua.r = ua.w; /* nobody streams: keep the ring's reader with the writer */
 }

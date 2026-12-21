@@ -71,9 +71,7 @@ list(APPEND _targets target_key_path)
 # start (the regions zeroed, init) and the first block, through each engine's component with the
 # synth DSP's flags; ctest target.switch_block prints them
 add_executable(target_switch_block "${_dir}/switch_block.cpp" "${_dir}/startup.c")
-target_include_directories(target_switch_block PRIVATE ${STRISO_DSP_INCLUDE_DIRS}
-  "${STRISO_DEFAULTS_DIR}" "${PROJECT_SOURCE_DIR}/src/synth")
-add_dependencies(target_switch_block striso_engine_defaults)
+target_include_directories(target_switch_block PRIVATE ${STRISO_DSP_INCLUDE_DIRS} "${PROJECT_SOURCE_DIR}/src/synth")
 target_compile_options(target_switch_block PRIVATE ${_tr_flags})
 target_link_options(target_switch_block PRIVATE ${_mcflags} ${_opt_synth} --specs=rdimon.specs -nostartfiles
   "-T${_dir}/target.ld" -Wl,--gc-sections

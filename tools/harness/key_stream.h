@@ -12,7 +12,8 @@
 // tuning.h around the centre D, x bending as synth_control's default bend); the voices allocated as
 // a host would (the same key keeps its voice, else a free voice, else the one released earliest);
 // a velocity clipped at +-8191 rebuilt from the pressure slope (the stream's own unclipped
-// velocities fit velo = k * slope); a released key's rate never above 0.
+// velocities fit velo = k * slope); a released key's rate never above 0; a key's press a new note
+// on its voice (Event::start).
 #ifndef STRISO_HARNESS_KEY_STREAM_H_
 #define STRISO_HARNESS_KEY_STREAM_H_
 
@@ -48,11 +49,13 @@ struct Row {
 	return rows;
 }
 
-// a voice's controls from time t (seconds from the first key row) until its next event
+// a voice's controls from time t (seconds from the first key row) until its next event; start: a
+// key pressed takes the voice with it (a new note: the voice's starts, nsc_voice.starts, goes up)
 struct Event {
 	double t;
 	int voice;
 	float note, pres, pres_rate, bend, timbre;
+	bool start;
 };
 
 [[nodiscard]] inline std::vector<Event> events(const std::vector<Row>& all, int nvoices) {
@@ -95,7 +98,8 @@ struct Event {
 		const double p = r.pres / 8191.0, vp = p > 0 ? velo / 8191.0 : std::min(velo / 8191.0, 0.0), bx = r.x / 8191.0;
 		const double by = std::max(-1.0, std::min(1.0, r.y / 8191.0));
 		const double note = 62 + 12 * tuning::coord0[r.id] + 7 * tuning::coord1[r.id] + 0.5 * bx * bx * bx;
-		if (p > 0 && !held.count(r.id)) {
+		const bool start = p > 0 && !held.count(r.id);
+		if (start) {
 			int v = -1;
 			for (int n = 0; n < nvoices && v < 0; n++)
 				if (voices[n] == r.id) v = n;
@@ -117,7 +121,7 @@ struct Event {
 		auto it = held.find(r.id);
 		if (it != held.end()) {
 			const int v = it->second;
-			out.push_back({r.t - t0, v, (float)note, (float)p, (float)vp, (float)bx, (float)by});
+			out.push_back({r.t - t0, v, (float)note, (float)p, (float)vp, (float)bx, (float)by, start});
 			if (p <= 0) {
 				held.erase(it);
 				rel_time[v] = r.t;

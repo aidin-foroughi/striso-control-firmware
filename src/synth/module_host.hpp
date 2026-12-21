@@ -33,7 +33,14 @@ constexpr int kSlotsPerSector = 3, kFirstSector = 2;
 static_assert(kSlotBytes % kWord == 0 && kSlotsPerSector * kSlotBytes <= 128 * 1024 && kSlots % kSlotsPerSector == 0,
     "whole flash words, three to a sector, whole sectors");
 
+#ifndef STRISO_VIRTUAL_BUILD
 constexpr uint32_t kStateArena = 24 * 1024, kFastArena = 100 * 1024, kLargeArena = 160 * 1024;
+#else
+// (the board's line comes first: the packager's --limits reads the first.) The virtual board runs
+// awva's PC libraries, whose delay lines are sized for 96 kHz (awva-dsp's DELAY_RATE without its
+// feature board, which the board's modules are built with): twice the board's stream and bulk
+constexpr uint32_t kStateArena = 24 * 1024, kFastArena = 200 * 1024, kLargeArena = 320 * 1024;
+#endif
 constexpr uint32_t kStackSpare = 3072;
 constexpr uint32_t kSlotImage = 43360;
 static_assert(kSlotImage == kSlotBytes - kFaultAt, "a slot's image: the slot less its trailer");

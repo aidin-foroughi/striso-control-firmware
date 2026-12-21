@@ -52,7 +52,7 @@ FlashStorage store;
 
 // the board: its image (armv7em, FPv5-D16, the softfp calling convention), its limits, its voices
 constexpr nscpkg::Target kTarget = {modules::kBoardTag, "armv7em", "fpv5-d16", "softfp", modules::kStateArena, modules::kFastArena,
-    modules::kLargeArena, modules::kStackSpare, VOICECOUNT};
+    modules::kLargeArena, modules::kStackSpare, VOICECOUNT, modules::kSlotImage};
 
 } // namespace
 

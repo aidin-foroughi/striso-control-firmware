@@ -25,7 +25,7 @@ constexpr uint32_t kS = 2048; // a slot (small: the store reads it whole, crcs i
 constexpr int kPer = 3;
 constexpr uint32_t kImage = 1000;
 
-const nscpkg::Target kTarget = {"test", "armv7em", "fpv5-d16", "softfp", 1u << 20, 1u << 20, 1u << 20, 0, 1};
+const nscpkg::Target kTarget = {"test", "armv7em", "fpv5-d16", "softfp", 1u << 20, 1u << 20, 1u << 20, 0, 1, kS - modules::kFaultAt};
 
 struct Flash final : modules::Storage {
 	enum class EraseMode { done,

@@ -87,9 +87,9 @@ static constexpr real accDecay = 0.10f;
 static constexpr real GATE_LEVEL = 1e-6f;
 
 struct VoiceState {
-	real phase;        // oscillator phase (OSC_FAUST)
-	uint32_t phase_fx; // oscillator phase, fixed point with PHASE_FRAC fraction bits
-	real note_prev;
+	real phase;          // oscillator phase (OSC_FAUST)
+	uint32_t phase_fx;   // oscillator phase, fixed point with PHASE_FRAC fraction bits
+	uint32_t starts;     // the voice's notes started (NoteControls::starts) at the last block
 	real env;            // velocity envelope (envdecay)
 	SvfState by;         // tilt smoothing lowpass
 	SvfState lv;         // level smoothing lowpass
@@ -210,7 +210,7 @@ static inline void process_voice(Engine& e, int v) {
 	if constexpr (GATING) {
 		if (!s.active) {
 			if (c.pressure <= 0.0f && vplev <= 0.0f) {
-				s.note_prev = c.pitch;
+				s.starts = c.starts;
 				return;
 			}
 			s.active = 1;
@@ -231,7 +231,7 @@ static inline void process_voice(Engine& e, int v) {
 	const real dmin = 16.0f * pres < 0.5f * (pres + 1.0f) ? 16.0f * pres : 0.5f * (pres + 1.0f);
 	const real dped = 0.2f * e.g.sustain + 0.01f;
 	const real env_fac = 1.0f - e.half_fac * (c.pitch / (dmin > dped ? dmin : dped));
-	const real env_fac0 = fabsf(c.pitch - s.note_prev) < 1.0f ? env_fac : 0.0f; // resetni on note jump
+	const real env_fac0 = c.starts == s.starts ? env_fac : 0.0f; // resetni on a new note
 	const real by_in = c.timbre;
 	const real rot[3] = {e.g.motion.spin[1], e.g.motion.spin[0], e.g.motion.spin[2]};
 	// body filters: fast.lib BPF(K, Q) as transposed direct form II, 4 operations per sample
@@ -474,7 +474,7 @@ static inline void process_voice(Engine& e, int v) {
 		s.ctrl_prev[8] = lv;
 	}
 	STRISY_PROF_MARK(5); // 2c body filters
-	s.note_prev = c.pitch;
+	s.starts = c.starts;
 	s.env = env;
 	if constexpr (GATING) {
 		const real level = w.ctrl[NCTRL - 1][8];

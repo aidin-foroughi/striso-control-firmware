@@ -40,6 +40,7 @@ typedef struct struct_synth_interface {
 	float* pres[MAX_VOICECOUNT];
 	float* vpres[MAX_VOICECOUNT];
 	float* but_y[MAX_VOICECOUNT];
+	uint32_t* starts[MAX_VOICECOUNT]; // the notes started on the voice (nsc_voice.starts): +1 a new note
 } synth_interface_t;
 
 // CPU cycles available per audio block

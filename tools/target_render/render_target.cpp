@@ -101,6 +101,7 @@ int main(int argc, char** argv) {
 			vc[i].pressure = v[i].pres;
 			vc[i].pressure_rate = v[i].pres_rate;
 			vc[i].timbre = v[i].timbre;
+			if (vc[i].pressure > 0.0f && !vc[i].gate) vc[i].starts++; // a press: a new note (awva's performances.cmake)
 			vc[i].gate = vc[i].pressure > 0.0f;
 		}
 		const awva::InstrumentControls gc = {g[7], {g[0], {g[4], g[5], g[6]}}};

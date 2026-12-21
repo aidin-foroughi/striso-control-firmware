@@ -29,6 +29,7 @@ using striso::keys::Row;
 struct BoardRender {
 	std::vector<float> engine;          // the board's engine output
 	std::vector<float> controls, globals; // per block: 10 x 5, 8
+	std::vector<uint32_t> starts;         // per block: 10 (each voice's notes started)
 	int keys = 0;
 };
 
@@ -64,8 +65,10 @@ BoardRender render_keys(const std::string& engine, const std::vector<Row>& rows,
 		}
 		REQUIRE(sv_render_taps(bd.b, BLOCK, nullptr, out.engine.data() + static_cast<size_t>(b) * BLOCK, nullptr) == BLOCK);
 		sv_get_state(bd.b, &st);
-		for (int v = 0; v < NV; v++)
+		for (int v = 0; v < NV; v++) {
 			for (int c = 0; c < 5; c++) out.controls.push_back(st.controls[v][c]);
+			out.starts.push_back(static_cast<uint32_t>(sv_test(bd.b, SV_TEST_VOICE_STARTS, v)));
+		}
 		for (int i = 0; i < 8; i++) out.globals.push_back(st.globals[i]);
 	}
 	return out;
@@ -100,6 +103,7 @@ std::vector<float> replay(const std::string& engine, const BoardRender& br) {
 			vc[v].pressure_rate = c[5 * v + 2];
 			vc[v].timbre = c[5 * v + 4];
 			vc[v].gate = vc[v].pressure > 0.0f;
+			vc[v].starts = br.starts[b * NV + static_cast<size_t>(v)];
 		}
 		const float* g = &br.globals[b * 8];
 		const nsc_globals gc = {g[7], g[0], {g[4], g[5], g[6]}};

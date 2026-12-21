@@ -273,6 +273,7 @@ int32_t fw_test(int32_t what, int32_t arg) {
 		return 0;
 	case SV_TEST_CODEC_STALL: codec_stalled = arg != 0; return 0;
 	case SV_TEST_WATCHDOG_MS: return static_cast<int32_t>(WDGD1.period / (SV_SAMPLE_RATE / 1000));
+	case SV_TEST_VOICE_STARTS: return arg >= 0 && arg < 10 ? static_cast<int32_t>(svh_last_block.starts[arg] & 0x7fffffffu) : SV_EINVAL;
 	default: return SV_EINVAL;
 	}
 }

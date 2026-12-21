@@ -78,7 +78,7 @@ void compare(const char* name) {
 		st.size = sizeof st;
 		REQUIRE(sv_get_state(bd.b, &st) >= 0);
 		for (int v = 0; v < NV; v++) {
-			const float mine[5] = {c[4 * v], c[4 * v + 1], c[4 * v + 2], 0.0f, c[4 * v + 3]};
+			const float mine[5] = {c[5 * v], c[5 * v + 1], c[5 * v + 2], 0.0f, c[5 * v + 3]};
 			CAPTURE(moment);
 			CAPTURE(v);
 			CAPTURE(st.controls[v][0]);
@@ -89,7 +89,7 @@ void compare(const char* name) {
 			sounding += mine[1] > 0.0f;
 			compared++;
 		}
-		if (pedal) CHECK(std::memcmp(&st.globals[7], &c[4 * NV], sizeof(float)) == 0); // (sustain)
+		if (pedal) CHECK(std::memcmp(&st.globals[7], &c[5 * NV], sizeof(float)) == 0); // (sustain)
 		moment++;
 	}
 	CHECK(compared == NV * static_cast<int>(perf.size()));

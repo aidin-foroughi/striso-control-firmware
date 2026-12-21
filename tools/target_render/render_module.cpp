@@ -87,7 +87,7 @@ RamFlash store;
 
 // the board's target (module_image.cpp): its image, its limits, its voices
 constexpr nscpkg::Target BOARD = {modules::kBoardTag, "armv7em", "fpv5-d16", "softfp", modules::kStateArena, modules::kFastArena,
-    modules::kLargeArena, modules::kStackSpare, 10};
+    modules::kLargeArena, modules::kStackSpare, 10, modules::kSlotImage};
 
 alignas(32) uint8_t package[256 * 1024];
 // the board's arenas (synth_strisy.cpp)
@@ -225,6 +225,7 @@ int main(int argc, char** argv) {
 			vc[i].pressure = v[i].pres;
 			vc[i].pressure_rate = v[i].pres_rate;
 			vc[i].timbre = v[i].timbre;
+			if (vc[i].pressure > 0.0f && !vc[i].gate) vc[i].starts++; // a press: a new note (awva's performances.cmake)
 			vc[i].gate = vc[i].pressure > 0.0f;
 		}
 		const nsc_globals gc = {g[7], g[0], {g[4], g[5], g[6]}};

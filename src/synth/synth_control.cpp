@@ -55,6 +55,7 @@ extern "C" {
 #include "awva/mono.h"
 
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cstdint>
 #include <type_traits>
@@ -433,6 +434,9 @@ class Instrument {
         bool mono = false;
         awva::voices::Mono<16> mono_notes;
         int mono_voice_entry = -1; // the voice entry whose style mono_notes has
+        // a voice given to a new note (get_synth_voice) whose controls haven't gone to it yet: its
+        // starts (nsc_voice.starts, the engines' only sign of a new note) goes up with them
+        bool voice_starting[MAX_VOICECOUNT] = {};
         int portamento_buttons[MAX_PORTAMENTO_BUTTONS];
         float notegen0 = 12.00;
         float notegen1 = 7.00;
@@ -1176,24 +1180,38 @@ class Instrument {
         int get_synth_voice(int but) {
 #ifdef USE_INTERNAL_SYNTH
             if (mono) {
-                // mono: every key on the one voice (mono_step plays it from every held key)
+                // mono: every key on the one voice (mono_step plays it from every held key and
+                // counts its new notes)
                 synth_alloc.take(but, 0);
                 return 0;
             }
+            int voice;
             if (config.midi_mode == MIDI_MODE_MONO && but < BUTTONCOUNT) {
                 // Mono mode keeps its one voice: its MIDI voice (0); a MIDI in note takes another
-                const int voice = buttons[but].voice >= 0 && buttons[but].voice < VOICECOUNT ? buttons[but].voice : -1;
+                voice = buttons[but].voice >= 0 && buttons[but].voice < VOICECOUNT ? buttons[but].voice : -1;
                 if (voice >= 0) synth_alloc.take(but, voice);
-                return voice;
+            } else {
+                voice = synth_alloc.start(SynthVoiceHost{buttons}, but, config.midi_mode == MIDI_MODE_MONO ? 1 : 0);
             }
-            return synth_alloc.start(SynthVoiceHost{buttons}, but, config.midi_mode == MIDI_MODE_MONO ? 1 : 0);
+            if (voice >= 0) voice_starting[voice] = true; // (a new note: its first controls count it)
+            return voice;
 #else
             (void)but;
             return -1;
 #endif
         }
 
-        // the note of but goes on with key to (portamento and free transpose hand-overs)
+#ifdef USE_INTERNAL_SYNTH
+        // a new note on voice v: its starts goes up by 1, after its controls (the synth thread sees
+        // the new count with the new note's pitch and pressure, never with the old note's)
+        void count_start(int v) {
+            std::atomic_ref<uint32_t> n(*synth_interface->starts[v]);
+            n.store(n.load(std::memory_order_relaxed) + 1u, std::memory_order_release);
+        }
+#endif
+
+        // the note of but goes on with key to (portamento and free transpose hand-overs; the same
+        // note: no new start)
         void hand_over_synth_voice(int but, int to) { synth_alloc.hand_over(but, to); }
 
         // a key's controls: to its internal voice (if it still has one) its pitch with the x bend,
@@ -1213,7 +1231,7 @@ class Instrument {
             const float pres = b.pres * pres_sensitivity, rate = b.vpres * velo_sensitivity;
             write_synth_voice(but, awva::NoteControls{b.note + pb, pres, pres > 0.0f ? rate : (rate < 0.0f ? rate : 0.0f),
                                                       key_timbre(b.but_y * y_sensitivity), 0.0f, 0.0f,
-                                                      static_cast<uint8_t>(on ? 1 : 0)});
+                                                      static_cast<uint8_t>(on ? 1 : 0), 0u});
 #endif
             if (config.midi2) {
                 ump_out.controls(but, {b.note + pb, b.pres, b.vpres, b.but_x, key_timbre(b.but_y)});
@@ -1299,6 +1317,10 @@ class Instrument {
             *(synth_interface->pres[voice])  = n.pressure;
             *(synth_interface->vpres[voice]) = n.pressure_rate;
             *(synth_interface->but_y[voice]) = n.timbre;
+            if (voice_starting[voice]) {
+                voice_starting[voice] = false;
+                count_start(voice);
+            }
 #else
             (void)id;
             (void)n;
@@ -1317,13 +1339,14 @@ class Instrument {
                 const int family = synth_engine_mono_family(synth_voice_name(entry, nullptr));
                 mono_notes.set_style(awva::voices::MonoStyle::of(static_cast<awva::MonoFamily>(family)));
             }
-            mono_notes.step(seconds);
+            const bool started = mono_notes.step(seconds);
             if (!synth_interface) return;
             const awva::NoteControls& s = mono_notes.voice();
             *(synth_interface->note[0])  = s.pitch;
             *(synth_interface->pres[0])  = s.pressure;
             *(synth_interface->vpres[0]) = s.pressure_rate;
             *(synth_interface->but_y[0]) = s.timbre;
+            if (started) count_start(0); // (mono decides its new notes: a slur or a glide is none)
 #else
             (void)seconds;
 #endif
@@ -1336,6 +1359,7 @@ class Instrument {
             mono = on;
             mono_notes.clear();
             mono_voice_entry = -1;
+            for (bool& b : voice_starting) b = false;
 #ifdef USE_INTERNAL_SYNTH
             if (on && synth_interface) {
                 for (int v = 1; v < VOICECOUNT; v++) {

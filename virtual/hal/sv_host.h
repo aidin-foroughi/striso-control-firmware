@@ -71,10 +71,11 @@ typedef struct svh_block {
 	float fx[2 * 32];
 	float controls[10][5];
 	float globals[8];
+	uint32_t starts[10]; /* each voice's notes started (nsc_voice.starts) the engine got */
 } svh_block;
 extern svh_block svh_last_block;
 /* taps into synth_strisy.cpp (board/fw_synth_strisy.cpp) */
-void svh_synth_taps(float* engine, float* fx_l, float* fx_r, float (*controls)[5], float* globals);
+void svh_synth_taps(float* engine, float* fx_l, float* fx_r, float (*controls)[5], float* globals, uint32_t* starts);
 void svh_synth_fx_init(void);
 
 /* injection (board/buttons_host.c, board/motion_host.c) */

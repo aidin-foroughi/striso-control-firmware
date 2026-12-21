@@ -197,9 +197,11 @@ static void set_cfg(const char* k, const char* v) {
 // the internal synth's control block (synth_strisy.cpp)
 struct VC {
 	float note, pres, vpres, but_y;
+	uint32_t starts; // the notes started on the voice (nsc_voice.starts)
 };
 static VC vc[VOICECOUNT];
 static float dump_f, pedal_f = 3.0f / 16, acc[7];
+static uint32_t dump_u;
 static void init_synth_interface() {
 	synth_interface.acc_abs = &acc[0];
 	synth_interface.acc_x = &acc[1];
@@ -215,8 +217,9 @@ static void init_synth_interface() {
 		synth_interface.pres[v] = used ? &vc[v].pres : &dump_f;
 		synth_interface.vpres[v] = used ? &vc[v].vpres : &dump_f;
 		synth_interface.but_y[v] = used ? &vc[v].but_y : &dump_f;
+		synth_interface.starts[v] = used ? &vc[v].starts : &dump_u;
 	}
-	for (auto& c : vc) c = {69.0f, 0.0f, 0.0f, 0.0f};
+	for (auto& c : vc) c = {69.0f, 0.0f, 0.0f, 0.0f, 0};
 }
 
 // --------------------------------------------------------------------------------------- checks
@@ -1276,6 +1279,66 @@ static void t_mi_mpe_note() {
 	EXPECT(midi_log.empty(), "MIDI in notes sent %zu MIDI messages", midi_log.size());
 }
 
+// a new note's only sign to the engines: its voice's starts goes up by 1 (nsc_voice.starts), with
+// its first controls; a bend, a pressure change, a release and a free transpose's hand-over (the
+// same note on another key) leave it; a MIDI Note On is a new note too, a key that takes a voice
+// over from a held note too
+static uint32_t starts_total() {
+	uint32_t n = 0;
+	for (const VC& c : vc) n += c.starts;
+	return n;
+}
+static void t_note_starts() {
+	// (MIDI in first: a key's notes out make MIDI in on their channels an echo for a while, SC-16)
+	note_on(1, 60, 100); // MIDI in: a new note
+	EXPECT(voice_playing(60.0f) >= 0, "MIDI note 60 doesn't sound");
+	EXPECT(starts_total() == 1, "MIDI note on: total %u (expected 1)", starts_total());
+	bend(1, 0x3000);
+	chan_pres(1, 64);
+	EXPECT(starts_total() == 1, "MIDI bend and pressure: total %u (expected 1)", starts_total());
+	note_off(1, 60, 64);
+	EXPECT(starts_total() == 1, "MIDI note off: total %u (expected 1)", starts_total());
+	const int a = K(30), b = K(35);
+	key(a, 0.5f, 0.2f);
+	int v = voice_playing(dis.buttons[a].note);
+	EXPECT(v >= 0 && vc[v].starts >= 1 && starts_total() == 2, "a pressed: voice %d starts %u (total %u, expected 2)", v, v >= 0 ? vc[v].starts : 0u,
+	    starts_total());
+	key(a, 0.7f, 0.0f, 0.5f, 0.3f); // pressure, a bend, y
+	key(a, 0.6f, 0.0f, -0.5f, 0.0f);
+	EXPECT(starts_total() == 2, "a bent and pressed harder: total %u (expected 2)", starts_total());
+	key(a, 0.0f, -0.2f);
+	EXPECT(starts_total() == 2, "a released: total %u (expected 2)", starts_total());
+	key(a, 0.4f, 0.3f); // the same key again: a new note, at the same pitch
+	EXPECT(voice_playing(dis.buttons[a].note) >= 0 && starts_total() == 3, "a again: total %u (expected 3)", starts_total());
+	key(b, 0.4f, 0.3f);
+	EXPECT(starts_total() == 4, "b pressed: total %u (expected 4)", starts_total());
+	key(a, 0.0f, -0.2f);
+	key(b, 0.0f, -0.2f);
+	// every voice held: the next key takes one over, a new note on a sounding voice
+	int keys[VOICECOUNT + 1];
+	for (int i = 0; i <= VOICECOUNT; i++) {
+		keys[i] = K(10 + 3 * i);
+		key(keys[i], 0.3f + 0.05f * static_cast<float>(i), 0.3f);
+	}
+	EXPECT(starts_total() == 4 + VOICECOUNT + 1, "%d keys on %d voices: total %u (expected %d)", VOICECOUNT + 1, VOICECOUNT, starts_total(),
+	    4 + VOICECOUNT + 1);
+	for (int k : keys) key(k, 0.0f, -0.2f);
+	ticks(5);
+	// free transpose: the second key goes on with the first's note (a hand-over, no new note)
+	ctl(IDC_OCT_UP, 1);
+	ctl(IDC_OCT_DOWN, 1);
+	const int c = K(60), d = K(0);
+	key(c, 0.5f, 0.2f);
+	key(c, 0.5f);
+	const uint32_t before = starts_total();
+	key(d, 0.5f, 0.2f);
+	key(c, 0.5f);
+	key(c, 0.0f, -0.1f); // c released: d plays on with c's pitch
+	key(d, 0.5f);
+	EXPECT(starts_total() == before, "the hand-over: total %u (expected %u)", starts_total(), before);
+	key(d, 0.0f, -0.1f);
+}
+
 // MPE: the state sent before the note-on (bend, CC74, pressure), per channel; the bend range (RPN 0)
 static void t_mi_mpe_initial() {
 	bend(2, 0x2000 + 4096); // channel 3: +24
@@ -1398,7 +1461,7 @@ static void t_mi_render() {
 	auto run = [&](int blocks) {
 		float peak = 0;
 		for (int k = 0; k < blocks; k++) {
-			for (int v = 0; v < VOICECOUNT; v++) e.vc[v] = {vc[v].note, vc[v].pres, vc[v].vpres, vc[v].but_y, 0.0f, 0.0f, static_cast<uint8_t>(vc[v].pres > 0.0f)};
+			for (int v = 0; v < VOICECOUNT; v++) e.vc[v] = {vc[v].note, vc[v].pres, vc[v].vpres, vc[v].but_y, 0.0f, 0.0f, static_cast<uint8_t>(vc[v].pres > 0.0f), vc[v].starts};
 			e.g = {pedal_f, {1.0f, {0, 0, 0}}};
 			float out[strisy::BLOCK];
 			strisy::process(e, out);
@@ -1481,7 +1544,8 @@ static int replay(int argc, char** argv) {
 		}
 		for (int v = 0; v < VOICECOUNT; v++)
 			if (memcmp(&vc[v], &last[v], sizeof(VC)) != 0) {
-				snprintf(buf, sizeof buf, "S %.4f k%d v%d %.6g %.6g %.6g %.6g\n", t, id, v, vc[v].note, vc[v].pres, vc[v].vpres, vc[v].but_y);
+				snprintf(buf, sizeof buf, "S %.4f k%d v%d %.6g %.6g %.6g %.6g %u\n", t, id, v, vc[v].note, vc[v].pres, vc[v].vpres, vc[v].but_y,
+				    static_cast<unsigned>(vc[v].starts));
 				out(buf);
 				last[v] = vc[v];
 			}
@@ -1592,6 +1656,7 @@ static void t_mono_roll() {
 		EXPECT(others_quiet(), "step %d: one voice", i);
 	}
 	ticks(100); // the pitch's move is over (at most 150 ms)
+	EXPECT(vc[0].starts == 1 && starts_total() == 1, "a roll is one note: starts %u (total %u)", vc[0].starts, starts_total());
 	EXPECT(lowest > 0.3f, "the level carries over the roll: lowest pres %g", lowest);
 	EXPECT(near(vc[0].note, pitch_of(b)), "b has the voice: note %g, b %g", vc[0].note, pitch_of(b));
 	EXPECT(about(vc[0].pres, 0.7f), "b's pressure: %g", vc[0].pres);
@@ -1638,6 +1703,7 @@ static void t_mono_attack() {
 	ticks(1);
 	EXPECT(near(vc[0].note, pitch_of(b)) && about(vc[0].pres, 0.4f) && vc[0].vpres > 0.5f, "a new attack: note %g pres %g vpres %g",
 	    vc[0].note, vc[0].pres, vc[0].vpres);
+	EXPECT(vc[0].starts == 2 && starts_total() == 2, "two notes: starts %u (total %u)", vc[0].starts, starts_total());
 	EXPECT(others_quiet(), "one voice");
 	key(b, 0.0f, -0.3f);
 	ticks(1);
@@ -1650,6 +1716,7 @@ static void t_mono_chord() {
 	for (int k : keys) key(k, 0.5f, 0.3f);
 	ticks(10);
 	EXPECT(vc[0].pres > 0.0f && others_quiet(), "a chord is one voice in mono: pres %g", vc[0].pres);
+	EXPECT(vc[0].starts == 1 && starts_total() == 1, "a chord in mono is one note: starts %u (total %u)", vc[0].starts, starts_total());
 	for (int k : keys) key(k, 0.0f, -0.2f);
 	ticks(1);
 	EXPECT(vc[0].pres == 0.0f, "all released");
@@ -1659,6 +1726,7 @@ static void t_mono_chord() {
 	int sounding = 0;
 	for (int v = 0; v < VOICECOUNT; v++) sounding += vc[v].pres > 0.0f;
 	EXPECT(sounding == 3, "poly again: %d voices", sounding);
+	EXPECT(starts_total() == 4, "poly again: three new notes, total %u (expected 4)", starts_total());
 	for (int k : keys) key(k, 0.0f, -0.2f);
 }
 
@@ -2014,6 +2082,7 @@ static const Scenario scenarios[] = {
     {"mono_style", t_mono_style},
     {"mono_preset", t_mono_preset},
     {"mi_mpe_note", t_mi_mpe_note},
+    {"note_starts", t_note_starts},
     {"mi_mpe_initial", t_mi_mpe_initial},
     {"mi_one_channel", t_mi_one_channel},
     {"mi_zone", t_mi_zone},

@@ -43,7 +43,7 @@ set(STRISO_SYNTH_CONTROL_SCENARIOS
   sc27_dials sc29_cc65 sc30_mode_messages sc31_steal_dup sc35_tuning_overflow
   sc37_blink sc38_no_synth settings_whitelist console_dials
   mono_roll mono_back mono_attack mono_chord mono_style mono_preset
-  mi_mpe_note mi_mpe_initial mi_one_channel mi_zone mi_steal mi_no_echo mi_modes mi_render)
+  mi_mpe_note note_starts mi_mpe_initial mi_one_channel mi_zone mi_steal mi_no_echo mi_modes mi_render)
 # scenarios of bugs not fixed yet, expected to fail (WILL_FAIL): each fix removed its entry, none
 # is left (the review's open findings have no scenario here)
 set(STRISO_SYNTH_CONTROL_KNOWN_FAILING "")

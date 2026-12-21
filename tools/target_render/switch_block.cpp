@@ -16,7 +16,6 @@
 
 #include "nsc/shim.h"
 #include "striso_dsp/engines/strisy.h"
-#include "defaults_strisy.h"
 #include "module_host.hpp"
 
 #define SYST_CSR (*reinterpret_cast<volatile uint32_t*>(0xE000E010u))

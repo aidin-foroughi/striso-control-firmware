@@ -176,7 +176,8 @@ SV_API int32_t sv_inject_control(sv_board* b, int32_t id, int32_t value);
 SV_API int32_t sv_inject_motion(sv_board* b, const int16_t raw[6]);
 
 /* Engine-level controls, bypassing the keys: writes voice v's controls (note, pres, vpres, but_x,
- * but_y) where synth_control writes them (synth_interface), or with v = -1 the 8 globals
+ * but_y, starts: the notes started on the voice, a whole number; a new value is a new note,
+ * nsc_voice.starts) where synth_control writes them (synth_interface), or with v = -1 the 8 globals
  * (acc_abs, acc_x, acc_y, acc_z, rot_x, rot_y, rot_z, pedal); the motion thread then stops
  * writing the globals. For renders of scripted performances (the golden checks). */
 SV_API int32_t sv_set_engine_controls(sv_board* b, int32_t v, const float* values);
@@ -256,6 +257,9 @@ SV_API int32_t sv_drive_path(sv_board* b, char* out, int32_t max);
  * period in ms as the board's LSI (32 kHz) gives it, 0: not started (app.cpp) */
 #define SV_TEST_CODEC_STALL 11
 #define SV_TEST_WATCHDOG_MS 12
+/* SV_TEST_VOICE_STARTS: the notes started on voice arg (0-9: nsc_voice.starts, its low 31 bits) as
+ * the engine got them last block, beside sv_state's controls (a new value: a new note) */
+#define SV_TEST_VOICE_STARTS 13
 SV_API int32_t sv_test(sv_board* b, int32_t what, int32_t arg);
 
 #ifdef __cplusplus

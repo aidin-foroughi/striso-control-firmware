@@ -19,10 +19,10 @@
 
 include("${PROJECT_SOURCE_DIR}/third_party/doctest/cmake/doctest.cmake")
 
-# --- the board's MIDI 2.0 output edge (ump_out.h) -----------------------------------------------------
+# --- the board's MIDI 2.0 output edge (ump_out.h), the built-in engine's declared defaults ------------
 # named sdk.* as when it was in awva's sdk/
-add_executable(striso_board_sdk_tests main.cpp test_ump_out.cpp)
-target_include_directories(striso_board_sdk_tests PRIVATE "${PROJECT_SOURCE_DIR}/third_party/doctest")
+add_executable(striso_board_sdk_tests main.cpp test_ump_out.cpp test_builtin_defaults.cpp)
+target_include_directories(striso_board_sdk_tests PRIVATE "${PROJECT_SOURCE_DIR}/third_party/doctest" ${STRISO_DSP_INCLUDE_DIRS})
 target_link_libraries(striso_board_sdk_tests PRIVATE awva::dsp awva_host_options)
 doctest_discover_tests(striso_board_sdk_tests TEST_PREFIX "sdk." PROPERTIES LABELS unit)
 
