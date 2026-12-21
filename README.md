@@ -18,7 +18,7 @@ This is an **unofficial fork**, not supported by Striso.
 
 ### Modelled instruments on the board
 
-The internal synth now has nine voice engines, several of them physical models that react to the Striso's touch the way the real instruments react to a player:
+The internal synth now has eleven voice engines (strisy built in, the ten awva engines installed as modules: see Updating firmware), several of them physical models that react to the Striso's touch the way the real instruments react to a player:
 
 - **Bowed strings:** a digital waveguide string driven by a friction bow with a modelled body. Pressure is the bow, tilt moves the bow from fingerboard to bridge, and a hard strike gives a short bite. Includes pizzicato.
 - **Woodwinds:** physically modelled reeds and flute (clarinets, saxophones, oboe, bassoon). Pressure is breath.
@@ -49,7 +49,7 @@ The Striso is now also a **class-compliant USB sound card**, called **"Striso Sy
 
 ## What this fork adds, in detail
 
-- **Nine voice engines on the board, with presets:**
+- **Eleven voice engines on the board, with presets** (strisy built in; the rest are modules, installed with the firmware's `striso_modules` zip):
 
   | Settings key | Voice | Presets |
   |---|---|---|
@@ -62,6 +62,8 @@ The Striso is now also a **class-compliant USB sound card**, called **"Striso Sy
   | amber | **brass** | trumpet, flugelhorn, trombone, horn, euphonium, tuba, harmon, plunger, section |
   | pink | **accordion** | clarinet, bassoon, piccolo, violin, musette, organ, master, bandoneon, harmonium |
   | (none) | **clarinet** | clarinet, bass clarinet |
+  | (none) | **reed** | one single-reed model, clarinet to saxophone (the timbre morphs the bore) |
+  | (none) | **sine** | awva's minimal example engine: a sine per voice |
 
   Every voice responds to pressure, strike velocity, tilt (x/y) and the pedal.
 - **Live control over USB:** every synth and effect parameter can be read and set while you play. So can the global touch sensitivity (pressure, velocity, tilt, bend, threshold) and a per-key sensitivity factor. You can save them to the board.
@@ -112,6 +114,9 @@ irm https://raw.githubusercontent.com/aidin-foroughi/striso-live/main/install-wi
 1. Plug in the Striso board with the **settings (square) button** held down. It attaches as a flash drive.
 2. Copy a `.uf2` file to that drive. The board reboots by itself.
 3. The current version is in `INFO_FW.TXT`. Copy `CURRENT.UF2` first to keep a backup.
+4. The engines other than strisy are modules: install the release's `striso_modules_<version>.zip` (unzip it) with the board tool, `striso install-modules <folder>` ([doc/install_modules.md](doc/install_modules.md)), or from Striso Live. The modules stay installed across firmware updates of the same engine ABI.
+
+`striso flash <uf2>` (the board tool, below) does steps 1 to 3 with its checks: the backup, the board, the version after flashing.
 
 A firmware update doesn't touch the bootloader or your saved settings. To go back, copy an [official release](https://github.com/striso/striso-control-firmware/releases/latest) or your backup the same way.
 
@@ -127,7 +132,7 @@ tools/build.sh                    # strisy built in; awva's engines are modules 
 striso flash build/firmware/striso_control.uf2     # the board tool (tools/striso; see Tools)
 ```
 
-The firmware lands in `build/firmware/striso_control.uf2`, next to the `.elf`, `.bin`, `.hex` and `.map`. Other options: `PRESET=firmware-debug` (`-Og`, no LTO, the synth DSP still `-O3`), `SYNTH_OPT="..."`, or any `-D<CMake option>`. The old `make`-style arguments (`uf2`, `clean`) still work. Each run configures from its arguments, so an option you leave out goes back to its default, as with make.
+The firmware lands in `build/firmware/striso_control.uf2`, next to the `.elf`, `.bin`, `.hex` and `.map`. Other options: `PRESET=firmware-debug` (`-Og`, no LTO, the synth DSP still `-O3`), `SYNTH_OPT="..."`, or any `-D<CMake option>`. `clean` removes the preset's build directory first. Each run configures from its arguments, so an option you leave out goes back to its default, as with make.
 
 The build checks the firmware. If a check fails, the build fails and no `.uf2` is written, so it can't be flashed. It checks that:
 
@@ -141,7 +146,7 @@ Without Docker you need cmake, ninja, the arm-none-eabi toolchain, python3 and g
 
 ```sh
 cmake --preset firmware && cmake --build --preset firmware
-make                              # the same, through the thin Makefile wrapper (also prog_*, gdb)
+make                              # the same, through the thin Makefile wrapper (also test, gdb)
 ```
 
 CMake options: `STRISO_SYNTH_OPT`/`STRISO_SYNTH_LTO` (flags of the synth DSP file), `STRISO_USB_AUDIO_PRE_VOLUME`, `STRISO_KERNEL_STATS` (ChibiOS lock-section statistics for `StcU`, on by default), `STRISO_LISTING`. Every build exports `compile_commands.json` for clangd and IDEs.
@@ -175,7 +180,7 @@ cmake --preset host-virtual && cmake --build --preset host-virtual && ctest --pr
 
 The library is `build/host-virtual/virtual/striso_virtual.*`; its API is `virtual/include/striso_virtual.h` (boards, render and taps, real time, the console and USB MIDI, key/control/motion injection, LEDs and state, the flash). Its tests (`ctest -L virtual`, also part of `tools/test.sh`):
 
-- every golden render of the firmware's 56 voices (default, stale and recorded performances, the effects) through the board's synth thread, bit for bit with `tests/golden/renders.txt` (Windows x64, macOS arm64 and x86_64, Linux);
+- every golden render of every voice entry, strisy's and every module's presets (default, stale and recorded performances, the effects) through the board's synth thread, bit for bit with `tests/golden/renders.txt` (Windows x64, macOS arm64 and x86_64, Linux);
 - the key streams (`tools/harness/keys`) through the firmware's message path, replayed on the straight engine: bit for bit;
 - voice switches leave nothing behind (an engine renders its golden after another ran);
 - console transcripts (`virtual/tests/transcripts`) and the real board's replies to the read-only commands, field for field (`transcripts/board`, recorded from a Striso);
@@ -189,14 +194,15 @@ A `v*` tag publishes a GitHub release (CI's `release` job, after every test has 
 
 | File | What |
 |---|---|
-| `striso_control_<version>.uf2` | the firmware: strisy built in, every awva engine a module (`striso install-modules`); `<version>` is what the board reports, e.g. `2026-12-19_v2.3.0-0-gabc1234` |
+| `striso_control_<version>.uf2` | the firmware, strisy built in; `<version>` is what the board reports, e.g. `2026-12-19_v2.3.0-0-gabc1234` |
+| `striso_modules_<version>.zip` | the board's engine packages of the same build (every awva engine's `<id>.awvapkg`): unzip, then `striso install-modules <folder>` |
 | `striso_virtual-<tag>-windows-x64.zip` | the virtual board for Windows x64 (`striso_virtual.dll`); needs the Microsoft Visual C++ 2015-2022 runtime, 14.28 or later |
 | `striso_virtual-<tag>-macos-universal.zip` | the virtual board for macOS 11 and later, Apple silicon and Intel (`libstriso_virtual.dylib`, arm64 + x86_64) |
 | `SHA256SUMS` | `sha256sum -c SHA256SUMS` |
 
 Each zip holds the library, `striso_virtual.h`, `COPYING`, the factory store and `manifest.json`. The factory store is the board's install of the engine modules (every awva engine in its slot, as `virtual/tests/stores/factory.store` is built: `factory.store`, on macOS `factory.store.arm64` and `factory.store.x86_64`): a host starts a board on a copy of it (`sv_options.module_store`) to have the engines the board has; without one the board is strisy alone. The manifest names the stores (`factory_store`, by architecture) with their sha256s, and holds the release version, the firmware version and the C API version the library itself reports (`sv_firmware_version`, `sv_api_version`), its sha256, the commit, what it links and the minimum OS. Striso Live loads the virtual board at run time and does not ship it. The macOS library is built with `UNIVERSAL=1 tools/virtual.sh` and its tests run on both slices; `tools/package.sh` loads each slice and refuses a library that links anything outside the system.
 
-`tools/release_dryrun.sh` makes the Windows parts on a PC into `dist/`, with the same scripts and tests (`--no-tests` to skip them): the UF2, the Windows zip and `SHA256SUMS`, then checks them (`tools/package.sh check`: the sums, every UF2 block, each zip against its manifest). Nothing is pushed or tagged.
+`tools/release_dryrun.sh` makes the Windows parts on a PC into `dist/`, with the same scripts and tests (`--no-tests` to skip them): the UF2, the modules zip, the Windows zip and `SHA256SUMS`, then checks them (`tools/package.sh check`: the sums, every UF2 block, every package's header in the modules zip, each virtual zip against its manifest). Nothing is pushed or tagged.
 
 ### Layout
 
@@ -215,7 +221,7 @@ Each zip holds the library, `striso_virtual.h`, `COPYING`, the factory store and
 | `tools` | PC tools, the Docker build environment, the renderers |
 | `third_party` | ChibiOS and uf2 (submodules), doctest |
 
-In a checkout from before this layout, `git submodule update --init` puts the submodules under `third_party/` (the old top-level `ChibiOS/` and `uf2/` directories can then be deleted). Blame skips the formatting commit when you run `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
+Blame skips the formatting commit when you run `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
 
 ## Tools
 

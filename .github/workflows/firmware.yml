@@ -10,6 +10,7 @@
 #
 # A tag v* publishes a GitHub release (tools/release_dryrun.sh makes the Windows parts on a PC):
 #   striso_control_<fw version>.uf2
+#   striso_modules_<fw version>.zip (the board's engine packages, for striso install-modules)
 #   striso_virtual-<tag>-windows-x64.zip, striso_virtual-<tag>-macos-universal.zip
 #     (the library, striso_virtual.h, COPYING, the factory store, manifest.json: tools/package.sh)
 #   SHA256SUMS
@@ -114,8 +115,10 @@ jobs:
         run: ci/firmware.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: uf2
-          path: dist/*.uf2
+          name: firmware
+          path: |
+            dist/*.uf2
+            dist/striso_modules_*.zip
           if-no-files-found: error
 
   host:
@@ -222,7 +225,7 @@ jobs:
             tools
             ci
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: # every artifact: uf2, virtual-windows-x64, virtual-macos-universal
+        with: # every artifact: firmware, virtual-windows-x64, virtual-macos-universal
           path: dist
           merge-multiple: true
       - name: SHA256SUMS, the checks, the GitHub release (ci/release.sh)

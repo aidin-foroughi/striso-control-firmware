@@ -16,9 +16,6 @@ openocd.log
 __pycache__
 *.pyc
 
-tools/utils/striso_util
-tools/utils/synth
-tools/utils/stribri
 # release files (tools/release_dryrun.sh, tools/package.sh) and CI's ccache (tools/ci_docker.sh)
 dist/
 .ccache/

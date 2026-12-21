@@ -5,8 +5,9 @@
 #
 #   make                                                         firmware: build/firmware/*.uf2
 #   make test                                                    host unit tests (ctest)
-#   make clean | version | release | prog_uf2 | prog_dfu | prog_openocd | prog_uart | prog_bmp
-#   make gdb | gdb_bmp | openocd
+#   make clean | version
+#   make gdb | gdb_bmp | openocd                                 debugging (an ST-Link or a Black Magic Probe)
+# Flashing is the board tool's (striso flash <uf2>: tools/striso, with its backup and version checks).
 #
 # Every run configures from its arguments, so an option left out goes back to its default.
 ##############################################################################
@@ -17,10 +18,9 @@ PROJECT      := striso_control
 ELF          := $(BUILDDIR)/$(PROJECT).elf
 CMAKE_ARGS   ?=
 
-.PHONY: uf2 all configure test clean version release prog_uf2 prog_dfu prog_openocd prog_uart \
-        prog_bmp gdb gdb_bmp openocd
+.PHONY: firmware configure test clean version gdb gdb_bmp openocd
 
-uf2 all: configure
+firmware: configure
 	cmake --build --preset $(PRESET)
 
 configure:
@@ -34,37 +34,6 @@ clean:
 
 version: configure
 	@grep -o '"[^"]*"' $(BUILDDIR)/generated/fwversion.h 2>/dev/null || cmake --build --preset $(PRESET) --target striso_fwversion
-
-release: uf2
-	mkdir -p releases
-	cp $(BUILDDIR)/$(PROJECT).uf2 releases/$(PROJECT)_$(shell sed -n 's/.*"\(.*\)".*/\1/p' $(BUILDDIR)/generated/fwversion.h).uf2
-
-prog_uf2: uf2
-	@# first put striso in UF2 mode if it isn't (the || true ignores striso_util failure)
-	@./tools/utils/striso_util -B 2>/dev/null && sleep 5 || true
-	@# uf2conv.py without -c: writes the .uf2 to the bootloader drive it finds
-	python3 third_party/uf2/utils/uf2conv.py -f 0xa21e1295 -b 0x08040000 $(BUILDDIR)/$(PROJECT).bin -o $(BUILDDIR)/$(PROJECT).uf2
-
-prog_dfu: uf2
-	@# first put striso in DFU mode if it isn't (the || true ignores striso_util failure)
-	@./tools/utils/striso_util -d 2>/dev/null && echo Resetting Striso in DFU mode... && sleep 3 || true
-	dfu-util -d0483:df11 -a0 -s0x8040000:leave -D $(BUILDDIR)/$(PROJECT).bin
-
-prog_openocd: uf2
-	openocd -f interface/stlink.cfg -f target/stm32h7x.cfg -c "program $(ELF) reset exit"
-
-prog_uart: uf2
-	./tools/stm32loader.py -e -w -v $(BUILDDIR)/$(PROJECT).bin
-
-# Upload firmware with Black Magic Probe
-prog_bmp: uf2
-	gdb-multiarch --batch $(ELF) \
-		-ex "target extended-remote /dev/ttyACM0" \
-		-ex "monitor swdp_scan" \
-		-ex "attach 1" \
-		-ex "load" \
-		-ex "compare-sections" \
-		-ex "kill"
 
 # Launch GDB via openocd debugger
 gdb:

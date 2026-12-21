@@ -7,7 +7,6 @@
 #   PRESET        firmware (default, Release) or firmware-debug
 #   FW_DIR        firmware checkout, relative to the current directory or absolute (default: the
 #                 checkout these tools are in), e.g. FW_DIR=../worktrees/fw-bowed
-#   `uf2` and `all` are accepted and ignored (the old make targets: the build always makes the .uf2)
 # Every run configures from these arguments (an option left out goes back to its default), as
 # make did. The guards (no soft-float, synth stack, load address) run in the build: if one fails
 # the build fails and no .uf2 is written. Output: <checkout>/build/<preset>/striso_control.uf2
@@ -26,7 +25,6 @@ for a in "$@"; do
     SYNTH_LTO=no) DEFS+=(-DSTRISO_SYNTH_LTO=OFF) ;;
     USE_VERBOSE_COMPILE=yes|verbose) VERBOSE=--verbose ;;
     clean) CLEAN=1 ;;
-    uf2|all) ;;
     -D*|-U*) DEFS+=("$a") ;;
     *) echo "build.sh: unknown argument '$a' (see the usage at the top of tools/build.sh)" >&2; exit 2 ;;
   esac

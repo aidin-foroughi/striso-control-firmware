@@ -6,6 +6,11 @@
 #   tools/package.sh uf2 <dist>
 #       build/firmware/striso_control.uf2 (tools/build.sh) to <dist>/striso_control_<fw version>.uf2,
 #       the version the firmware reports (build/firmware/generated/fwversion.h)
+#   tools/package.sh modules <dist>
+#       the board's engine packages, built with the firmware (build/firmware/modules/<id>.awvapkg:
+#       cmake --build --preset firmware --target target_modules; the fault_* test modules left
+#       out), to <dist>/striso_modules_<fw version>.zip: a folder striso_modules_<fw version>/ of
+#       <id>.awvapkg, for `striso install-modules <that folder>`
 #   tools/package.sh virtual <build dir> <dist> [<version>]
 #       the virtual board built by tools/virtual.sh (Windows: build/host-virtual, macOS:
 #       UNIVERSAL=1, build/host-virtual-universal) to
@@ -25,9 +30,10 @@
 #   tools/package.sh sums <dist>
 #       <dist>/SHA256SUMS of every other file in <dist>
 #   tools/package.sh check <dist> [<platform>...]
-#       checks a release directory: SHA256SUMS, the two UF2s (every block: magic, numbering, the
-#       board's family 0xa21e1295, above the bootloader), each zip against its manifest and name,
-#       a zip for each <platform> given (windows-x64, macos-universal), one version for all zips
+#       checks a release directory: SHA256SUMS, the UF2 (every block: magic, numbering, the board's
+#       family 0xa21e1295, above the bootloader), the modules zip (the UF2's version; every package's
+#       header, one ABI), each virtual zip against its manifest and name, a virtual zip for each
+#       <platform> given (windows-x64, macos-universal), one version for all virtual zips
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 FW="$(cd "$HERE/.." && pwd)"
@@ -41,6 +47,24 @@ uf2() {
   mkdir -p "$dist"
   cp "$FW/build/firmware/striso_control.uf2" "$dist/striso_control_$v.uf2"
   echo "$dist/striso_control_$v.uf2"
+}
+
+modules() {
+  local dist="$1" v
+  v="$(sed -n 's/.*FWVERSION "\(.*\)".*/\1/p' "$FW/build/firmware/generated/fwversion.h")"
+  [ -n "$v" ] || die "no version in build/firmware/generated/fwversion.h"
+  mkdir -p "$dist"
+  PKG_SRC="$FW/build/firmware/modules" PKG_OUT="$dist/striso_modules_$v.zip" PKG_TOP="striso_modules_$v" "$py" - <<'EOF'
+import os, sys, zipfile
+src, out, top = os.environ["PKG_SRC"], os.environ["PKG_OUT"], os.environ["PKG_TOP"]
+pkgs = sorted(f for f in os.listdir(src) if f.endswith(".awvapkg") and not f.startswith("fault_")) if os.path.isdir(src) else []
+if not pkgs:
+    sys.exit(f"package.sh: no engine packages in {src} (cmake --build --preset firmware --target target_modules)")
+with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+    for f in pkgs:
+        z.write(os.path.join(src, f), f"{top}/{f}")
+print(f"{out}: {' '.join(p[:-8] for p in pkgs)}")
+EOF
 }
 
 virtual() {
@@ -231,12 +255,39 @@ for f in uf2s:
             break
     print(f"{f}: {n} blocks, {sha(f)[:16]}")
 
+# the board's engine packages: one zip of the UF2's version, a folder of <id>.awvapkg, each a whole
+# package (awva's nsc/package.h header: NSCP, format 1, its file size), all of one ABI
+mods = [f for f in files if re.fullmatch(r"striso_modules_(.+)\.zip", f)]
+if len(mods) != 1:
+    err(f"want one striso_modules_<version>.zip: {mods}")
+for f in mods:
+    top = f[:-4]
+    if [u[len("striso_control_"):-4] for u in uf2s] != [top[len("striso_modules_"):]]:
+        err(f"{f}: not the UF2's version ({uf2s})")
+    with zipfile.ZipFile(os.path.join(d, f)) as z:
+        if z.testzip() is not None:
+            err(f"{f}: corrupt"); continue
+        names, abis = z.namelist(), set()
+        for n in names:
+            b = z.read(n)
+            if not re.fullmatch(re.escape(top) + r"/[a-z0-9_]+\.awvapkg", n) or n.split("/")[1].startswith("fault_"):
+                err(f"{f}: {n} is not <folder>/<engine>.awvapkg"); continue
+            head = struct.unpack_from("<4sIIIIIII", b, 0) if len(b) >= 32 else (b"",) * 8
+            magic, fmt, hsize, abi, size = head[0], head[1], head[2], head[3], head[7]
+            if (magic, fmt, hsize, size) != (b"NSCP", 1, 64, len(b)):
+                err(f"{f}: {n} is not a whole engine package"); continue
+            abis.add(abi)
+        if not names or len(abis) != 1:
+            err(f"{f}: {len(names)} packages, ABIs {sorted(abis)}: want packages of one ABI")
+        else:
+            print(f"{f}: {len(names)} engine packages, ABI {abis.pop()}")
+
 # the virtual boards: a zip per platform, each with its library, header, licence and a manifest
 # that matches the library and the file name
 zips = {}
 for f in files:
     m = re.fullmatch(r"striso_virtual-(.+)-(windows-x64|macos-universal)\.zip", f)
-    if f.endswith(".zip") and not m:
+    if f.endswith(".zip") and not m and f not in mods:
         err(f"{f}: not a striso_virtual-<version>-<platform>.zip")
     if m:
         zips[m.group(2)] = f
@@ -284,8 +335,9 @@ EOF
 
 case "${1:-}" in
 uf2) [ $# -eq 2 ] || die "usage: tools/package.sh uf2 <dist>"; uf2 "$2" ;;
+modules) [ $# -eq 2 ] || die "usage: tools/package.sh modules <dist>"; modules "$2" ;;
 virtual) [ $# -ge 3 ] && [ $# -le 4 ] || die "usage: tools/package.sh virtual <build dir> <dist> [<version>]"; virtual "${@:2}" ;;
 sums) [ $# -eq 2 ] || die "usage: tools/package.sh sums <dist>"; sums "$2" ;;
 check) [ $# -ge 2 ] || die "usage: tools/package.sh check <dist> [<platform>...]"; check "${@:2}" ;;
-*) die "usage: tools/package.sh uf2|virtual|sums|check ... (see the top of tools/package.sh)" ;;
+*) die "usage: tools/package.sh uf2|modules|virtual|sums|check ... (see the top of tools/package.sh)" ;;
 esac
