@@ -1,5 +1,5 @@
-// Flash bank 2 of the H743: the one flash the application writes (doc/preset_store.md, research/
-// board_engine_modules.md). The map:
+// Flash bank 2 of the H743: the one flash the application writes (doc/preset_store.md, doc/
+// engines.md's Engine modules). The map:
 //   sectors 0-1  0x08100000  the sound preset store (preset_store.hpp), the two taking turns
 //   sectors 2-6  0x08140000  engine-module slots, three to a sector (module_host.hpp), each
 //                            module run in place from its slot

@@ -1,93 +1,37 @@
-# Sound engines: the contract
+# Sound engines on the board
 
-The engines, the effects, the engine contract and the SDK are in the engines repository: the `engines/` git submodule, pinned by commit (awva/README.md, awva/PROVENANCE.md). Paths below such as `dsp/`, `sdk/` and `tools/harness/` are in it. Exceptions stay in this repository: `strisy.h` (the port of the upstream `synth.dsp`), `fastpow.h` and `ump_out.h`.
+The engines, the effects, the engine contract and the SDK are awva's: the `awva/` git submodule, pinned by commit (awva/README.md, awva/PROVENANCE.md). Two DSP files stay in this repository: `dsp/include/striso_dsp/strisy.h` (strisy, the port of the upstream `synth.dsp`) and `dsp/include/striso_dsp/ump_out.h` (the board's MIDI 2.0 out).
 
-Every sound engine of the Striso (strisy, va, modal, bowed, wind, ep, brass, accordion, clarinet, reed, sine) and the master effects keep one contract. The firmware is one host of it, a program on the PC another. An engine can be built, tested, rendered and played without the firmware.
-
-- **The contract:** `dsp/include/awva/engine.h`. It has the `awva::VoiceEngine` and `awva::Effect` concepts, `VoiceControls`, `EngineInfo` and the memory placements.
-- **The engines:** strisy is C++ (`dsp/include/striso_dsp/engines/strisy.h`, `awva::engines::strisy`), built into the firmware. awva's engines are Rust (`awva/rust/engines/<name>`, awva/docs/rust.md): on the board each is a module in a slot (below: Engine modules; `striso install-modules` installs them, the board tool in `tools/striso`), on the PC a component. Writing an engine is awva's (its docs/rust.md); the C++ shape below is strisy's. The master effects are awva's, Rust (`awva/rust/awva-fx`), linked into the firmware through their C ABI (`awva_fx.h`; `cmake/AwvaFx.cmake`).
+- **The contract** is awva's, and this file does not restate it:
+  - awva's engines implement the Rust `Engine` trait (awva/docs/rust.md);
+  - strisy implements its C++ kit, `awva/dsp/include/awva/engine.h` (the `awva::VoiceEngine` concept, `EngineInfo`, the `StreamMemory`/`BulkMemory` regions, `Regions`, `Cost`), on the controls of `awva/dsp/include/awva/controls.h` (`awva::NoteControls` per voice, `awva::InstrumentControls` for the whole instrument);
+  - a host sees every engine, built in or loaded, through the engine component ABI, `awva/component/include/nsc/nsc.h` (`nsc_component`, `nsc_desc`, `nsc_voice`).
+- **The engines:** strisy is built into the firmware (`dsp/include/striso_dsp/engines/strisy.h`, `awva::engines::strisy`). awva's engines are Rust (`awva/rust/engines/<name>`): on the board each is a module in a slot (below: Engine modules; `striso install-modules` installs them, the board tool in `tools/striso`), on the PC a component. The master effects are awva's, Rust (`awva/rust/awva-fx`), linked into the firmware through their C ABI (`awva_fx.h`; `cmake/AwvaFx.cmake`).
 - **The board's host:** `src/synth/synth_strisy.cpp`.
-- **The PC's host:** `sdk/`. It has the engine libraries, the contract test suite, the renderer and the host shell.
+- **The PC's hosts:** awva's programs (`awva/rust/awva-sdk`; below: On the PC).
 
-## The contract
-
-An engine is a plain-data object. Zero-filled storage is a valid engine before `init()`: on the board it lives in zero-filled DTCM, and no constructor runs. It has no globals, no heap, no HAL and no ChibiOS, and it makes no libm calls on its hot paths (newlib does parts of `expf`, `powf` and `tanf` in software double precision). Its large buffers are memory regions that the host gives it. A block is `BLOCK` = 32 samples.
-
-| | |
-|---|---|
-| `init(fast, large, sample_rate, voices)` | Start from silence. The regions stay the engine's until the next `init`. `voices <= info.budget.max_voices`. |
-| `reset()` | Back to silence. The preset and the live parameter values are kept. Afterwards it plays exactly as a fresh engine with that preset and those values. |
-| `process(vc, g, out)` | One block. `vc[voices()]` are the voices' controls and `g` the globals. `out[0..channels)` gets `BLOCK` samples each, at about ±4 full scale (the board's volume is ×0.25 and it clips at ±1). |
-| `active_voices()`, `voices()` | The voices sounding now, and the count `init()` set. |
-| `num_presets()`, `preset_name(i)`, `set_preset(i)`, `preset()` | Presets. `set_preset` works at any time between blocks. `preset()` is -1 for an engine without presets. |
-| `param_desc(i)`, `param(i)`, `set_param(i, v)` | Live parameters. `param_desc` is `nullptr` past the last one. `set_param` is a write by `write_param`'s rule: NaN is ignored, the value is clamped to [min, max] and rounded unless continuous. Then the engine's `changed()` runs. An engine that glides to a written value (wind, bowed) glides with `strisy::glide_param`: the glide arrives on the value exactly, so a parameter taken to its extremes and back sounds as if it was never touched (the contract checks it). |
-| `info` | An `EngineInfo` (below). |
-
-An `Effect` is the same, with `init(fast, large, sample_rate)` and `process(in, out)`. `EffectInfo` gives its channel counts.
+## What the board gives an engine
 
 ### Controls
 
-`awva::VoiceControls` is one voice:
+Every voice gets an `awva::NoteControls` each block (awva's controls.h has the fields and their ranges). From the keys (`synth_control.cpp` `update_synth_voice`): the pitch with the x bend (0.5 x³), the pressure, its rate, and the timbre (y, with the keys' tilt crosstalk removed: `key_timbre`); a new note on a voice adds 1 to its `starts` after its controls are written (`count_start`), so an engine never sees a new count with the old note's controls. From MIDI in: awva's decoder (below: MIDI in and the keys). The instrument's `awva::InstrumentControls` are the pedal and the board's motion sensors.
 
-| field | |
-|---|---|
-| `note` | Pitch in semitones, in MIDI numbering (69 = A4). It is fractional, with bends and tunings included. |
-| `pres` | Pressure: 0 is released and 1 is firm. It goes up to about 1.5. |
-| `vpres` | The pressure's velocity, about -1 to 1. It is above 0 while the key goes down (the strike) and below 0 while it comes up (the release). |
-| `but_x`, `but_y` | Tilt along and across the row, -1 to 1. synth_control has already bent `note` by 0.5 x³. |
-| `gate` | 1 while the key is held, else 0. |
-| `strike`, `release` | The velocity (0 to 1) of the strike that opened the gate and of the release that closed it. Each is kept until the next. |
+### Words and heroes
 
-The first five are the board's key signals (`strisy::VoiceControls`): this is what synth_control writes. `awva::track_key()` derives `gate`, `strike` and `release` from them once per block. A MIDI host sets them from the note-on and the note-off. The engines written for the board read the five key signals: their `Engine::vc` is `strisy::VoiceControls`. An engine that wants the notes declares `awva::VoiceControls vc[]` and gets all eight.
+- **Heroes:** up to 8 live parameter names per engine, in display order: the knobs an app shows first, with a list per preset where its character lives elsewhere (awva's `Heroes`, `PresetHeroes`). `StcH` replies `H <voice> <name>... | <fx name>...`: the current voice's list (its preset's, else its engine's), a bar, then the effects'.
+- **Words:** every parameter's words for people, from awva's `ParamDesc` (`param_text/<engine>.json` in awva; the icons are awva's `assets/icons`). `Stcw` replies `words 0 <voice> <count>`, then a line per parameter in `Stcp`'s order, `<index> <icon> <label>|<hover>`, then `words end`. The icon is `concept` or `concept+modifier`. A build without the text (`STRISO_PARAM_TEXT=OFF`: awva's `AWVA_PARAM_TEXT 0`) replies `<index> - |` for each: an app then shows the name.
 
-`GlobalControls`:
+### Memory
 
-- `acc_abs` and `acc_x/y/z`: the accelerometer in g. At rest it reads 1 g, pointing down.
-- `rot_x/y/z`: the gyroscope, about -1 to 1.
-- `pedal`: 0 to 1. At rest it is 3/16, the board's default.
+awva's three regions (engine.h `Region`) go here on the board:
 
-### EngineInfo
-
-- **name, summary.** The name is the firmware's, as the `v` console command lists it.
-- **channels.** 1 or 2.
-- **inputs.** The `Input` bits of the controls the engine reads. An input it doesn't declare must make no difference to its output; the contract suite checks this. Declaring an input it doesn't read is allowed (the suite only checks the other way). The pitch is always read.
-- **budget.**
-  - `max_voices` is a hard limit.
-  - `instr_per_block` is the worst preset's QEMU instruction count per block: 10 voices, the default performance, `tools/target_render/profile.sh`. The board has 314k cycles per block.
-  - `tail_seconds`: after the last release the engine is silent (below 1e-4) and idle within this time.
-- **state_bytes, fast_bytes, large_bytes.** The engine object, its FastMemory and its LargeMemory.
-- **num_presets, num_params.**
-- **heroes, preset_heroes.** Up to 8 live parameter names, in display order: the knobs an app shows first. A list per preset can override the engine's, for presets whose character lives elsewhere (va's pad, bowed's pizzicato). `heroes_of(info, preset name)` gives the list that applies.
-  - The effects have theirs too: fx's are `rvmix` and `dlmix`.
-  - They were seeded from Striso Live's `hero.dart`. The contract suite checks that every name is one of the engine's parameters and every override names one of its presets.
-  - The board sends them: `StcH` replies `H <voice> <name>... | <fx name>...`, the current voice's list (its preset's override, else its engine's), a bar, then the effects'. The app reads them from the board.
-- **label, hover, icon.** Every parameter's words for people, from awva's `ParamDesc` (`param_text/<engine>.json` in awva; the icons are awva's `assets/icons`, `docs/icons.md`).
-  - The board sends them: `Stcw` replies `words 0 <voice> <count>`, then a line per parameter in `Stcp`'s order, `<index> <icon> <label>|<hover>`, then `words end`. The icon is `concept` or `concept+modifier`.
-  - A build without the text (`STRISO_PARAM_TEXT=OFF`: awva's `AWVA_PARAM_TEXT 0`) replies `<index> - |` for each: an app then shows the name.
-
-### Memory and where it goes
-
-The host places three kinds of memory:
-
-| | what | the board |
+| region | what | the board |
 |---|---|---|
-| `Placement::tcm` | The engine object: the hot state, small. | DTCM (`.ram5_clear`, 128 KB for the engine running, the effects and the stacks) |
-| `Placement::fast` | `FastMemory`: large, touched every sample. | AHB SRAM1/2 (`.ram1_clear`, 256 KB) |
-| `Placement::large` | `LargeMemory`: large, any RAM. | AXI SRAM (`.bss`, 512 KB) |
+| hot | the engine object: small, touched every sample | DTCM (`.ram5_clear`) |
+| stream | `StreamMemory`: large, touched every sample | AHB SRAM1/2 (`.ram1_clear`) |
+| bulk | `BulkMemory`: large, touched per block or rarely | AXI SRAM (`.bss`) |
 
-An engine without a region declares it `NoMemory`. On the PC, `awva::Memory<E>` holds both regions in one object.
-
-What each engine needs:
-
-| engine | state | FastMemory | LargeMemory |
-|---|---|---|---|
-| bowed | | strings, 100 KB | section delay, 8 KB |
-| brass | | | bores, 80 KB |
-| wind | | | 160 KB |
-| reed | | | 160 KB |
-| fx | | delay and pre-delay, 80 KB | reverb ring, 64 KB |
-
-On the board only one engine runs at a time, so every engine, built in or loaded, runs in the same three arenas (`src/synth/module_host.hpp`, the board's limits): hot 24 KB in DTCM (the largest is strisy's component state, 19.4 KB), stream 100 KB (bowed's strings) and bulk 160 KB (reed's). A switch zeroes the new engine's share of each (the component ABI's zero-filled regions) and runs its `init()`, so an engine always starts from the state it has at power on; nothing of an engine is kept while another one runs. The console reports the limits (Stco's first line, `slot limits ...`); an engine over them is refused (a built-in one at compile time, a module at its build by `awva-package module --limits` and again at its install). An engine whose `init()` writes every byte of its regions itself declares `static constexpr bool init_writes_memory = true;` in its traits (strisy's `engines/strisy.h`); `tests/test_engine_memory.cpp` checks that `init()` over arbitrary bytes leaves the same regions and renders the same as over zeros.
+Only one engine runs at a time, so every engine, built in or loaded, runs in the same three arenas (`src/synth/module_host.hpp`, the board's limits): hot 24 KB (the largest is strisy's component state, 19.4 KB), stream 100 KB (bowed's strings) and bulk 160 KB (reed's). A switch zeroes the new engine's share of each (the component ABI's zero-filled regions) and runs its `init()`, so an engine always starts from the state it has at power on; nothing of an engine is kept while another one runs. The console reports the limits (Stco's first line, `slot limits ...`); an engine over them is refused (a built-in one at compile time, a module at its build by `awva-package module --limits` and again at its install). An engine whose `init()` writes every byte of its regions itself may say so (engine.h `init_writes_memory`; strisy's `engines/strisy.h`), and awva's contract suite proves it (`awva_contract`, `memory.init_writes_memory`).
 
 ## Writing an engine
 
@@ -102,28 +46,30 @@ Then measure:
 ### On the board
 
 `synth_strisy.cpp` is the board's host:
-- **One path.** Every engine is an engine component (`nsc/nsc.h`): the built-in ones through the shim (`nsc/shim.h`, registered by an entry of `nsc_entry()`'s shape), the slots' modules as loaded (`src/synth/module_loader.hpp`). The host plays each through its `const nsc_component*` (`process_voices` with the board's controls, `set_preset`, `set_param`, `load_values`), in the board's floating-point mode (`NSC_MODE_KEEP_DENORMALS`), and knows nothing of which engine is which.
+- **One path.** Every engine is an engine component (`nsc/nsc.h`): the built-in strisy through awva's C++ shim (`nsc/shim.h`), the slots' modules as loaded (`src/synth/module_loader.hpp`). The host plays each through its `const nsc_component*` (`process_voices` with the board's controls, `set_preset`, `set_param`, `load_values`), in the board's floating-point mode (`NSC_MODE_KEEP_DENORMALS`), and knows nothing of which engine is which.
 - **Placement.** The hot arena sits in DTCM, the stream one in `.ram1_clear` and the bulk one in `.bss`; the master effects are placed the same way.
-- **Controls.** The keys' signals go to the engines' controls in one place: synth_interface points into `controls_vc` and `controls_g`, and `track_key` runs every block.
+- **Controls.** The keys' signals go to the engines' controls in one place: synth_interface points into `controls_vc` and `controls_g`, and every block the gates follow from them (a key is held while it has pressure).
 - **The stack.** The build's stack check is told what the host's indirect calls reach (`cmake/firmware_checks.cmake`: the built-in components' functions); the synth thread's 4 KB holds the host's frame and an engine's deepest call, and a module's measured stack (0.1-0.7 KB) must be at most `kStackSpare` (3 KB). The board reads preset files itself: it resolves one against each parameter's default (`awva/preset.h`) and the engine takes the values at once (`load_values`, bit for bit its `load_preset`).
 - **Presets.** Every preset of every engine is one entry of the voice list.
 
-### Engine modules (research/board_engine_modules.md)
+### Engine modules
 
-An awva engine can also be built as a **module**: its component (`nsc/shim.h`, `NSC_DEFINE_ENTRY`) compiled with the synth file's exact flags, plus `-mword-relocations -fno-threadsafe-statics`, and linked at 0 by `tools/module/module.ld`. The linker refuses `.data`, `.bss`, `.init_array` and a GOT. awva's packager `awva-package module` (`rust/awva-package`) then turns the ELF into the board's image payload (`<id>.nscm`):
+Every awva engine reaches the board as a **module**: its Rust crate built for the board (`cargo rustc --features module --crate-type staticlib --target thumbv7em-none-eabi`, with the toolchain awva pins) and linked at 0 by `tools/module/module.ld` with the board's GNU ld (`tools/target_render/modules.cmake` builds the firmware's set). A module is code executed in place from its slot: no writable static data, no constructors; the linker script refuses `.data`, `.bss`, `.init_array` and a GOT, so a module that needs one fails to link. awva's packager `awva-package module` (`rust/awva-package`) then turns the ELF into the board's image payload (`<id>.nscm`):
 - the module header (256 bytes);
-- the R_ARM_ABS32 offsets, the only relocation it accepts;
+- the relocations: the places that hold an address, each a word holding one (`R_ARM_ABS32`) or a Thumb-2 MOVW/MOVT pair loading half of one (LLVM's, in Rust code; `nsc/package.h` `RELOC_MOVW`, `RELOC_MOVT`); the loader adds the slot's address to each as it programs the image;
 - the image.
 
-It also writes the **engine package** (`<id>-<slug>.awvapkg`, awva's docs/packages.md), the one format every host loads: a manifest (`awva-package/2`: the engine, a label, the awva commit, its targets), an image per target (the board's Cortex-M7 module, the PCs' libraries; each host takes its own and skips the rest) and the preset files. A package without images is presets-only, for a built-in engine. The format, its checks and the relocator are awva's `nsc/package.h` (the board's loader) and its crate `awva-package` (the packager, and `striso install-modules`' reader), held together by golden vectors (its docs/packages.md).
+It also writes the **engine package** (`<id>-<slug>.awvapkg`, awva's docs/packages.md), the one format every host loads: a manifest (`awva-package/2`: the engine, a label, the awva commit, its targets), an image per target (the board's Cortex-M7 module, the PCs' libraries; each host takes its own and skips the rest) and the preset files. A package without images is presets-only, for a built-in engine. The format, its checks and the relocator are awva's `nsc/package.h` (the board's loader) and its crate `awva-package` (the packager, and `striso install-modules`' reader), held together by golden vectors (its docs/packages.md). The test modules that fault (`tests/fault_module/fault_module.c`) are C, built with `-mword-relocations` to the same rules.
+
+**The checks** a slot passes before its module runs (`module_store.cpp` `inspect`, the same at install and at every boot): the module header's own crc and integrity; the ABI (the firmware's `NSC_ABI`), the architecture, FPU and float ABI; the limits (the regions, the image's size against the slot, the stack, the voices); the image's crc as it is stored; and no fault mark. A slot that fails one lists with its reason and is never run.
+
 - **The gate** (`ctest -L target_module`, preset firmware, `--target target_renders`): `tools/target_render/render_module.cpp` loads each engine's package on QEMU, checks it as the board would, relocates it into a slot at a non-zero address 32 bytes at a time, and renders through `process_voices()`. Every render equals the compiled-in engine's `tests/golden/target_renders.txt` hash.
-- **The slots** (`src/synth/module_store.{hpp,cpp}`, the same code on the board and on Virtual) are 15 slots of 43,680 bytes, three in each of bank 2's sectors 2..6 (`research/board_slot_layout.md`); every engine on the board is an embedded component (no MIDI side, no preset files: 4-31 KB), so each fits one. A sector is the unit of erasing: erasing a slot (an install over it, `Stcz`) holds the synth silent for the moment, copies the sector's other two slots into the idle bulk arena, erases the sector and programs them back; the erased slot's engine, if it was loaded, is listed as `erased` and stays silent until the next start. Virtual keeps them in a file (`sv_options.module_store`) and takes the package's library for its own PC. A module that passes every check is listed after the compiled-in engines at the next boot. This is the only way a loaded engine reaches Virtual: there is no engine folder.
+- **The slots** (`src/synth/module_store.{hpp,cpp}`, the same code on the board and on Virtual) are 15 slots of 43,680 bytes, three in each of bank 2's sectors 2..6: a whole number of 32-byte flash words, three to a 128 KB sector less 32 bytes (`src/synth/module_host.hpp`). Every engine on the board is an embedded component (no MIDI side, no preset files: 4-31 KB), so each fits one; a slot's last 320 bytes are its trailer (the fault mark, the record, the module header: `module_store.hpp`). A sector is the unit of erasing: erasing a slot (an install over it, `Stcz`) holds the synth silent for the moment, copies the sector's other two slots into the idle bulk arena, erases the sector and programs them back; the erased slot's engine, if it was loaded, is listed as `erased` and stays silent until the next start. Virtual keeps them in a file (`sv_options.module_store`) and takes the package's library for its own PC. A module that passes every check is listed after the compiled-in engines at the next boot. This is the only way a loaded engine reaches Virtual: there is no engine folder.
 - **The console:**
-  - `Stci` + dest `s` + length (u32 LE), then the package's raw bytes. The replies are `m begin ok <tag> <free>`, then `m <bytes> <crc>` every 4 KB, then `m ok <slot> <id> <version> <abi>` or `m err <reason>`. The bytes are the console's one upload stream (`kStreams`, as `F`): an upload that stops arriving gives `m err timeout: no byte for <ms> ms at <bytes> of <length>`, and a refused one's bytes are taken and dropped, never read as commands. The slot's erase (1.1 to 2.2 s on the board) holds the console while the host's next bytes wait in the USB queue: the stale interval counts from when the board has handled a byte, not from its arrival (`console.hpp` `ready()`), or every install would stop there, as the first one on the board did.
+  - `Stci` + dest `s` + length (u32 LE), then the package's raw bytes. The replies are `m begin ok <tag> <free>`, then `m <bytes> <crc>` every 4 KB, then `m write <slot>` (the slot is being erased and written) and `m ok <slot> <id> <version> <abi>`, or `m err <reason>` at the first problem. The bytes are the console's one upload stream (`kStreams`, as `F`): an upload that stops arriving gives `m err timeout: no byte for <ms> ms at <bytes> of <length>`, and a refused one's bytes are taken and dropped, never read as commands. The slot's erase (1.1 to 2.2 s on the board) holds the console while the host's next bytes wait in the USB queue: the stale interval counts from when the board has handled a byte, not from its arrival (`console.hpp` `ready()`), or every install would stop there, as the first one on the board did.
   - `Stco` lists the slots: `slot <k> empty|partial`, or `slot <k> <id> <version> <abi> <bytes> ok|disabled: <reason>`, then `slot end`.
   - `Stcz<kk>` erases one (two digits, `Stcz07`): `m erased <k>`.
   - `Stcb` (read only) reports bank 2's flash controller: `bank2 writes on|off cr2 <hex> sr2 <hex> optsr <hex> wpsn2 <hex> prar2 <hex> scar2 <hex>`, then the erases and the flash words written since boot with the last of each and how it ended: `bank2 erase <n> failed <n>[ last sector <k> <why> <ms> ms ended sr2 <hex>]`, `bank2 program <n> failed <n>[ last sector <k> offset <hex> <why> <ms> ms ended sr2 <hex>]` (`src/app/bank2_flash.h` `Diag`; `striso bank2`).
-  - The board answers `m err no module store` until its flash driver comes (M4).
 
 ### MIDI in and the keys
 

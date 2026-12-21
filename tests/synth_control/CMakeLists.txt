@@ -1,8 +1,8 @@
 # synth_control.cpp on the PC (test_synth_control.cpp): the firmware's key, MIDI and settings logic
 # compiled unchanged with stubs, one scenario per test, and the key streams (tools/harness/keys) replayed through
 # the message path against golden trace checksums.
-#   synth_control.<scenario>          a scenario of the review (research/review_synth_control.md:
-#                                     SC-xx, and the known bugs Bx), or of the MIDI note input (mi_*);
+#   synth_control.<scenario>          a scenario of synth_control's review (SC-xx, and the bugs it
+#                                     found, Bx: each test says what it checks), or of the MIDI note input (mi_*);
 #                                     fails if one of its checks fails
 #   control_replay.<name>.<mode>      tools/harness/keys/<name>.csv through synth_message in MPE,
 #                                     Normal and Mono mode and with mono legato (MPE): no note left on, and the trace (MIDI out

@@ -1,4 +1,4 @@
-// Module renderer (the module gate of research/board_engine_modules.md): an engine package
+// Module renderer (the module gate: doc/engines.md, Engine modules): an engine package
 // (.awvapkg) installed and played on QEMU's mps2-an500 by the board's own code, and played through
 // the same scripted performance as render_target.cpp. No engine is compiled in here:
 //   - the install: the firmware's installer (src/synth/module_store.cpp Installer) takes the package

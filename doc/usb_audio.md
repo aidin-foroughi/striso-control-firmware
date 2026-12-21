@@ -160,7 +160,7 @@ sets the ring target in frames, and `Stct000` prints it.
 
 ## Latency marker: `Stcl1`, `Stcl0`
 
-For measuring the USB audio latency electronically (Striso Live's `packages/striso_bench`):
+For measuring the USB audio latency electronically (Striso Live's `crates/striso-bench`):
 
 - `Stcl1` writes a marker over the first 32 frames of the next packet the USB ISR builds, on the
   right channel only (the left keeps the synth). The marker is a 32-chip pseudo-random sequence

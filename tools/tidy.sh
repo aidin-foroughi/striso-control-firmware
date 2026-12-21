@@ -8,7 +8,7 @@
 # Usage: [FW_DIR=<checkout>] [TIDY_JOBS=<n>] tools/tidy.sh [files...]   (default: all of the above;
 #   TIDY_JOBS: clang-tidy processes at once, default the CPU count)
 # Not tests/test_config_store.cpp: bugprone-unchecked-optional-access and bugprone-assert-side-effect
-# hang clang-tidy 15 on it (research/STATUS.md backlog).
+# hang clang-tidy 15 on it.
 # Without bugprone-unchecked-optional-access everywhere (both .clang-tidy, ours and awva's): clang-tidy
 # 15's dataflow analysis for it didn't terminate on awva's C++ renderer (sdk/tools/awva_render.cpp at
 # awva f701fcc, step 9; alone it ran 1 h 50 min; awva's programs are Rust now), as on

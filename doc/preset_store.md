@@ -14,7 +14,7 @@ Code:
 Bank 2 is shared by two users of one driver (`src/app/bank2_flash.h`), behind one build option, `STRISO_BANK2_WRITES`:
 
 - sectors 0-1: this preset store;
-- sectors 2-6: engine-module slots (`research/board_engine_modules.md`);
+- sectors 2-6: engine-module slots (doc/engines.md, Engine modules);
 - sector 7: the devspec, never written.
 
 | address | what | written by |
@@ -24,7 +24,7 @@ Bank 2 is shared by two users of one driver (`src/app/bank2_flash.h`), behind on
 | 0x08040000 .. 0x080fffff | fwinfo and the application | the bootloader (app UF2) |
 | **0x08100000, 128 KB** | **preset store, sector A** (bank 2, sector 0) | **the application, with `STRISO_BANK2_WRITES`** |
 | **0x08120000, 128 KB** | **preset store, sector B** (bank 2, sector 1) | **the application, with `STRISO_BANK2_WRITES`** |
-| 0x08140000 .. 0x081dffff | engine-module slots, bank 2 sectors 2-6 (research/board_engine_modules.md) | the application, with `STRISO_BANK2_WRITES` (the module installer) |
+| 0x08140000 .. 0x081dffff | engine-module slots, bank 2 sectors 2-6 (doc/engines.md, Engine modules) | the application, with `STRISO_BANK2_WRITES` (the module installer) |
 | 0x081e0000, 128 KB | devspec: serial, factory calibration | the factory / bootloader |
 
 **The application is now linked into bank 1 only.** In `ld/STM32H743xI_uf2.ld`, `flash0` ends at 0x08100000 (764 KB; the image, strisy built in, uses about 270 KB today). Before this change, `flash0` ran on into bank 2 up to the devspec sector.
