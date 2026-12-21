@@ -204,7 +204,7 @@ fn a_flash_and_its_health_check() {
 	flash::flash(&mut link, &f, false, &folders, &mut out).unwrap();
 	let out = String::from_utf8(out).unwrap();
 	assert!(out.contains(&format!("running: {fw}")), "{out}");
-	assert!(link.present() && link.drive().unwrap().is_none(), "back from the bootloader");
+	assert!(link.present().unwrap() && link.drive().unwrap().is_none(), "back from the bootloader");
 	// another version than the board then runs: the recovery
 	std::fs::write(&f, image("2001-01-01_v0.0.1-0-g0000000")).unwrap();
 	let e = flash::flash(&mut link, &f, false, &folders, &mut Vec::new()).unwrap_err();
@@ -220,7 +220,7 @@ fn a_flash_and_its_health_check() {
 	std::fs::write(&f, &bad).unwrap();
 	let e = flash::flash(&mut link, &f, false, &folders, &mut Vec::new()).unwrap_err();
 	assert!(matches!(e, striso::Error::Refused(_)) && e.to_string().starts_with("REFUSED: block 0 writes 0x08100000"), "{e}");
-	assert!(link.present(), "never in the bootloader");
+	assert!(link.present().unwrap(), "never in the bootloader");
 }
 
 #[test]

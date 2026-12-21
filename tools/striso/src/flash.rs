@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use striso_proto::Target;
-use striso_proto::civil::stamp;
+use striso_proto::save_touch::stamp;
 use striso_proto::save_touch::write_backup;
 
 use crate::board::{self, SHORT};
@@ -58,7 +58,7 @@ pub fn enter_bootloader(link: &mut dyn Link) -> Result<PathBuf> {
 	link.connect()?;
 	link.command(b"B", SHORT); // (the board resets before it replies)
 	link.disconnect();
-	wait_for(link, Duration::from_secs(30), "UF2 bootloader drive", |l| l.drive().ok().flatten())
+	wait_for(link, Duration::from_secs(30), "UF2 bootloader drive", |l| l.drive())
 }
 
 /// Copies the drive (CURRENT.UF2: the whole flash, the devspec included; CONFIG.UF2, the info files)
@@ -115,7 +115,7 @@ fn write_to_drive(drive: &Path, name: &str, data: &[u8]) -> Result<()> {
 /// Waits for the board to leave its bootloader and come back on USB.
 fn wait_reboot(link: &mut dyn Link) -> Result<()> {
 	link.disconnect();
-	wait_for(link, Duration::from_secs(60), "board to reboot", |l| (l.drive().ok().flatten().is_none() && l.present()).then_some(()))
+	wait_for(link, Duration::from_secs(60), "board to reboot", |l| Ok((l.drive()?.is_none() && l.present()?).then_some(())))
 }
 
 /// flash: checks the image, backs the board up, writes the image to the drive, waits for the
@@ -205,11 +205,12 @@ pub fn save_touch(link: &mut dyn Link, folders: &Folders, out: &mut dyn std::io:
 	write_to_drive(&drive, "NEWCFG.UF2", &data)?;
 	wait_reboot(link)?;
 	wait_for(link, Duration::from_secs(15), "version reply", |l| {
+		// (no answer yet: the board is still starting)
 		let v = board::version(l).ok();
 		if v.is_none() {
 			l.disconnect();
 		}
-		v
+		Ok(v)
 	})?;
 	// the values the board loaded at boot are what was saved
 	let (_, touch2) = board::params(link, Target::Touch);

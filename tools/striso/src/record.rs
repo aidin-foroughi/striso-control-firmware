@@ -88,7 +88,7 @@ fn stream_for(link: &mut dyn Link, seconds: f64, stream: &mut KeyStream) -> Resu
 		while t0.elapsed().as_secs_f64() < seconds {
 			let b = link.read(Duration::from_millis(100));
 			stream.feed(&b, t0.elapsed().as_secs_f64());
-			if b.is_empty() && !link.present() {
+			if b.is_empty() && !link.present()? {
 				return Err(Error::Link(UsbError::new(
 					UsbErrorCode::Unplugged,
 					format!("board disconnected at {:.1} s", t0.elapsed().as_secs_f64()),
@@ -203,7 +203,7 @@ pub fn record_raw(link: &mut dyn Link, seconds: u32, base: &str, stream_on: bool
 		let _ = writeln!(out, "recording {seconds} s, play now...");
 		let _ = out.flush();
 		feed(link, &mut st, f64::from(seconds) + 0.5);
-		if !link.present() {
+		if !link.present()? {
 			return Err(Error::Link(UsbError::unplugged()));
 		}
 		if stream_on {

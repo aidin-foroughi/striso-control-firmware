@@ -324,8 +324,8 @@ mod tests {
 			std::mem::take(&mut self.out).into_bytes()
 		}
 		fn sleep(&mut self, _: Duration) {}
-		fn present(&mut self) -> bool {
-			true
+		fn present(&mut self) -> Result<bool> {
+			Ok(true)
 		}
 		fn drive(&mut self) -> Result<Option<PathBuf>> {
 			Ok(None)

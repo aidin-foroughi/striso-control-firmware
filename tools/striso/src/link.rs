@@ -30,8 +30,9 @@ pub trait Link {
 	/// Waits: the wall clock on USB, the board's time on the virtual board.
 	fn sleep(&mut self, d: Duration);
 
-	/// The board's console is on USB (not resetting, not in its bootloader).
-	fn present(&mut self) -> bool;
+	/// The board's console is on USB (not resetting, not in its bootloader). Err: the USB devices
+	/// could not be listed.
+	fn present(&mut self) -> Result<bool>;
 
 	/// The bootloader's update drive, when it is there.
 	fn drive(&mut self) -> Result<Option<PathBuf>>;
@@ -39,7 +40,7 @@ pub trait Link {
 	/// Connects to the console now (a command connects by itself, and answers nothing without a
 	/// board): Err says why there is no board to talk to.
 	fn connect(&mut self) -> Result<()> {
-		if self.present() { Ok(()) } else { Err(not_found()) }
+		if self.present()? { Ok(()) } else { Err(not_found()) }
 	}
 
 	/// Lets go of the console (the next command connects again): after the board reset.
@@ -98,11 +99,17 @@ pub fn cmd(s: &str) -> Vec<u8> {
 	s.bytes().collect()
 }
 
-/// Waits for `pred` (every 0.5 s of the link's time), at most `timeout`.
-pub fn wait_for<T>(link: &mut dyn Link, timeout: Duration, what: &str, mut pred: impl FnMut(&mut dyn Link) -> Option<T>) -> Result<T> {
+/// Waits for `pred` (every 0.5 s of the link's time), at most `timeout`; an error of `pred` ends
+/// the wait with it.
+pub fn wait_for<T>(
+	link: &mut dyn Link,
+	timeout: Duration,
+	what: &str,
+	mut pred: impl FnMut(&mut dyn Link) -> Result<Option<T>>,
+) -> Result<T> {
 	let t0 = link.clock();
 	loop {
-		if let Some(r) = pred(link) {
+		if let Some(r) = pred(link)? {
 			return Ok(r);
 		}
 		if link.clock() - t0 >= timeout {
@@ -191,8 +198,10 @@ impl Link for UsbLink {
 		std::thread::sleep(d);
 	}
 
-	fn present(&mut self) -> bool {
-		striso_usb::probe_blocking().present
+	fn present(&mut self) -> Result<bool> {
+		striso_usb::probe_blocking()
+			.map(|p| p.present)
+			.map_err(|e| Error::Link(UsbError::new(UsbErrorCode::Other, e)))
 	}
 
 	fn drive(&mut self) -> Result<Option<PathBuf>> {
@@ -253,11 +262,10 @@ impl VirtualLink {
 	fn boot(&mut self) -> Result<()> {
 		self.board = None; // (the old board is gone before the new one opens its store)
 		let o = BoardOptions {
-			lib_path: Some(self.lib.to_string_lossy().into_owned()),
 			module_store: self.store.as_ref().map(|s| s.to_string_lossy().into_owned()),
 			..BoardOptions::default()
 		};
-		let b = VirtualBoard::new(o).map_err(|e| UsbError::new(UsbErrorCode::Other, format!("the virtual board didn't boot: {e}")))?;
+		let b = VirtualBoard::new(&self.lib.to_string_lossy(), o).map_err(|e| UsbError::new(UsbErrorCode::Other, format!("the virtual board didn't boot: {e}")))?;
 		self.board = Some(b);
 		Ok(())
 	}
@@ -313,8 +321,8 @@ impl Link for VirtualLink {
 		}
 	}
 
-	fn present(&mut self) -> bool {
-		self.board().attached()
+	fn present(&mut self) -> Result<bool> {
+		Ok(self.board().attached())
 	}
 
 	fn drive(&mut self) -> Result<Option<PathBuf>> {
