@@ -47,14 +47,16 @@ doctest_discover_tests(striso_virtual_tests TEST_PREFIX "virtual." TEST_SPEC "*"
   PROPERTIES LABELS virtual RUN_SERIAL TRUE)
 
 # the MIDI performances' controls by awva's MIDI side (test_midi_controls.cpp): awva_controls at the
-# board's scan (500 Hz), 10 voices, of midi/<name>.ump into midi/<name>.ctl
+# board's scan (500 Hz), 10 voices, of midi/<name>.ump into midi/<name>.ctl; made again whenever
+# awva_controls changes (its file: awva_programs is a cargo target, so naming it orders the build
+# but doesn't remake the .ctl; a kept build of another awva commit compared against stale controls)
 set(_midi_ctls "")
 foreach(m expressive crowded)
   set(_c "${CMAKE_CURRENT_BINARY_DIR}/midi/${m}.ctl")
   add_custom_command(OUTPUT "${_c}"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/midi"
     COMMAND "${AWVA_CONTROLS}" --ump "${CMAKE_CURRENT_SOURCE_DIR}/midi/${m}.ump" --control-hz 500 --nv 10 --out "${_c}"
-    DEPENDS awva_programs "${CMAKE_CURRENT_SOURCE_DIR}/midi/${m}.ump" VERBATIM)
+    DEPENDS awva_programs "${AWVA_CONTROLS}" "${CMAKE_CURRENT_SOURCE_DIR}/midi/${m}.ump" VERBATIM)
   list(APPEND _midi_ctls "${_c}")
 endforeach()
 add_custom_target(striso_midi_controls DEPENDS ${_midi_ctls})
