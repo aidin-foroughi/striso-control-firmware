@@ -1,4 +1,4 @@
-# Engine modules for the board (research/board_engine_modules.md §1.4, M1), and their gate: every
+# Engine modules for the board (doc/engines.md "Engine modules"), and their gate: every
 # awva engine (Rust) built as a board module by cargo with its board target
 # (awva/rust/.cargo/config.toml), linked by tools/module/module.ld (non-PIC, linked at 0, no
 # writable data; its addresses Thumb-2 MOVW/MOVT pairs and words, which the loader relocates:

@@ -2,7 +2,7 @@
 // the control buttons, the led and the plate are. In micrometres, x to the right, y up, the origin
 // the centre key D (coord 0 0); a key's place follows from its coordinates (tuning.h): x = column *
 // coord1, y = octave * (12 coord0 + 7 coord1) / 12. The keys' grid is DCompose's
-// (tools/utils/dcompose.py get_default: 8.5 mm a column, an octave 4.5356 columns high); the rest is
+// (upstream Striso Control's tools/utils/dcompose.py get_default: 8.5 mm a column, an octave 4.5356 columns high); the rest is
 // measured on doc/strisoboard-reference.svg.
 #pragma once
 

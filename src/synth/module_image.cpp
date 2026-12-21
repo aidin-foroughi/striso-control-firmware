@@ -70,9 +70,6 @@ nsc_entry_fn open_image(int slot, const nscpkg::ModuleHeader& h, Outcome& /*o*/)
 
 void close_image(int /*slot*/) {}
 
-// (a module's preset files aren't kept in its slot: its factory presets have no text here)
-const char* factory_text(int /*slot*/, int /*preset*/) { return nullptr; }
-
 } // namespace modules
 
 // --- a module's fault (module_fault.hpp) ---------------------------------------------------------

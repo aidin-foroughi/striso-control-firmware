@@ -117,7 +117,6 @@ nsc_entry_fn open_image(int slot, const nscpkg::ModuleHeader& h, Outcome& /*o*/)
 	return reinterpret_cast<nsc_entry_fn>(static_cast<uintptr_t>(store.base(slot) + h.entry_offset));
 }
 void close_image(int /*slot*/) {}
-const char* factory_text(int /*slot*/, int /*preset*/) { return nullptr; }
 // a module's fault (module_fault.hpp: the loader marks the slots it runs; nothing faults here, and
 // QEMU's fault ends the run: startup.c)
 void backup_write(const uint32_t (&/*w*/)[kBackupWords]) {}

@@ -5,7 +5,7 @@
 // don't.
 //
 // At the synth's first look (its voice list, at boot) load_all() inspects every slot
-// (module_store.cpp inspect(): the checks of research/board_engine_modules.md §4.4) and opens the
+// (module_store.cpp inspect(): every check a module passes before it may run) and opens the
 // image of each one that passes (open_image: the board runs it in place from its flash slot, the
 // virtual board hands this PC's library to the OS loader); the component it gives must be the one
 // its module header describes. Each slot with a module that passes the checks has an outcome: its
@@ -49,7 +49,5 @@ void unload_all();
 // and o.detail say why)
 nsc_entry_fn open_image(int slot, const nscpkg::ModuleHeader& h, Outcome& o);
 void close_image(int slot);
-// a loaded module's factory preset `preset` as text, nullptr: none
-const char* factory_text(int slot, int preset);
 
 } // namespace modules

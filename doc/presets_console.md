@@ -56,7 +56,7 @@ j <id> <bytes>
 j end
 ```
 
-This works for **factory presets** too. Their texts are the engines repository's files, compiled into the firmware, so any preset can be shared or copied. For an engine loaded at run time (an engine package's, installed into a slot), the text is the component's own: a fresh instance of it at that preset, saved. A user preset's text is exactly what was stored.
+This works for the built-in engine's **factory presets** too: their texts are compiled into the firmware. An engine loaded at run time (an engine package's, installed into a slot) keeps its preset files in its package, not in the slot, so its factory presets answer `j err no text <id>` (a host reads them from the package). A user preset's text is exactly what was stored.
 
 `\n` is sent as `\r\n`. A host gets the original bytes back by joining the lines with `\n`, plus a final `\n` when the text had one (`<bytes>` tells you).
 
@@ -144,7 +144,7 @@ Errors:
 An engine loaded at run time (an engine package's, installed into a slot with `Stci`) gets every command here as a compiled-in one does, with the component doing the engine's part:
 
 - `J` lists its factory presets from its descriptor;
-- `j` gives a factory preset's text from the component;
+- `j` answers `j err no text <id>` for its factory presets (their files are in its package);
 - `O` loads a user preset through the component's `load_preset`, with the same report;
 - `StcF` kind 2 saves through its `save_preset`.
 

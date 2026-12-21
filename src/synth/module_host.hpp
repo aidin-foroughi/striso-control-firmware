@@ -2,7 +2,7 @@
 // (module_store.hpp): its storage and the image it takes.
 //
 // The limits are the synth's arenas (synth_strisy.cpp): every engine runs in them, the one built
-// in as every module (research/board_engine_modules.md §2.2, decision D2). The console reports them
+// in as every module: one place for an engine on the board, whatever it is. The console reports them
 // (Stco's first line, "slot limits ..."), so a packager or a host reads them from the board
 // instead of copying them; awva's packager (awva-package module --limits) reads these lines in the
 // firmware's own module build (tools/target_render/modules.cmake): a module over them fails its
@@ -24,7 +24,7 @@
 
 namespace modules {
 
-// The board's slots (research/board_slot_layout.md): 15, three to each of bank 2's sectors 2..6, of
+// The board's slots: 15, three to each of bank 2's sectors 2..6, of
 // 43,680 bytes (a whole number of flash words, 3 to a 128 KB sector less 32 bytes). An embedded
 // engine's image (an awva module's embedded profile) is 4-31 KB; the slot's last kFaultAt bytes
 // are its trailer (module_store.hpp).

@@ -22,7 +22,7 @@ The internal synth now has eleven voice engines (strisy built in, the ten awva e
 
 - **Bowed strings:** a digital waveguide string driven by a friction bow with a modelled body. Pressure is the bow, tilt moves the bow from fingerboard to bridge, and a hard strike gives a short bite. Includes pizzicato.
 - **Woodwinds:** physically modelled reeds and flute (clarinets, saxophones, oboe, bassoon). Pressure is breath.
-- **Clarinet:** a physical clarinet of its own (B-flat and bass clarinet): a single reed on a cylindrical bore with a register hole, fitted to recordings. Pressure is breath, a strike is the tongue. It has no settings key of its own: choose it in Striso Live, or put it on a voice key.
+- **Clarinet:** a physical clarinet of its own (B-flat and bass clarinet): a single reed on a cylindrical bore with a register hole, fitted to recordings. Pressure is breath, a strike is the tongue.
 - **Brass:** a lip-reed model with a physical bore (trumpet, flugelhorn, trombone, horn, euphonium, tuba, with harmon and plunger mutes).
 - **Accordion:** modelled free reeds in registers (clarinet, musette, master, bandoneon, harmonium and more), with reed chambers, cassotto and one shared bellows.
 - **Electric pianos:** physically inspired tines and reeds (Rhodes, Wurlitzer, Pianet and more): beautiful harmonics, a bit of grit and lots of presets.
@@ -61,9 +61,9 @@ The Striso is now also a **class-compliant USB sound card**, called **"Striso Sy
   | purple | **EP** (electric pianos) | stage, suitcase, mk2, dyno, ballad, bark, neosoul, fm80s, lofi, wurli, wurlibark, pianet, felt, celesta |
   | amber | **brass** | trumpet, flugelhorn, trombone, horn, euphonium, tuba, harmon, plunger, section |
   | pink | **accordion** | clarinet, bassoon, piccolo, violin, musette, organ, master, bandoneon, harmonium |
-  | (none) | **clarinet** | clarinet, bass clarinet |
-  | (none) | **reed** | one single-reed model, clarinet to saxophone (the timbre morphs the bore) |
-  | (none) | **sine** | awva's minimal example engine: a sine per voice |
+  | teal | **clarinet** | clarinet, bass clarinet |
+  | lime | **reed** | one single-reed model, clarinet to saxophone (the timbre morphs the bore) |
+  | lavender | **sine** | awva's minimal example engine: a sine per voice |
 
   Every voice responds to pressure, strike velocity, tilt (x/y) and the pedal.
 - **Live control over USB:** every synth and effect parameter can be read and set while you play. So can the global touch sensitivity (pressure, velocity, tilt, bend, threshold) and a per-key sensitivity factor. You can save them to the board.
@@ -78,7 +78,7 @@ The Striso is now also a **class-compliant USB sound card**, called **"Striso Sy
 ## Choosing voices and presets on the board
 
 1. Hold the **settings** (square) button.
-2. Press a key in the row the official settings card marks **"(future use)"**: one key per voice, and the indicator LED shows the voice's colour.
+2. Press a key in the row the official settings card marks **"(future use)"**, or one of the free keys of the row above it: one key per voice, and the indicator LED shows the voice's colour. Out of the box the keys hold the installed engines in turn (strisy, then the modules in slot order: the card in `doc/quick_start_guide.pdf`); Striso Live puts any engine or preset on any of them. The board starts on strisy unless the settings preset names a sound.
 3. To step through that voice's presets, keep the key pressed and **nudge it up or down**, or **circle** it. The up/down LEDs show the preset number. Each voice remembers its last preset until power off.
 
 ## Mono (for the wind and brass voices)

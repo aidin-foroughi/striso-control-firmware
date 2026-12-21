@@ -160,10 +160,6 @@ void close_image(int slot) {
 	im = Image{};
 }
 
-// as the board's (src/synth/module_image.cpp): a module's preset files stay in its package, so its
-// factory presets have no text here either ("j err no text")
-const char* factory_text(int /*slot*/, int /*preset*/) { return nullptr; }
-
 // --- a module's fault (module_fault.hpp) ---------------------------------------------------------
 
 void backup_write(const uint32_t (&w)[kBackupWords]) {

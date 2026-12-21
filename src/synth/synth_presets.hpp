@@ -21,8 +21,8 @@ inline constexpr uint16_t kFactory = 0x8000;
 [[nodiscard]] int entry_of(uint16_t id);
 // an engine of this board by id
 [[nodiscard]] bool engine_known(const char* id);
-// a factory preset's text: a compiled-in engine's file as compiled in, a loaded engine's as its
-// component saves it at that preset (nullptr: an engine without presets)
+// a factory preset's text: the built-in engine's file as compiled in; nullptr for a loaded engine
+// (its preset files stay in its package) and an engine without presets
 [[nodiscard]] const char* factory_text(uint16_t id);
 
 // voice entry n's values now, as preset p: the engine's id and parameter schema hash, its preset's

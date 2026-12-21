@@ -53,9 +53,6 @@ pub struct Package {
 	pub path: PathBuf,
 }
 
-/// The largest image a board's slot holds (src/synth/module_host.hpp kSlotImage).
-const SLOT_IMAGE: u32 = 43360;
-
 /// Reads and checks an engine package with awva's package crate (the format's one reader, the
 /// board's checks in the board's words: nsc/package.h is its C++ side): the container, every
 /// section's crc and the manifest (Package::parse), then the image for `tag` (Package::image): its
@@ -67,8 +64,8 @@ pub fn read_package(path: &Path, tag: &str) -> Result<Package> {
 }
 
 /// The target a package's image is checked against: the board's (or a virtual board's PC image:
-/// its tag is its arch); the board's other limits come with its slot listing (Stco), checked by
-/// the plan.
+/// its tag is its arch); the board's limits, the image's size among them, come with its slot
+/// listing (Stco's "slot limits"), checked by the plan: no copy of them here.
 fn target(tag: &str) -> pkg::Target {
 	if tag == BOARD_TAG {
 		pkg::Target {
@@ -81,7 +78,7 @@ fn target(tag: &str) -> pkg::Target {
 			bulk_max: u32::MAX,
 			stack_max: u32::MAX,
 			voices: 1,
-			image_max: SLOT_IMAGE,
+			image_max: u32::MAX,
 		}
 	} else {
 		pkg::Target::pc(tag)

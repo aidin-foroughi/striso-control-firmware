@@ -407,9 +407,8 @@ if(NOT STRISO_SANITIZE)
             "${STRISO_CLI_CARGO}" test --locked --target-dir "${CMAKE_BINARY_DIR}/striso-cli"
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/tools/striso")
   set_tests_properties(striso_cli PROPERTIES LABELS "virtual;tools" TIMEOUT 1800)
-  # analysis: the harness's measurements (tools/analysis, the same workspace; no board): every
-  # command on synthetic renders and recordings against the output of the numpy scripts it
-  # replaced. Its own build directory: cargo holds a build directory's lock while its tests run.
+  # analysis: the harness's measurements (tools/analysis, the same workspace; no board): its
+  # commands on synthetic renders and recordings against their goldens. Its own build directory: cargo holds a build directory's lock while its tests run.
   add_test(NAME analysis
     COMMAND "${CMAKE_COMMAND}" -E env ${_cargo_env}
             "${STRISO_CLI_CARGO}" test --locked -p analysis --target-dir "${CMAKE_BINARY_DIR}/analysis"

@@ -1,4 +1,4 @@
-// The engine-module slots on the virtual board (M3 of research/board_engine_modules.md): a package
+// The engine-module slots on the virtual board (doc/engines.md "Engine modules"): a package
 // (.awvapkg) installed over the console (Stci, its raw bytes), listed (Stco), erased (Stcz), kept in the
 // slot file across boards (sv_options.module_store), loaded at boot after the compiled-in strisy
 // and rendering bit for bit as the same engine from another slot (the factory store's); and every refusal, with the firmware's

@@ -464,8 +464,7 @@ struct BoardCommands {
 	// end, every check passed, "m write <slot>" (now the slot is erased and written: the synth is
 	// held from the image's start to here) and "m ok <slot> <id> <version> <abi>"; or, at the first
 	// problem, "m err <reason>" (its remaining bytes are still taken and dropped; so are a refused
-	// one's; a package refused before "m write" left every slot as it was).
-	// research/board_engine_modules.md section 4.2.
+	// one's; a package refused before "m write" left every slot as it was). doc/install_modules.md.
 	static void module_install(Reply& o, const Request& r) {
 		BaseSequentialStream* out = o.stream();
 		const std::span<const uint8_t> p = r.payload;

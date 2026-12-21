@@ -93,9 +93,8 @@ static Arena<modules::kStateArena> engine_hot __attribute__((section(".ram5_clea
 static Arena<modules::kFastArena> engine_fast __attribute__((section(".ram1_clear")));
 static Arena<modules::kLargeArena> engine_large;
 
-// the engine built in, strisy: its component, its factory presets' files as compiled in
+// the engine built in, strisy (its factory presets' files compiled in: synth_presets::factory_text)
 using BuiltIn = nsc::Shim<E::strisy>;
-static const char* built_in_factory(int /*slot*/, int preset) { return E::strisy::factory_text(preset); }
 static_assert(BuiltIn::desc()->hot_bytes <= modules::kStateArena && BuiltIn::desc()->stream_bytes <= modules::kFastArena &&
         BuiltIn::desc()->bulk_bytes <= modules::kLargeArena && BuiltIn::desc()->max_voices >= VOICECOUNT,
     "the built-in engine is over the board's arenas (module_host.hpp) or voices");
@@ -104,7 +103,6 @@ static_assert(BuiltIn::desc()->hot_bytes <= modules::kStateArena && BuiltIn::des
 struct Engine {
 	const nsc_component* c;
 	int slot; // its module slot; -1: built into the firmware image
-	const char* (*factory_text)(int slot, int preset);
 	// its parameters as the board shows them: the component's own, without its last, "output" (an
 	// output level: the board has its volume), as awva::ParamDesc
 	int params;
@@ -157,7 +155,7 @@ static int name_pool_used;
 
 // engine c joins the voice list. nullptr: it did; else why nothing of it is listed ("params": its
 // parameters don't fit, "names": its id and presets' names don't)
-static const char* add_engine(const nsc_component* c, int slot, const char* (*factory_text)(int, int)) {
+static const char* add_engine(const nsc_component* c, int slot) {
 	const nsc_desc& d = *c->desc;
 	int np = d.num_params;
 	if (np > 0 && std::strcmp(d.params[np - 1].name, "output") == 0) np--;
@@ -174,7 +172,7 @@ static const char* add_engine(const nsc_component* c, int slot, const char* (*fa
 	}
 	param_pool_used += np;
 	Engine& e = engines[static_cast<size_t>(num_engines)];
-	e = {c, slot, factory_text, np, pd, num_entries, count, want - count, keep_name(d.id), d.colour, d.mono, {}};
+	e = {c, slot, np, pd, num_entries, count, want - count, keep_name(d.id), d.colour, d.mono, {}};
 	std::strncpy(e.short_name, d.short_name ? d.short_name : "", sizeof e.short_name - 1);
 	const uint8_t k = static_cast<uint8_t>(num_engines++);
 	if (d.num_presets == 0 && count > 0) entries[static_cast<size_t>(num_entries++)] = {k, -1, e.id, nullptr};
@@ -192,14 +190,14 @@ int synth_safe_boot(void) { return safe_boot; }
 // the voice list: the built-in engines, then the slots' modules that run (module_loader.hpp)
 static void build_entries(void) {
 	num_engines = num_entries = param_pool_used = name_pool_used = 0;
-	(void)add_engine(BuiltIn::get(), -1, &built_in_factory);
+	(void)add_engine(BuiltIn::get(), -1);
 	safe_boot = !palReadLine(LINE_BUTTON_DOWN); // (pulled up: held reads low)
 	const int n = modules::load_all(safe_boot);
 	for (int i = 0; i < n; i++) {
 		const modules::Outcome& o = modules::outcome(i);
 		if (!o.c) continue;
 		modules::running_enter(o.slot); // (its descriptor's names and parameters, read through its pointers)
-		const char* refused = add_engine(o.c, o.slot, &modules::factory_text);
+		const char* refused = add_engine(o.c, o.slot);
 		modules::running_leave();
 		if (refused) {
 			modules::Outcome& w = const_cast<modules::Outcome&>(o);
@@ -946,8 +944,8 @@ bool engine_known(const char* id) { return first_entry(id) >= 0; }
 const char* factory_text(uint16_t id) {
 	const int n = entry_of(id);
 	if (n < 0 || entries[n].preset < 0) return nullptr;
-	const Engine& e = engines[entries[n].engine];
-	return e.factory_text ? e.factory_text(e.slot, entries[n].preset) : nullptr;
+	// (a module's preset files stay in its package, not in its slot: they have no text here)
+	return engines[entries[n].engine].slot < 0 ? E::strisy::factory_text(entries[n].preset) : nullptr;
 }
 
 // a preset's params_hash for engine k (awva/preset.h schema_hash, as the SDK and the component:

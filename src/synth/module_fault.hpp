@@ -1,5 +1,5 @@
-// A module that faults never takes the board down twice (research/board_engine_modules.md §5.3,
-// §5.4: M5.3). The same code on the board, on the virtual board and in the QEMU fault test; the
+// A module that faults never takes the board down twice (doc/install_modules.md "A module that
+// faulted"). The same code on the board, on the virtual board and in the QEMU fault test; the
 // per-target part is at the end.
 //
 // While a module's code runs, its slot is known: running_enter() / running_leave() around every

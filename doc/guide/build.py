@@ -119,7 +119,8 @@ def led_hex(r, g, b):
     return '#%02x%02x%02x' % tuple(int(round(v / m * 255)) for v in (r, g, b))
 
 
-# the voice keys of the factory layout (config_schema.hpp sGv<key>a): key id -> (engine, its colour)
+# the voice keys of the factory layout over the factory install (voice_keys.hpp kFactoryOrder takes
+# strisy, then cmake/factory.cmake's modules in slot order): key id -> (engine, its colour)
 VOICE_KEYS = [
     (18, 'strisy', (40, 40, 40)),
     (20, 'va', (64, 20, 0)),
@@ -128,14 +129,16 @@ VOICE_KEYS = [
     (26, 'wind', (0, 64, 0)),
     (28, 'ep', (40, 0, 64)),
     (13, 'brass', (64, 40, 0)),
-    (15, 'brass', (64, 40, 0)),
     (16, 'accordion', (64, 16, 36)),
+    (10, 'clarinet', (0, 48, 16)),
+    (12, 'reed', (32, 48, 0)),
+    (14, 'sine', (32, 32, 48)),
 ]
 # the card's label where the name is too long for one line
 VOICE_CARD_LINES = {'accordion': ['accor-', 'dion']}
-# a key whose factory default is a preset of its engine: the preset's name on the card
-# (config_schema.hpp sGv<key>p)
-VOICE_KEY_PRESET = {15: 'trumpet'}
+# a key whose factory default is a preset of its engine: the preset's name on the card (none: the
+# factory layout puts each engine on its first preset)
+VOICE_KEY_PRESET = {}
 # awva's presets (presets/<engine>/*.preset.json, their titles); strisy has no presets
 VOICES = {
     'strisy': ('strisy', 'the original Striso sound', ['the original sound (no presets)']),
@@ -146,6 +149,9 @@ VOICES = {
     'ep': ('EP', 'electric pianos', ['stage', 'suitcase', 'mk2', 'dyno', 'ballad', 'bark', 'neosoul', 'fm80s', 'lofi', 'wurli', 'wurlibark', 'pianet', 'felt', 'celesta']),
     'brass': ('brass', 'brass', ['trumpet', 'flugelhorn', 'trombone', 'horn', 'euphonium', 'tuba', 'harmon', 'plunger', 'section']),
     'accordion': ('accordion', 'free reeds and bellows', ['clarinet', 'bassoon', 'piccolo', 'violin', 'musette', 'organ', 'master', 'bandoneon', 'harmonium']),
+    'clarinet': ('clarinet', 'a physical clarinet', ['clarinet', 'bass clarinet']),
+    'reed': ('reed', 'one single-reed model', ['clarinet to saxophone (no presets)']),
+    'sine': ('sine', 'a sine per voice', ['awva\'s example engine (no presets)']),
 }
 VOICE_LED = {eng: led_hex(*rgb) for _, eng, rgb in VOICE_KEYS}
 VOICE_LED_NAME = {'strisy': 'white', 'va': 'orange', 'modal': 'blue', 'bowed': 'red',
@@ -584,13 +590,13 @@ fork itself, use the issues at %s.</p>
 
 def page_sounds():
     rows = []
-    for eng in dict.fromkeys(eng for _, eng, _ in VOICE_KEYS): # (each engine once: brass is on two keys)
+    for eng in dict.fromkeys(eng for _, eng, _ in VOICE_KEYS):
         name, what, presets = VOICES[eng]
         rows.append('<tr><td>%s</td><td><b>%s</b><br><span class="dim">%s</span></td><td>%s</td></tr>' % (
             swatch(VOICE_LED[eng]), name, what, ', '.join(presets)))
     return '''
 <h2>The sounds</h2>
-<p>The on-board synth has eight voice engines. Several are physical models that react to the Striso&rsquo;s
+<p>The on-board synth has eleven voice engines. Several are physical models that react to the Striso&rsquo;s
 touch the way the real instrument reacts to a player.</p>
 <ul class="tight">
 <li><b>Bowed strings:</b> a waveguide string driven by a friction bow, with a modelled body. Pressure is the bow,
@@ -921,20 +927,19 @@ def verify_against_firmware():
     src = read('src/synth/synth_control.cpp')
     table = src[src.index('settings_key_table[] = {'):src.index('static_assert(settings_keys::well_formed(settings_key_table))')]
     keys = set(int(m) for m in re.findall(r'^\s*\{(\d+), k', table, re.M))
-    # the voice keys' engines: config_schema.hpp's defaults (sGv<key>a, b); a voice key with none
-    # isn't on the card
+    # the voice keys' engines: the factory layout (voice_keys.hpp kFactoryOrder) over the factory
+    # install (strisy, then cmake/factory.cmake's modules); a voice key with none isn't on the card
     schema = read('src/app/config_schema.hpp')
-    parts = dict(re.findall(r'\.name = "(v\d+[abpq])", \.value = "([^"]*)"', schema))
-    voice_default = {int(k[1:-1]): parts.get(k, '') + parts.get(k[:-1] + 'b', '') for k in parts if k.endswith('a')}
-    preset_default = {int(k[1:-1]): parts.get(k, '') + parts.get(k[:-1] + 'q', '') for k in parts if k.endswith('p')}
-    if {k: v for k, v in preset_default.items() if v} != VOICE_KEY_PRESET:
-        sys.exit('voice key presets differ from config_schema.hpp: %s' % preset_default)
+    order = [int(k) for k in re.search(r'kFactoryOrder = \{([^}]*)\}', read('src/synth/voice_keys.hpp')).group(1).split(',')]
+    modules = re.search(r'set\(STRISO_FACTORY_MODULES ([^)]*)\)', read('cmake/factory.cmake')).group(1).split()
+    engines = ['strisy'] + modules
+    voice_default = {k: (engines[i] if i < len(engines) else '') for i, k in enumerate(order)}
     keys -= set(k for k, e in voice_default.items() if not e)
     if keys != set(SETTINGS_BY_ID):
         sys.exit('settings keys differ from settings_key_table: %s' % sorted(keys ^ set(SETTINGS_BY_ID)))
     for bid, eng, rgb in VOICE_KEYS:
         if voice_default.get(bid) != eng:
-            sys.exit('voice key %d (%s) differs from config_schema.hpp (%s)' % (bid, eng, voice_default.get(bid)))
+            sys.exit('voice key %d (%s) differs from the factory layout (%s)' % (bid, eng, voice_default.get(bid)))
         # its colour: the engine's own (its descriptor's led: strisy's traits here, an awva engine's
         # crate in awva/rust/engines)
         if eng == 'strisy':
@@ -963,7 +968,7 @@ def verify_against_firmware():
         sys.exit('the mono key led differs from led_view.hpp kMonoOn')
     # the factory presets are awva's files, presets/<engine>/NN-<name>.preset.json in order, each with
     # its title (the engine's crate is generated from them: awva's ctest presets_inc)
-    for eng in ('va', 'modal', 'bowed', 'wind', 'ep', 'brass', 'accordion'):
+    for eng in ('va', 'modal', 'bowed', 'wind', 'ep', 'brass', 'accordion', 'clarinet'):
         folder = os.path.join(REPO, 'awva', 'presets', eng)
         if not os.path.isdir(folder):
             sys.exit('awva/presets/%s not found (the awva submodule: git submodule update --init awva)' % eng)

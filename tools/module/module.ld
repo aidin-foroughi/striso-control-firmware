@@ -1,6 +1,7 @@
-/* An engine module for the board (research/board_engine_modules.md §1.4): non-PIC Cortex-M7 code
+/* An engine module for the board (doc/engines.md "Engine modules"): non-PIC Cortex-M7 code
  * linked at 0, executed in place from wherever it is put after the loader adds that address to
- * every R_ARM_ABS32 word (awva's packager awva-package lists them; -mword-relocations leaves no other kind).
+ * every place that holds one: an R_ARM_ABS32 word, or a Thumb-2 MOVW/MOVT pair (LLVM's, the Rust
+ * engines'), which awva's packager awva-package lists (nsc/package.h).
  * Read-only only: a module has no writable static data and no constructors. */
 ENTRY(nsc_entry)
 

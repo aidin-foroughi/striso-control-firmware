@@ -1,4 +1,4 @@
-// The engine-module slots (research/board_engine_modules.md §2, §4): installing a package (.awvapkg)
+// The engine-module slots (doc/engines.md "Engine modules"): installing a package (.awvapkg)
 // streamed over the console into a slot, listing and erasing slots, and the checks that decide
 // whether a slot's module may run. The same code on the board and on the virtual board; only the
 // storage differs (Storage: on the board 15 slots, three in each of bank 2's sectors 2..6, through
@@ -6,7 +6,7 @@
 // relocated into its slot as it is programmed; the PC's DLL / dylib / so, stored as it is).
 //
 // A slot shares its flash sector, the unit of erasing, with the others of its sector (the board's
-// research/board_slot_layout.md: 43,680 bytes, three to a 128 KB sector). Erasing one (an install
+// slots: 43,680 bytes, three to a 128 KB sector, module_host.hpp). Erasing one (an install
 // over it, Stcz) keeps the others: their bytes are copied into a staging buffer (EraseGuard: on the
 // board the synth's bulk arena, the engines held silent meanwhile), the sector is erased, and they
 // are programmed back as they were, word by word in order (each one's header, at its end, last). A
@@ -144,7 +144,7 @@ struct SlotInfo {
 	uint32_t kind = 0;             // (faulted) FaultKind
 };
 
-// a slot's state, every check of research/board_engine_modules.md §4.4 (the header, the ABI and
+// a slot's state, every check a module passes before it may run (the header, the ABI and
 // architecture, the limits, the image's crc as stored, the fault mark). In the store's own buffer
 // (off the board's 1 KB main stack, which runs the console): the next inspect() overwrites it.
 const SlotInfo& inspect(Storage& s, int slot, const nscpkg::Target& t);

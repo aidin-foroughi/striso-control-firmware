@@ -203,7 +203,6 @@ nsc_entry_fn open_image(int slot, const nscpkg::ModuleHeader& h, Outcome& /*o*/)
 	return reinterpret_cast<nsc_entry_fn>(static_cast<uintptr_t>(store.base(slot) + h.entry_offset)); // NOLINT(performance-no-int-to-ptr)
 }
 void close_image(int /*slot*/) {}
-const char* factory_text(int /*slot*/, int /*preset*/) { return nullptr; }
 
 void backup_write(const uint32_t (&w)[kBackupWords]) {
 	for (int i = 0; i < kBackupWords; i++) kept().backup[i] = w[i];
