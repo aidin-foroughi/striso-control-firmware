@@ -20,6 +20,17 @@ use crate::error::{Error, Result};
 /// to 2.2 s while its USB queue (512 bytes) is full; the board takes the rest after it.
 pub const USB_WRITE_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// Opening the console (find, open, claim interface 2): the system's open takes milliseconds;
+/// one that doesn't end in this is an error, not a wait.
+pub const USB_OPEN_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Closing the console: the reader stops within 20 ms, the writer at its write's timeout.
+pub const USB_CLOSE_TIMEOUT: Duration = Duration::from_secs(25);
+
+/// Connecting drops what the board had queued (a reply nobody read): until it is quiet for 50 ms,
+/// at most this long (a stream left on never goes quiet; the reads after it have their own bounds).
+pub const DRAIN_LIMIT: Duration = Duration::from_secs(1);
+
 pub trait Link {
 	/// Bytes to the board's console (all of them, or an error: the board is not there).
 	fn write(&mut self, bytes: &[u8]) -> Result<()>;
@@ -143,6 +154,39 @@ pub fn wait_for<T>(
 
 // --- USB ----------------------------------------------------------------------------------------
 
+/// `f`'s result, or None when it doesn't come within `t` (every wait on USB is bounded).
+fn within<T>(f: impl std::future::Future<Output = T>, t: Duration) -> Option<T> {
+	futures::executor::block_on(async {
+		let delay = futures_timer::Delay::new(t);
+		futures::pin_mut!(f);
+		match futures::future::select(f, delay).await {
+			futures::future::Either::Left((r, _)) => Some(r),
+			futures::future::Either::Right(_) => None,
+		}
+	})
+}
+
+/// What the console sends within `timeout`: the first bytes, and what is queued with them, until
+/// `timeout` has passed (a board that never stops sending is read for `timeout`, not forever).
+pub fn read_from(data: &mut mpsc::UnboundedReceiver<Vec<u8>>, timeout: Duration) -> Vec<u8> {
+	let t0 = Instant::now();
+	let mut out = within(data.next(), timeout).flatten().unwrap_or_default();
+	if !out.is_empty() {
+		while t0.elapsed() < timeout
+			&& let Ok(more) = data.try_recv()
+		{
+			out.extend_from_slice(&more);
+		}
+	}
+	out
+}
+
+/// Drops what the console sends until it is quiet for 50 ms, at most `limit`.
+pub fn drain(data: &mut mpsc::UnboundedReceiver<Vec<u8>>, limit: Duration) {
+	let t0 = Instant::now();
+	while t0.elapsed() < limit && !read_from(data, Duration::from_millis(50)).is_empty() {}
+}
+
 struct UsbConn {
 	transport: UsbTransport,
 	data: mpsc::UnboundedReceiver<Vec<u8>>,
@@ -175,12 +219,20 @@ impl UsbLink {
 		}
 		let service = UsbService::new();
 		let transport = service.transport();
-		futures::executor::block_on(transport.open())?;
-		let data = transport.take_data();
+		match within(transport.open(), USB_OPEN_TIMEOUT) {
+			Some(r) => r?,
+			None => {
+				return Err(Error::Link(UsbError::new(
+					UsbErrorCode::Io,
+					format!("the board's console didn't open in {} s", USB_OPEN_TIMEOUT.as_secs()),
+				)));
+			}
+		}
+		let mut data = transport.take_data();
 		self.where_ = transport.where_();
-		self.conn = Some(UsbConn { transport, data, _service: service });
 		// what the board sent before (a stream left on, a reply nobody read)
-		while !self.read(Duration::from_millis(50)).is_empty() {}
+		drain(&mut data, DRAIN_LIMIT);
+		self.conn = Some(UsbConn { transport, data, _service: service });
 		Ok(())
 	}
 }
@@ -189,7 +241,10 @@ impl Link for UsbLink {
 	fn write(&mut self, bytes: &[u8]) -> Result<()> {
 		self.open_conn()?;
 		let c = self.conn.as_ref().expect("connected");
-		let r = futures::executor::block_on(c.transport.write(bytes.to_vec(), USB_WRITE_TIMEOUT)).map_err(Error::Link);
+		// (the transfer's own timeout, plus the writes queued before it: bounded here too)
+		let r = within(c.transport.write(bytes.to_vec(), USB_WRITE_TIMEOUT), USB_WRITE_TIMEOUT + USB_WRITE_TIMEOUT)
+			.unwrap_or_else(|| Err(UsbError::new(UsbErrorCode::Io, "the board's console took nothing for 40 s")))
+			.map_err(Error::Link);
 		if r.is_err() && !c.transport.is_open() {
 			self.disconnect();
 		}
@@ -197,23 +252,10 @@ impl Link for UsbLink {
 	}
 
 	fn read(&mut self, timeout: Duration) -> Vec<u8> {
-		let Some(c) = self.conn.as_mut() else { return Vec::new() };
-		let first = futures::executor::block_on(async {
-			let next = c.data.next();
-			let delay = futures_timer::Delay::new(timeout);
-			futures::pin_mut!(next);
-			match futures::future::select(next, delay).await {
-				futures::future::Either::Left((b, _)) => b,
-				futures::future::Either::Right(_) => None,
-			}
-		});
-		let mut out = first.unwrap_or_default();
-		if !out.is_empty() {
-			while let Ok(more) = c.data.try_recv() {
-				out.extend_from_slice(&more);
-			}
+		match self.conn.as_mut() {
+			Some(c) => read_from(&mut c.data, timeout),
+			None => Vec::new(),
 		}
-		out
 	}
 
 	fn sleep(&mut self, d: Duration) {
@@ -239,7 +281,8 @@ impl Link for UsbLink {
 
 	fn disconnect(&mut self) {
 		if let Some(c) = self.conn.take() {
-			futures::executor::block_on(c.transport.close());
+			// (a close that doesn't end in time: the connection is dropped, which ends it too)
+			let _ = within(c.transport.close(), USB_CLOSE_TIMEOUT);
 		}
 	}
 
@@ -395,4 +438,75 @@ pub fn image_tag(virtual_board: bool) -> String {
 		"linux"
 	};
 	format!("{}-{os}", striso_virtual::factory::arch())
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	/// A fake board on the USB link's receive side: a thread that sends a voice list's entries
+	/// forever, never its "v end" (a firmware older than the list's end line, a stream left on).
+	struct Endless {
+		data: mpsc::UnboundedReceiver<Vec<u8>>,
+		t0: Instant,
+	}
+
+	impl Endless {
+		fn new() -> Self {
+			let (tx, data) = mpsc::unbounded();
+			std::thread::spawn(move || {
+				while tx.unbounded_send(b"  1 va:classic\r\n".to_vec()).is_ok() {
+					std::thread::sleep(Duration::from_micros(200));
+				}
+			});
+			Self { data, t0: Instant::now() }
+		}
+	}
+
+	impl Link for Endless {
+		fn write(&mut self, _: &[u8]) -> Result<()> {
+			Ok(())
+		}
+		fn read(&mut self, timeout: Duration) -> Vec<u8> {
+			read_from(&mut self.data, timeout)
+		}
+		fn sleep(&mut self, d: Duration) {
+			std::thread::sleep(d);
+		}
+		fn present(&mut self) -> Result<bool> {
+			Ok(true)
+		}
+		fn drive(&mut self) -> Result<Option<PathBuf>> {
+			Ok(None)
+		}
+		fn disconnect(&mut self) {}
+		fn label(&self) -> String {
+			"endless".into()
+		}
+		fn clock(&mut self) -> Duration {
+			self.t0.elapsed()
+		}
+	}
+
+	#[test]
+	fn a_board_that_never_ends_its_list_is_an_error_in_bounded_time() {
+		let mut b = Endless::new();
+		let t0 = Instant::now();
+		// connecting drops what was queued: bounded though it never goes quiet (before: forever)
+		drain(&mut b.data, DRAIN_LIMIT);
+		assert!(t0.elapsed() < DRAIN_LIMIT + Duration::from_millis(500), "{:?}", t0.elapsed());
+		// one read: bounded by its timeout though bytes keep coming (before: forever)
+		let t1 = Instant::now();
+		assert!(!b.read(Duration::from_millis(100)).is_empty());
+		assert!(t1.elapsed() < Duration::from_millis(600), "{:?}", t1.elapsed());
+		// the voice list: an error that names the missing end line, within its 1 s
+		let t2 = Instant::now();
+		let e = crate::board::voices(&mut b).unwrap_err().to_string();
+		assert!(e.contains("cut short") && e.contains("v end"), "{e}");
+		assert!(t2.elapsed() < Duration::from_secs(3), "{:?}", t2.elapsed());
+		// a plain command (StcV): its reply, cut at its wait + 3 s
+		let t3 = Instant::now();
+		assert!(!b.command(b"V", Duration::from_millis(300)).is_empty());
+		assert!(t3.elapsed() < Duration::from_secs(5), "{:?}", t3.elapsed());
+	}
 }

@@ -18,6 +18,8 @@ use std::time::Duration;
 
 use striso_proto::Target;
 
+use crate::link::Link;
+
 pub use error::{Error, Result};
 
 pub const USAGE: &str = "striso: the Striso board tool (its USB console, flashing, engine modules)
@@ -125,6 +127,12 @@ fn parse_seconds(s: &str) -> Result<f64> {
 	s.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).ok_or_else(|| Error::usage(format!("not a number of seconds: {s}")))
 }
 
+/// A command whose reply is never empty: its reply, or "StcX: no reply" (not an empty line).
+fn replied(link: &mut dyn Link, cmd: &[u8], wait: Duration) -> Result<String> {
+	let r = link.command(cmd, wait);
+	if r.trim().is_empty() { Err(Error::no_reply(format!("Stc{}", link::latin1(cmd)))) } else { Ok(r) }
+}
+
 fn usage() -> Error {
 	Error::usage(USAGE)
 }
@@ -155,14 +163,8 @@ pub fn run(argv: &[String], out: &mut dyn std::io::Write) -> Result<()> {
 	let short = board::SHORT;
 	match command.as_str() {
 		"help" | "--help" | "-h" => say(out, USAGE),
-		"version" => {
-			let r = open()?.command(b"V", short);
-			say(out, r.trim());
-		}
-		"threads" => {
-			let r = open()?.command(b"I", short);
-			say(out, r.trim_end());
-		}
+		"version" => say(out, replied(open()?.as_mut(), b"V", short)?.trim()),
+		"threads" => say(out, replied(open()?.as_mut(), b"I", short)?.trim_end()),
 		"load" => {
 			let s = seconds(&args, 0, 2.0)?;
 			say(
@@ -215,10 +217,7 @@ pub fn run(argv: &[String], out: &mut dyn std::io::Write) -> Result<()> {
 			let r = open()?.command(x.as_bytes(), Duration::from_secs_f64(wait));
 			say(out, r.trim_end());
 		}
-		"bank2" => {
-			let r = open()?.command(b"b", short);
-			say(out, r.trim_end());
-		}
+		"bank2" => say(out, replied(open()?.as_mut(), b"b", short)?.trim_end()),
 		"slots" => modules::show_slots(open()?.as_mut(), out)?,
 		"smoke" => {
 			let scan = option(&mut args, "--scan-seconds")?
