@@ -187,7 +187,12 @@ int main(int argc, char** argv) {
 	    static_cast<unsigned long>(store.base(o.slot)), static_cast<unsigned long>(info.header.image_size),
 	    static_cast<unsigned long>(info.header.stack_bytes));
 
-	// the play, as the synth thread starts and runs an engine
+	// the play, as the synth thread starts and runs an engine; the switch's block timed from here:
+	// the regions zeroed, init(), the preset and the first block
+	SYST_RVR = 0xffffffu;
+	SYST_CVR = 0;
+	SYST_CSR = 5; // enabled, CPU clock, no interrupt
+	const uint32_t ts0 = SYST_CVR;
 	std::memset(hot, 0, d->hot_bytes);
 	std::memset(fast, 0, d->stream_bytes);
 	std::memset(large, 0, d->bulk_bytes);
@@ -195,6 +200,8 @@ int main(int argc, char** argv) {
 	if (c->init(hot, fast, large, &cfg) != 0) return fail(d->id, "init refused");
 	(void)c->mode(hot, NSC_MODE_KEEP_DENORMALS, 1);
 	if (preset >= 0 && preset < d->num_presets) c->set_preset(hot, preset);
+	const uint32_t sw_ticks = (ts0 - SYST_CVR) & 0xffffffu;
+	uint32_t first_ticks = 0, max_ticks = 0;
 
 	FILE* f = std::fopen(argv[1], "wb");
 	if (!f) {
@@ -228,7 +235,10 @@ int main(int argc, char** argv) {
 		float* const outs[2] = {buf, buf2};
 		const uint32_t t0 = SYST_CVR;
 		c->process_voices(hot, reinterpret_cast<const nsc_voice*>(vc), &gc, outs);
-		dsp_ticks += (t0 - SYST_CVR) & 0xffffffu;
+		const uint32_t bt = (t0 - SYST_CVR) & 0xffffffu;
+		dsp_ticks += bt;
+		if (b == 0) first_ticks = bt;
+		else if (bt > max_ticks) max_ticks = bt;
 		for (int n = 0; n < BLOCK; n++) {
 			const float x = buf[n];
 			out[k * BLOCK + n] = x;
@@ -249,6 +259,10 @@ int main(int argc, char** argv) {
 	std::fclose(f);
 	std::printf("hash %08lx%08lx peak %.3f nonfinite %ld\n", static_cast<unsigned long>(hash >> 32),
 	    static_cast<unsigned long>(hash & 0xffffffffu), static_cast<double>(peak), nonfinite);
+	// the voice switch (run.cmake's gate: at most 70 % of the board's block) and the other blocks' most,
+	// in instructions with -icount shift=0 (SysTick: instructions / 40)
+	std::printf("switch_instr %lu init %lu first %lu steady_max %lu\n", static_cast<unsigned long>(sw_ticks + first_ticks) * 40,
+	    static_cast<unsigned long>(sw_ticks) * 40, static_cast<unsigned long>(first_ticks) * 40, static_cast<unsigned long>(max_ticks) * 40);
 	std::printf("dsp_ticks %lu per_block %.1f\n", static_cast<unsigned long>(dsp_ticks), static_cast<double>(dsp_ticks) / nblocks);
 	return 0;
 }
