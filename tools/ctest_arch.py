@@ -9,8 +9,8 @@ fails as ctest decides (PASS_REGULAR_EXPRESSION, FAIL_REGULAR_EXPRESSION, WILL_F
 and SKIP_REGULAR_EXPRESSION skip it), with the launcher in front when the command is a program of
 the build directory (other commands, e.g. python3, run as they are), in ctest's order: after the
 tests it DEPENDS on and its FIXTURES_REQUIRED's setups (taken in as ctest does under -R; a failed
-setup fails the tests needing it), before their cleanups. Prints each failure with its output;
-exits 1 if any test failed.
+setup fails the tests needing it), before their cleanups; a RUN_SERIAL test alone (nothing else
+runs while it does). Prints each failure with its output; exits 1 if any test failed.
 Options before the build directory: -j N (default: the CPU count), -R <regex> (tests to run).
 """
 import concurrent.futures
@@ -42,12 +42,15 @@ def main(argv):
     name = [t["name"] for t in every]
     props_of = [{p["name"]: p["value"] for p in t.get("properties", [])} for t in every]
     for i, props in enumerate(props_of):
-        unsupported = {"RUN_SERIAL", "RESOURCE_LOCK", "RESOURCE_GROUPS"} & set(props)
+        unsupported = {"RESOURCE_LOCK", "RESOURCE_GROUPS"} & set(props)
         if unsupported:
             sys.exit(f"ctest_arch.py: {name[i]} has {', '.join(sorted(unsupported))}, which this does not follow")
 
     def fixtures(i, kind):
         return set(props_of[i].get("FIXTURES_" + kind, []))
+
+    def serial(i):
+        return bool(props_of[i].get("RUN_SERIAL"))
 
     enabled = [i for i in range(len(every)) if not props_of[i].get("DISABLED")]
     chosen = [i for i in enabled if not regex or regex.search(name[i])]
@@ -106,8 +109,17 @@ def main(argv):
     start, failed, done, pending, running = time.monotonic(), set(), set(), list(chosen), {}
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         while pending or running:
-            while ready := [i for i in pending if after[i] <= done]:
-                i = ready[0]
+            # the next test that may start: none while a RUN_SERIAL one runs; a RUN_SERIAL one only
+            # when nothing runs (the others ready go first)
+            while not any(serial(j) for j in running.values()):
+                ready = [i for i in pending if after[i] <= done]
+                plain = [i for i in ready if not serial(i)]
+                if plain:
+                    i = plain[0]
+                elif ready and not running:
+                    i = ready[0]
+                else:
+                    break
                 pending.remove(i)
                 broken = sorted(name[j] for j in after[i] & failed if fixtures(i, "REQUIRED") & fixtures(j, "SETUP"))
                 if broken:  # ctest does not run it (and counts it failed)

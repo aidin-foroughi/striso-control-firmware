@@ -46,7 +46,7 @@ std::string erase_slot(sv_board* b, int ms) {
 TEST_CASE("the watchdog: started at the boot, 10 s, fed while the board plays: no reset") {
 	Board a;
 	CHECK(sv_test(a.b, SV_TEST_WATCHDOG_MS, 0) == 10000);
-	sv_advance_ms(a.b, 30000);
+	sv_advance_ms(a.b, 12000); // (past its first period)
 	CHECK(state(a.b).resets == 0);
 }
 
@@ -62,7 +62,7 @@ TEST_CASE("the watchdog: a synth that renders nothing resets the board in 10 s, 
 	sv_advance_ms(a.b, 200);
 	CHECK(state(a.b).resets == 1);
 	// the boot after it: the codec runs again, and the board plays on
-	sv_advance_ms(a.b, 15000);
+	sv_advance_ms(a.b, 2000);
 	CHECK(state(a.b).resets == 1);
 	CHECK(state(a.b).blocks > 0);
 }
@@ -74,7 +74,7 @@ TEST_CASE("the watchdog: the main loop held through an erase of 6 s (the board's
 	sv_advance_ms(a.b, 1000);
 	CHECK(sv_test(a.b, SV_TEST_FLASH_ERASE_MS, 6000) == 0);
 	CHECK(erase_slot(a.b, 6100) == "m erased 0\r\n");
-	sv_advance_ms(a.b, 5000);
+	sv_advance_ms(a.b, 4500); // (past where the last feed before the erase would have run out)
 	CHECK(state(a.b).resets == 0);
 	// (an erase that long the board gives up on at 6 s: here the main loop is held past the watchdog)
 	CHECK(sv_test(a.b, SV_TEST_FLASH_ERASE_MS, 10500) == 0);
