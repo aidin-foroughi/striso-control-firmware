@@ -4,33 +4,31 @@
  * Read-only only: a module has no writable static data and no constructors. */
 ENTRY(nsc_entry)
 
-MEMORY
-{
-  /* a slot's image: src/synth/module_host.hpp kSlotImage (modules.cmake checks they agree) */
-  IMAGE (rx) : ORIGIN = 0x00000000, LENGTH = 43360
-}
-
+/* Linked at 0. The room a slot gives an image (src/synth/module_host.hpp kSlotImage) is checked by
+ * the packager's next step (awva-package module --limits module_host.hpp), in the same build
+ * command: an image over it fails its build, not its install. */
 SECTIONS
 {
+  . = 0;
   .text :
   {
     KEEP(*(.text.nsc_entry))
     *(.text*)
     . = ALIGN(4);
-  } > IMAGE
+  }
 
   .rodata :
   {
     *(.rodata*)
     . = ALIGN(4);
-  } > IMAGE
+  }
 
   /* everything the image must not have: checked below, so a module that needs one fails to link */
-  .data : { *(.data*) } > IMAGE
-  .bss : { *(.bss*) *(COMMON) } > IMAGE
-  .init_array : { *(.init_array*) *(.preinit_array*) *(.ctors*) } > IMAGE
-  .fini_array : { *(.fini_array*) *(.dtors*) } > IMAGE
-  .got : { *(.got*) } > IMAGE
+  .data : { *(.data*) }
+  .bss : { *(.bss*) *(COMMON) }
+  .init_array : { *(.init_array*) *(.preinit_array*) *(.ctors*) }
+  .fini_array : { *(.fini_array*) *(.dtors*) }
+  .got : { *(.got*) }
 
   /* unwind tables: no exceptions in a module, and nothing reads them */
   /DISCARD/ : { *(.ARM.exidx*) *(.ARM.extab*) *(.ARM.attributes.discard) }
