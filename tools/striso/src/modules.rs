@@ -28,6 +28,16 @@ use crate::error::{Error, Result};
 use crate::link::{Link, latin1};
 use striso_proto::client::ClientError;
 
+/// How an install stopped, as striso-proto's install_recovery takes it: the board's own answer, a
+/// link that ended (Closed: as an unplug), else a reply that didn't read
+fn client_error(e: &Error) -> ClientError {
+	match e {
+		Error::Board { error, .. } => error.clone(),
+		Error::Link(_) => ClientError::Closed,
+		other => ClientError::Malformed(other.to_string()),
+	}
+}
+
 /// The board's image tag (armv7e-m, FPv5-D16, soft-float calling).
 pub const BOARD_TAG: &str = pkg::BOARD_TAG;
 /// The file of a packages folder that gives the install's order when --order doesn't: one engine id
@@ -524,7 +534,7 @@ pub fn install_modules(o: &InstallOptions, link: &mut dyn FnMut() -> Result<Box<
 				diag.trim().lines().collect::<Vec<_>>().join("\n  ")
 			);
 			let was = k.and_then(|k| slots.get(&k));
-			return Err(Error::Stopped(format!("recovery: {}", install_recovery(&why.to_string(), k, was))));
+			return Err(Error::Stopped(format!("recovery: {}", install_recovery(&client_error(&why), k, was))));
 		}
 		if let Some(k) = k {
 			slots.insert(
@@ -1000,10 +1010,16 @@ pub mod tests {
 
 	#[test]
 	fn the_recovery_names_the_module_a_stopped_reinstall_took() {
-		let r = install_recovery("m err read-back crc", Some(1), Some(&slot(1, Some("modal"))));
+		let r = install_recovery(&ClientError::Refused("read-back crc".into()), Some(1), Some(&slot(1, Some("modal"))));
 		assert!(r.to_string().contains("Slot 1 held modal 6e18fbb") && r.to_string().contains("is gone"), "{r}"); // (before: "the board keeps working with what it had")
-		let r = install_recovery("m err crc", Some(4), Some(&slot(4, None)));
-		assert!(!r.to_string().contains("held") && !r.to_string().contains("programmed back"), "{r}");
+		let r = install_recovery(&ClientError::Refused("crc".into()), Some(4), Some(&slot(4, None)));
+		assert!(!r.to_string().contains("held") && r.to_string().contains("keep their modules"), "{r}"); // (a refusal: the neighbours were programmed back)
+		let r = install_recovery(
+			&client_error(&Error::Link(striso_proto::UsbError::new(striso_proto::transport::UsbErrorCode::Unplugged, "unplugged"))),
+			Some(4),
+			Some(&slot(4, None)),
+		);
+		assert!(r.to_string().contains("staged in RAM"), "{r}"); // (the link ended: as an unplug, the neighbours at risk)
 	}
 
 	#[test]

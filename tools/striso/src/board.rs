@@ -17,8 +17,10 @@ pub const SHORT: Duration = Duration::from_millis(300);
 pub fn version(link: &mut dyn Link) -> Result<String> {
 	let reply = link.command(b"V", SHORT);
 	let first = reply.lines().next().ok_or_else(|| Error::no_reply("StcV"))?;
-	let fw = parse_version(first).fw;
-	if fw.is_empty() { Err(Error::malformed("StcV", first)) } else { Ok(fw) }
+	match parse_version(first) {
+		Some(v) if !v.fw.is_empty() => Ok(v.fw),
+		_ => Err(Error::malformed("StcV", first)),
+	}
 }
 
 /// The synth's DSP load over `seconds` (StcL twice: the first resets the counters); a reply with
