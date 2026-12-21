@@ -132,12 +132,12 @@ __attribute__((noinline)) void install_feed() {
 // Stco's first line: what an engine may take on this board (module_host.hpp: the synth's arenas,
 // the stack an engine's call may take, the voices), for a packager and a host to read, not copy:
 // "slot limits hot <bytes> stream <bytes> bulk <bytes> stack <bytes> voices <n> abi <n> image <bytes>"
-// (image: the largest a slot holds, this board's store's)
+// (image: the largest a slot holds, the target's image_max)
 void module_limits(BaseSequentialStream* out) {
 	chprintf(out, "slot limits hot %lu stream %lu bulk %lu stack %lu voices %d abi %d image %lu\r\n",
 	    static_cast<unsigned long>(modules::kStateArena), static_cast<unsigned long>(modules::kFastArena),
 	    static_cast<unsigned long>(modules::kLargeArena), static_cast<unsigned long>(modules::kStackSpare), VOICECOUNT, NSC_ABI,
-	    static_cast<unsigned long>(modules::storage().slot_bytes() - modules::kFaultAt));
+	    static_cast<unsigned long>(modules::target().image_max));
 }
 
 // The handlers of console::kCommands. Each writes its reply to `o`.

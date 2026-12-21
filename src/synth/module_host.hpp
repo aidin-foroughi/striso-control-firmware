@@ -4,9 +4,9 @@
 // The limits are the synth's arenas (synth_strisy.cpp): every engine runs in them, the one built
 // in as every module: one place for an engine on the board, whatever it is. The console reports them
 // (Stco's first line, "slot limits ..."), so a packager or a host reads them from the board
-// instead of copying them; awva's packager (awva-package module --limits) reads these lines in the
-// firmware's own module build (tools/target_render/modules.cmake): a module over them fails its
-// build. Every engine on the board is an embedded component (no MIDI side, no preset files: the C++
+// instead of copying them; awva's packager (awva-package module --limits) reads them from
+// board_limits.hpp in the firmware's own module build (tools/target_render/modules.cmake): a
+// module over them fails its build. Every engine on the board is an embedded component (no MIDI side, no preset files: the C++
 // shim's, nsc/shim.h, and an awva module's AWVA_COMPONENT_EMBEDDED profile).
 //   kStateArena  the hot region (DTCM): the largest is the built-in strisy's, 19.4 KB (a module's:
 //                1-10 KB)
@@ -20,6 +20,7 @@
 //   kSlotImage   the image a slot holds: kSlotBytes less its trailer (module_store.hpp)
 #pragma once
 
+#include "board_limits.hpp"
 #include "module_store.hpp"
 
 namespace modules {
@@ -34,15 +35,15 @@ static_assert(kSlotBytes % kWord == 0 && kSlotsPerSector * kSlotBytes <= 128 * 1
     "whole flash words, three to a sector, whole sectors");
 
 #ifndef STRISO_VIRTUAL_BUILD
-constexpr uint32_t kStateArena = 24 * 1024, kFastArena = 100 * 1024, kLargeArena = 160 * 1024;
+constexpr uint32_t kStateArena = board::kStateArena, kFastArena = board::kFastArena, kLargeArena = board::kLargeArena;
 #else
-// (the board's line comes first: the packager's --limits reads the first.) The virtual board runs
-// awva's PC libraries, whose delay lines are sized for 96 kHz (awva-dsp's DELAY_RATE without its
-// feature board, which the board's modules are built with): twice the board's stream and bulk
-constexpr uint32_t kStateArena = 24 * 1024, kFastArena = 200 * 1024, kLargeArena = 320 * 1024;
+// The virtual board runs awva's PC libraries, whose delay lines are sized for 96 kHz (awva-dsp's
+// DELAY_RATE without its feature board, which the board's modules are built with): twice the
+// board's stream and bulk
+constexpr uint32_t kStateArena = board::kStateArena, kFastArena = 2 * board::kFastArena, kLargeArena = 2 * board::kLargeArena;
 #endif
-constexpr uint32_t kStackSpare = 3072;
-constexpr uint32_t kSlotImage = 43360;
+constexpr uint32_t kStackSpare = board::kStackSpare;
+constexpr uint32_t kSlotImage = board::kSlotImage;
 static_assert(kSlotImage == kSlotBytes - kFaultAt, "a slot's image: the slot less its trailer");
 static_assert(kLargeArena >= kSlotImage + (kSlotsPerSector - 1) * kSlotBytes, "the bulk arena takes an install's image and stages a sector's other slots");
 // the board's image section in a package (nscpkg::Target tag)

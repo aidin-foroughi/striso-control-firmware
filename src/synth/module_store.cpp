@@ -116,11 +116,7 @@ const SlotInfo& inspect(Storage& s, int slot, const nscpkg::Target& t) {
 		info.reason.s(" this boot");
 		return info;
 	}
-	if (!nscpkg::check_module(m, 0, t, info.reason)) return info;
-	if (m.image_size > S - kFaultAt) {
-		info.reason.s("image larger than a slot");
-		return info;
-	}
+	if (!nscpkg::check_module(m, 0, t, info.reason)) return info; // (its image_max: a slot's)
 	if (!s.read(slot, S - kRecordAt, &rec, sizeof rec)) {
 		info.reason.s("flash error, reinstall");
 		return info;
@@ -426,12 +422,8 @@ __attribute__((noinline)) Installer::Status Installer::feed(const uint8_t* p, ui
 			if (take(p, n, reinterpret_cast<uint8_t*>(&m_), sizeof m_)) {
 				sec_crc_ = nscpkg::crc32(0, &m_, sizeof m_);
 				Reason& r = scratch_ = Reason();
+				// (the target's image_max is a slot's: its bytes less the trailer)
 				if (!nscpkg::check_module(m_, sec_.size, t_, r)) return fail(m_.id[0] && nscpkg::terminated(m_.id, sizeof m_.id) ? m_.id : "module", r.text);
-				if (m_.image_size > s_.slot_bytes() - kFaultAt) {
-					r = Reason();
-					r.s("image ").kb(m_.image_size).s(" > a slot's ").kb(s_.slot_bytes() - kFaultAt);
-					return fail(m_.id, r.text);
-				}
 				slot_ = pick_slot();
 				if (slot_ < 0) return fail("no free slot (erase one: Stcz<slot>)");
 				base_ = s_.base(slot_);

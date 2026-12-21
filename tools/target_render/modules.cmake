@@ -56,7 +56,7 @@ if(AWVA_RUST_ENGINES)
               -Wl,--start-group "${_lib}" -Wl,--end-group
       COMMAND "${AWVA_PACKAGER}" module "${_mout}/${v}.elf" "${_mout}/${v}.nscm"
               --objdump "${CMAKE_OBJDUMP}" --stackcheck "${STRISO_STACKCHECK}" --python "${Python3_EXECUTABLE}"
-              --limits "${PROJECT_SOURCE_DIR}/src/synth/module_host.hpp"
+              --limits "${PROJECT_SOURCE_DIR}/src/synth/board_limits.hpp"
       COMMAND "${AWVA_PACKAGER}" package "${_mout}/${v}.awvapkg" --image "armv7em-fpv5-d16-softfp=${_mout}/${v}.nscm"
       WORKING_DIRECTORY "${AWVA_DIR}/rust"
       BYPRODUCTS "${_lib}" "${_mout}/${v}.elf" "${_mout}/${v}.nscm" "${_mout}/${v}.awvapkg"
@@ -88,7 +88,7 @@ foreach(f init first later hang stack irq_hang)
             -Wl,--undefined=nsc_entry "-T${_mdir}/module.ld" -Wl,--no-warn-rwx-segments -o "${_fe}" "${_fault_src}"
     COMMAND "${AWVA_PACKAGER}" module "${_fe}" "${_mout}/fault_${f}.nscm"
             --objdump "${CMAKE_OBJDUMP}" --stackcheck "${STRISO_STACKCHECK}" --python "${Python3_EXECUTABLE}"
-            --limits "${PROJECT_SOURCE_DIR}/src/synth/module_host.hpp"
+            --limits "${PROJECT_SOURCE_DIR}/src/synth/board_limits.hpp"
     COMMAND "${AWVA_PACKAGER}" package "${_mout}/fault_${f}.awvapkg" --image "armv7em-fpv5-d16-softfp=${_mout}/fault_${f}.nscm"
     DEPENDS "${_fault_src}" "${_mdir}/module.ld" awva_package_tool "${AWVA_PACKAGER}"
     BYPRODUCTS "${_fe}" "${_mout}/fault_${f}.nscm"

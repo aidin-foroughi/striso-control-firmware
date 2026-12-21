@@ -22,8 +22,8 @@ FILES='dsp/include/striso_dsp/strisy.h dsp/include/striso_dsp/ump_out.h dsp/incl
   virtual/board/bank2_flash_host.cpp virtual/tests/test_presets.cpp virtual/tests/test_presets_loaded.cpp virtual/tests/fixtures/nsc_renamed.cpp virtual/board/module_image_host.cpp
   src/usb/usb_audio.c src/usb/usb_audio.h src/usb/usb_audio_core.h
   tools/harness/key_stream.h tools/harness/controls_file.h tools/harness/keys_ctl.cpp
-  tools/target_render/render_target.cpp tools/target_render/startup.c tools/target_render/render_module.cpp
-  src/synth/module_store.hpp src/synth/module_store.cpp src/synth/module_host.hpp src/synth/module_loader.hpp src/synth/module_loader.cpp src/synth/module_image.cpp
+  tools/target_render/render_target.cpp tools/target_render/startup.c tools/target_render/render_module.cpp tools/target_render/perf_voice.h
+  src/synth/module_store.hpp src/synth/module_store.cpp src/synth/module_host.hpp src/synth/board_limits.hpp src/synth/module_loader.hpp src/synth/module_loader.cpp src/synth/module_image.cpp
   src/synth/module_fault.hpp src/synth/module_fault.cpp src/synth/module_fault_cm7.cpp tools/target_render/module_fault.cpp
   tests/fault_module/fault_module.c virtual/tests/test_module_faults.cpp
   tools/target_render/switch_block.cpp
