@@ -2,7 +2,8 @@
 // frames, 10 voices x (pitch, pressure, pressure rate, timbre, starts: the voice's notes started, a
 // whole number), then the instrument's sustain, acceleration in g and spin x y z. keys_ctl writes the key streams as them, awva's
 // performances.cmake the scripted performances, awva_controls a MIDI input's controls. The tests
-// read them here and play them as awva_render plays them.
+// read them here and play them as awva_render plays them (awva-sdk input.rs Controls::apply, the
+// rule's owner; a C++ copy until awva's C++ kit has the reader: its own plugins/tests need one too).
 #ifndef STRISO_HARNESS_CONTROLS_FILE_H_
 #define STRISO_HARNESS_CONTROLS_FILE_H_
 
@@ -37,7 +38,9 @@ struct File {
 			vc[v].starts = static_cast<uint32_t>(x[4]);
 		}
 		const float* gg = c + 5 * kVoices;
-		g = {gg[0], {gg[1], {gg[2], gg[3], gg[4]}}};
+		g.sustain = gg[0];
+		g.motion.accel_g = gg[1];
+		for (int i = 0; i < 3; i++) g.motion.spin[i] = gg[2 + i];
 	}
 };
 
