@@ -759,12 +759,15 @@
  * thread that grows its stack into them faults at once (MemManage: module_fault_cm7.cpp; a module
  * running then is blamed) instead of writing past its stack. THD_WORKING_AREA adds the 32 bytes
  * (aligned to 32) on top of a thread's size; main's are added to the process stack
- * (cmake/StrisoFirmware.cmake). A frame that jumps the 32 bytes in one step isn't caught: it
- * writes into whatever lies below the stack, in RAM (the synth thread's: ram5, beside the engine's
- * hot arena, fx_hot and the main and process stacks), without a fault. For the firmware's own code
- * the stack check of the build (app_threads.h) is the guard; for a module it is only the header's
- * stack_bytes (awva-package's static measure, checked against kStackSpare at install), which the
- * board takes on trust: a module that grows past it in one large frame is not caught here.
+ * (cmake/StrisoFirmware.cmake). A frame that jumps the 32 bytes in one step isn't caught by them.
+ * For the firmware's own threads the stack check of the build (app_threads.h) is the guard. The
+ * synth thread runs modules, whose stack depth is only their header's stack_bytes (awva-package's
+ * static measure, checked against kStackSpare at install), which the board does not trust: its
+ * working area has a guard of its own below it, 1 KB the MPU keeps no-access at all times (region
+ * 5: module_fault.hpp stack_guard_on; 128 bytes between, the room for an overflow's exception
+ * frame), so a frame that jumps the 32 bytes faults there too (MemManage, the module blamed)
+ * instead of writing into ram5 below (the engine's hot arena, fx_hot, the main and process
+ * stacks). Only a single frame of more than 1 KB + 160 bytes jumps both. The QEMU fault test (tools/target_render/module_fault.cpp) runs both cases.
  * Needs CH_DBG_ENABLE_STACK_CHECK.
  */
 #define PORT_ENABLE_GUARD_PAGES             TRUE

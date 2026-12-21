@@ -71,4 +71,19 @@ bool flash_busy();
 // the pc its thread was interrupted at, where known), then the reset
 [[noreturn]] void hang();
 
+// The synth thread's stack guard (cfg/chconf.h): kStackGuardBytes no-access for the MPU (region
+// kStackGuardRegion, always on) below its working area, kStackFrameRoom bytes apart (the port's
+// 32-byte guard, region 7, is the working area's own lowest 32 bytes while the thread runs). A
+// frame that jumps the 32 bytes in one step, by up to kStackFrameRoom + kStackGuardBytes, faults in
+// it: MemManage, the module running blamed, as any other overflow. The room between is the
+// exception frame's (an FP frame: 104 bytes) when a stack that grows a word at a time faults in
+// the port's guard: pushed there, nothing else's overwritten and the fault's pc read (the board's
+// fault_stack check: CFSR 0x82). base: the guard's start, aligned to its size (an MPU region's).
+// The board and the QEMU test: module_fault_cm7.cpp; the virtual board: nothing (no MPU).
+constexpr uint32_t kStackGuardBytes = 1024;
+constexpr uint32_t kStackFrameRoom = 128;
+constexpr uint32_t kStackGuardRegion = 5; // (6: the nocache SRAM3, cfg/mcuconf.h; 7: the port's)
+static_assert(kStackGuardBytes >= 32 && (kStackGuardBytes & (kStackGuardBytes - 1)) == 0, "an MPU region: a power of two, 32 bytes or more");
+void stack_guard_on(const void* base);
+
 } // namespace modules

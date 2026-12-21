@@ -32,6 +32,25 @@ extern "C" __attribute__((used, noreturn)) void module_fault_entry(const uint32_
 	}
 }
 
+// MPU_RNR/RBAR/RASR (ARMv7-M), with the interrupts off: a context switch between them (the port
+// moves region 7 through MPU_RNR) would set another region
+void modules::stack_guard_on(const void* base) {
+	constexpr uint32_t kSize = static_cast<uint32_t>(__builtin_ctz(kStackGuardBytes)) - 1u; // RASR SIZE: 2^(SIZE+1) bytes
+	const uint32_t at = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(base));
+	if (at % kStackGuardBytes != 0) {
+		for (;;) { // (the region would sit elsewhere: the board stops at boot rather than run unguarded)
+		}
+	}
+	uint32_t primask = 0;
+	__asm volatile("mrs %0, primask\n cpsid i"
+	               : "=r"(primask)::"memory");
+	reg(0xE000ED98u) = kStackGuardRegion;                           // MPU_RNR
+	reg(0xE000ED9Cu) = at;                                          // MPU_RBAR
+	reg(0xE000EDA0u) = (1u << 28) | (1u << 19) | (kSize << 1) | 1u; // MPU_RASR: XN, AP no access, TEX 1 (normal, non-cacheable), on
+	__asm volatile("dsb\n isb\n msr primask, %0" ::"r"(primask)
+	               : "memory");
+}
+
 #define STRISO_FAULT_HANDLER(name) \
 	extern "C" __attribute__((naked, used)) void name(void) { \
 		__asm volatile("tst lr, #4      \n" \

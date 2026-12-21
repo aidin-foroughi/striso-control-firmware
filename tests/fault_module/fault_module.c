@@ -15,6 +15,9 @@
  *            5  in its 100th block: the interrupts off, it never returns (nothing blames it: the
  *               watchdog resets the board, app.cpp; for the board's check only, never on QEMU,
  *               where nothing would end it)
+ *            6  in its 100th block: its stack grows 512 bytes at a time, one word written in each
+ *               step (a large frame), so a step jumps the port's 32-byte guard: the synth stack's
+ *               own guard below it stops it (module_fault.hpp stack_guard_on: MemManage)
  *   FAULT_ID   its engine id (one per FAULT_AT: each installs into a slot of its own)
  * Until then it plays silence. No writable statics (a board module has none): its count of blocks
  * is in its hot region. */
@@ -23,7 +26,7 @@
 #include "nsc/nsc.h"
 
 #ifndef FAULT_AT
-#error "FAULT_AT: 0 init, 1 first block, 2 the 100th block, 3 a hang, 4 a stack overflow, 5 a hang with the interrupts off (each in the 100th block)"
+#error "FAULT_AT: 0 init, 1 first block, 2 the 100th block, 3 a hang, 4 a stack overflow, 5 a hang with the interrupts off, 6 a stack overflow in large steps (each in the 100th block)"
 #endif
 #ifndef FAULT_ID
 #error "FAULT_ID: the engine id"
@@ -52,9 +55,11 @@ static void fault(void) {
 	for (;;) __asm volatile("");
 #elif FAULT_AT == 4
 	for (;;) __asm volatile("push {r0}");
-#else
+#elif FAULT_AT == 5
 	__asm volatile("cpsid i");
 	for (;;) __asm volatile("");
+#else
+	for (;;) __asm volatile("sub sp, sp, #512\n str r0, [sp]");
 #endif
 #else
 	/* the CFSR of the board's fault: UNDEFINSTR, PRECISERR + BFARVALID, INVSTATE */

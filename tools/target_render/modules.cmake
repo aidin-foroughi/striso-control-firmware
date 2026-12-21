@@ -72,14 +72,15 @@ list(JOIN STRISO_FACTORY_MODULES "\n" _order)
 file(CONFIGURE OUTPUT "${_mout}/order.txt" CONTENT "${_order}\n" @ONLY)
 
 # the test modules that fault (tests/fault_module/fault_module.c, C: a module's rules as the Rust
-# ones, module.ld): fault_init, fault_first, fault_later, fault_hang, fault_stack (FAULT_AT 0..4), for
-# the fault test below; and fault_irq_hang (FAULT_AT 5: the interrupts off, a hang only the watchdog
-# ends), for the board's check only (research: the flash plan's hardware checks), never on QEMU
+# ones, module.ld): fault_init, fault_first, fault_later, fault_hang, fault_stack (FAULT_AT 0..4) and
+# fault_jump (6: the stack in 512-byte steps, past the port's 32-byte guard, into the synth stack's
+# own), for the fault test below; and fault_irq_hang (FAULT_AT 5: the interrupts off, a hang only the
+# watchdog ends), for the board's check only (research: the flash plan's hardware checks), never on QEMU
 set(_fault_src "${PROJECT_SOURCE_DIR}/tests/fault_module/fault_module.c")
 set(_fault_modules "")
 set(_fault_packages "")
 set(_fault_at 0)
-foreach(f init first later hang stack irq_hang)
+foreach(f init first later hang stack irq_hang jump)
   set(_fe "${_mout}/fault_${f}.elf")
   add_custom_command(OUTPUT "${_mout}/fault_${f}.awvapkg"
     COMMAND "${CMAKE_C_COMPILER}" ${_mcflags} ${_fpu} -Os -std=gnu17 -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns

@@ -4,10 +4,12 @@
 // loaded by the firmware's loader and played as the synth thread plays an engine, fault for real:
 // an undefined instruction in init, a bus fault in the first block, a call into ARM state in the
 // 100th block (its pc outside every slot: blamed as the module running), a hang in the 100th block,
-// a stack overflow in the 100th block. The test runs on the process stack, as a thread runs on the
-// board, with the stack guard ChibiOS' port gives every thread (cfg/chconf.h
-// PORT_ENABLE_GUARD_PAGES: MPU region 7, 32 bytes of no access at the stack's base, set as the
-// port sets it): the overflow faults there (MemManage).
+// a stack overflow in the 100th block, a word at a time and then in 512-byte steps. The test runs
+// on the process stack, as a thread runs on the board, with the stack guard ChibiOS' port gives
+// every thread (cfg/chconf.h PORT_ENABLE_GUARD_PAGES: MPU region 7, 32 bytes of no access at the
+// stack's base, set as the port sets it) and, right below it, the synth stack's own 1 KB guard
+// (module_fault.hpp stack_guard_on, the firmware's call, with the same room between): the overflow
+// faults there (MemManage), the one in steps too, which jumps the 32 bytes.
 // Each fault is taken by the board's own handlers (src/synth/module_fault_cm7.cpp; the hang by
 // module_fault.cpp's check, from SysTick standing in for the codec's block interrupt), recorded
 // (backup words in that RAM, for the RTC's backup registers) and the machine reset
@@ -21,7 +23,7 @@
 //     after it skips its slot, "this boot" (its mark can't be written);
 //   - the safe boot (module_loader.hpp): no module loaded, each slot that would run "safe".
 // Usage (semihosting arguments): module_fault <sine> <fault_init> <fault_first> <fault_later> <fault_hang>
-// <fault_stack> (.awvapkg). Prints "module fault: PASS", or "module fault: FAIL <why>" and exits 1.
+// <fault_stack> <fault_jump> (.awvapkg). Prints "module fault: PASS", or "module fault: FAIL <why>" and exits 1.
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -227,11 +229,13 @@ extern "C" void SysTick_Handler(void) {
 // The thread the test runs on: the process stack, as a ChibiOS thread's (the handlers keep the main
 // stack), with its stack guard set as the port sets it (chcore_v7m.c port_init and port_switch:
 // mpuConfigureRegion(7, base, AP_NA_NA | NON_CACHEABLE | SIZE_32 | ENABLE), mpuEnable(PRIVDEFENA),
-// which also enables MemManage). Above the heap, below the kept RAM: newlib's sbrk refuses to grow
-// the heap past the stack pointer.
-constexpr uintptr_t kThreadStackAt = 0x002f0000;
+// which also enables MemManage), and the synth stack's guard below it, as the firmware sets it
+// (start_synth_thread: stack_guard_on). Above the heap, below the kept RAM: newlib's sbrk refuses to
+// grow the heap past the stack pointer.
+constexpr uintptr_t kGuardAt = 0x002ef000;
+constexpr uintptr_t kThreadStackAt = kGuardAt + modules::kStackGuardBytes + modules::kStackFrameRoom;
 constexpr uint32_t kThreadStackBytes = 64 * 1024;
-static_assert(kThreadStackAt % 32 == 0 && kThreadStackAt + kThreadStackBytes <= kKeptAt);
+static_assert(kThreadStackAt % 32 == 0 && kGuardAt % modules::kStackGuardBytes == 0 && kThreadStackAt + kThreadStackBytes <= kKeptAt);
 int test_argc;
 char** test_argv;
 int test(int argc, char** argv);
@@ -248,12 +252,13 @@ __attribute__((naked, noreturn)) void enter_thread(uint32_t sp) {
 }
 
 int main(int argc, char** argv) {
-	if (reinterpret_cast<uintptr_t>(&__bss_end__) > kThreadStackAt) fail("the image reaches the thread's stack");
-	reg(0xE000ED98u) = 7;                                        // MPU_RNR: region 7
-	reg(0xE000ED9Cu) = static_cast<uint32_t>(kThreadStackAt);    // MPU_RBAR: the stack's base
-	reg(0xE000EDA0u) = (0u << 24) | (1u << 19) | (4u << 1) | 1u; // MPU_RASR: AP_NA_NA, TEX 1, 32 B, on
-	reg(0xE000ED94u) = (1u << 2) | 1u;                           // MPU_CTRL: PRIVDEFENA, ENABLE
-	reg(0xE000ED24u) |= 1u << 16;                                // SHCSR: MEMFAULTENA
+	if (reinterpret_cast<uintptr_t>(&__bss_end__) > kGuardAt) fail("the image reaches the thread's stack guard");
+	reg(0xE000ED98u) = 7;                                             // MPU_RNR: region 7
+	reg(0xE000ED9Cu) = static_cast<uint32_t>(kThreadStackAt);         // MPU_RBAR: the stack's base
+	reg(0xE000EDA0u) = (0u << 24) | (1u << 19) | (4u << 1) | 1u;      // MPU_RASR: AP_NA_NA, TEX 1, 32 B, on
+	modules::stack_guard_on(reinterpret_cast<const void*>(kGuardAt)); // NOLINT(performance-no-int-to-ptr)
+	reg(0xE000ED94u) = (1u << 2) | 1u;                                // MPU_CTRL: PRIVDEFENA, ENABLE
+	reg(0xE000ED24u) |= 1u << 16;                                     // SHCSR: MEMFAULTENA
 	__asm volatile("dsb\n isb" ::
 	                   : "memory");
 	test_argc = argc;
@@ -262,8 +267,8 @@ int main(int argc, char** argv) {
 }
 
 int test(int argc, char** argv) {
-	if (argc < 7) {
-		std::printf("module fault: FAIL usage: module_fault sine fault_init fault_first fault_later fault_hang fault_stack\n");
+	if (argc < 8) {
+		std::printf("module fault: FAIL usage: module_fault sine fault_init fault_first fault_later fault_hang fault_stack fault_jump\n");
 		return 2;
 	}
 	Kept& m = kept();
@@ -283,8 +288,8 @@ int test(int argc, char** argv) {
 	case 0: // the first power on: the modules installed, in slot order
 		expect(!took, "no record at the first power on");
 		expect(install(argv[2]) == 0 && install(argv[3]) == 1 && install(argv[4]) == 2 && install(argv[5]) == 3 && install(argv[1]) == 4 &&
-		        install(argv[6]) == 5,
-		    "the modules in slots 0..5");
+		        install(argv[6]) == 5 && install(argv[7]) == 6,
+		    "the modules in slots 0..6");
 		m.phase = 1;
 		play(300); // (fault_init faults at once)
 		break;
@@ -316,22 +321,36 @@ int test(int argc, char** argv) {
 		std::printf("record: %s slot %d %s pc 0x%08lx cfsr 0x%08lx\n", took ? "taken" : "none", f.slot, modules::fault_name(f.kind),
 		    static_cast<unsigned long>(f.pc), static_cast<unsigned long>(f.cfsr));
 		expect(took && f.slot == 5 && f.kind == static_cast<uint32_t>(K::memmanage), "the stack overflow: the module's MemManage fault");
-		expect((f.cfsr & ((1u << 1) | (1u << 4))) != 0, "DACCVIOL or MSTKERR");
+		// (its exception frame pushed into the room above the synth stack's guard: the pc read)
+		expect((f.cfsr & 0xffu) == 0x82u && f.pc - store.base(5) < SLOT_BYTES, "DACCVIOL at MMFAR, the frame pushed, the pc in the slot");
 		m.phase = 6;
+		play(300); // (sine: plays; fault_jump: its 100th block grows its stack 512 bytes a step)
+		break;
+	}
+	case 6: {
+		// the synth stack's guard: a step past the port's 32 bytes lands in it, not in the RAM below
+		const modules::NotedFault& f = modules::noted_fault();
+		std::printf("record: %s slot %d %s pc 0x%08lx cfsr 0x%08lx\n", took ? "taken" : "none", f.slot, modules::fault_name(f.kind),
+		    static_cast<unsigned long>(f.pc), static_cast<unsigned long>(f.cfsr));
+		expect(took && f.slot == 6 && f.kind == static_cast<uint32_t>(K::memmanage), "the stack overflow in steps: the module's MemManage fault");
+		expect((f.cfsr & ((1u << 1) | (1u << 4))) != 0, "DACCVIOL or MSTKERR");
+		m.phase = 7;
 		play(300); // (sine: plays)
-		expect(modules::outcome_count() == 6 && modules::outcome(4).c != nullptr && modules::outcome(5).c == nullptr, "sine plays");
+		expect(modules::outcome_count() == 7 && modules::outcome(4).c != nullptr && modules::outcome(5).c == nullptr && modules::outcome(6).c == nullptr,
+		    "sine plays");
 		std::printf("power off, power on\n");
 		reset(); // (no record)
 	}
-	case 6: {
+	case 7: {
 		// a power on with no record
 		expect(!took, "no record after a plain reset");
-		for (int k = 0; k < 6; k++) show(k);
+		for (int k = 0; k < 7; k++) show(k);
 		expect_faulted(0, K::usagefault);
 		expect_faulted(1, K::busfault);
 		expect_faulted(2, K::usagefault);
 		expect_faulted(3, K::hang);
 		expect_faulted(5, K::memmanage);
+		expect_faulted(6, K::memmanage);
 		expect(modules::inspect(store, 4, BOARD).state == modules::SlotState::ok, "sine ok");
 		play(300);
 		// installed again (its id: its own slot, replaced), its neighbours' marks kept
@@ -340,34 +359,34 @@ int test(int argc, char** argv) {
 		expect_faulted(0, K::usagefault);
 		expect_faulted(1, K::busfault);
 		m.writes_off = 1;
-		m.phase = 7;
+		m.phase = 8;
 		reset();
 	}
-	case 7:
+	case 8:
 		expect(!took, "no record");
-		m.phase = 8;
+		m.phase = 9;
 		play(300); // (fault_later again: its 100th block)
 		break;
-	case 8:
+	case 9:
 		expect_noted(took, 2, K::usagefault, false, 0x00001000u);
 		play(300); // (its mark can't be written: skipped this boot; sine plays)
-		for (int k = 0; k < 6; k++) show(k);
+		for (int k = 0; k < 7; k++) show(k);
 		expect(!modules::noted_fault().marked, "not marked: the flash refuses");
 		expect_faulted(2, K::usagefault);
 		expect(std::strstr(modules::inspect(store, 2, BOARD).reason.text, " this boot") != nullptr, "this boot only");
-		expect(modules::outcome_count() == 6 && modules::outcome(2).c == nullptr && modules::outcome(4).c != nullptr, "slot 2 not loaded, sine is");
+		expect(modules::outcome_count() == 7 && modules::outcome(2).c == nullptr && modules::outcome(4).c != nullptr, "slot 2 not loaded, sine is");
 		m.safe = 1;
-		m.phase = 9;
+		m.phase = 10;
 		std::printf("power off, power on: the safe boot\n");
 		reset();
-	case 9: {
+	case 10: {
 		// the safe boot: no module loaded (fault_later's slot is whole again: its mark was never written)
 		expect(!took, "no record");
 		play(300); // (nothing plays)
-		expect(modules::outcome_count() == 6, "an outcome for every slot with a module");
-		for (int i = 0; i < 6; i++) {
+		expect(modules::outcome_count() == 7, "an outcome for every slot with a module");
+		for (int i = 0; i < 7; i++) {
 			const modules::Outcome& o = modules::outcome(i);
-			const bool faulted = o.slot == 0 || o.slot == 1 || o.slot == 3 || o.slot == 5;
+			const bool faulted = o.slot == 0 || o.slot == 1 || o.slot == 3 || o.slot == 5 || o.slot == 6;
 			expect(o.c == nullptr && o.reason != nullptr && std::strcmp(o.reason, faulted ? "faulted" : "safe") == 0, "the safe boot: nothing loaded");
 		}
 		m.magic = 0;

@@ -176,6 +176,8 @@ const void* current_thread() { return chThdGetSelfX(); }
 bool flash_busy() { return false; } // (the virtual board's flash runs no code: nothing stalls)
 
 void fault_reset() { NVIC_SystemReset(); }
+// (no MPU here: a module on the virtual board is this PC's code, its stack the host thread's)
+void stack_guard_on(const void* /*base*/) {}
 
 // (never: the codec's interrupt comes between threads here, never while a module's call runs)
 void hang() {

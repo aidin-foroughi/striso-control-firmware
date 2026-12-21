@@ -475,8 +475,18 @@ static volatile int bank2_writing = 0;
 static bool runs_module(int k);
 
 
-// 4 KB stack in DTCM: the host's frame and an engine's call (a module's: module_host.hpp kStackSpare)
-static THD_WORKING_AREA(waSynthThread, 4096) __attribute__((section(".ram5_clear")));
+// 4 KB stack in DTCM: the host's frame and an engine's call (a module's: module_host.hpp kStackSpare),
+// its guard below it (module_fault.hpp stack_guard_on: 1 KB the MPU keeps no-access, set before
+// the thread starts; between them the room for an overflow's exception frame): a module whose
+// frame jumps the port's 32-byte guard faults there instead of writing into ram5's neighbours
+// (cfg/chconf.h)
+static struct alignas(modules::kStackGuardBytes) SynthStack {
+	uint8_t guard[modules::kStackGuardBytes];
+	uint8_t frame_room[modules::kStackFrameRoom];
+	THD_WORKING_AREA(waSynthThread, 4096);
+} synth_stack __attribute__((section(".ram5_clear")));
+static_assert(offsetof(SynthStack, waSynthThread) == modules::kStackGuardBytes + modules::kStackFrameRoom, "the guard below the working area");
+static auto& waSynthThread = synth_stack.waSynthThread;
 static thread_t* pThreadDSP = 0;
 static volatile uint32_t blocks_rendered = 0; // since boot (synth_blocks)
 uint32_t synth_blocks(void) { return blocks_rendered; }
@@ -687,6 +697,7 @@ modules::EraseGuard& modules::erase_guard() { return erase_guard_; }
 void start_synth_thread(void) {
 	build_entries();
 	voice_request = 0; // (the first entry, the built-in engine's; the settings' preset may open another: presets.cpp)
+	modules::stack_guard_on(synth_stack.guard);
 	pThreadDSP = chThdCreateStatic(waSynthThread, sizeof(waSynthThread), NORMALPRIO + 2, synthThread, NULL);
 }
 
