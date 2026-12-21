@@ -32,6 +32,7 @@ set(STRISO_STACKCHECK "${PROJECT_SOURCE_DIR}/tools/stackcheck.py")
 
 # the DSP library (voice engines, effects): header only, for the board and the host
 add_subdirectory(dsp)
+include(factory) # (STRISO_FACTORY_MODULES: the board's factory install)
 
 enable_testing()
 

@@ -6,7 +6,7 @@
 #   virtual.midi in: *   MIDI note input through sv_midi_write (sounds, falls silent, no echo)
 # The board is the image the board runs: strisy built in, every other engine a module installed
 # from its package into a slot. Every board of the tests boots on a slot store: by default a copy of
-# stores/factory.store, the board's own install (the awva engines in STRISO_VIRTUAL_MODULES' order,
+# stores/factory.store, the board's own install (the awva engines in STRISO_FACTORY_MODULES' order,
 # slots 0..9: the voice list strisy, va, ... as the board lists it); a test that wants another one
 # makes its own (test_packages.h). The renders boot on a store of their engine alone.
 include("${PROJECT_SOURCE_DIR}/third_party/doctest/cmake/doctest.cmake")
@@ -125,12 +125,10 @@ function(_test_package name target)
     DEPENDS ${target} awva_programs awva_package_tool "${AWVA_PACKAGER}" ${A_MANIFEST} VERBATIM)
   set(_pkgs ${_pkgs} "${_pkgdir}/${name}.awvapkg" PARENT_SCOPE)
 endfunction()
-# the engines the board has as modules, in the order the board's install puts them into its slots
-# (striso install-modules): every one rendered through the board (virtual.render.*), each
-# from awva's package library (awva_add_package_library: the MIDI sizes packages are built with, the
-# board's)
-set(STRISO_VIRTUAL_MODULES va modal bowed wind ep brass accordion clarinet reed sine)
-foreach(v IN LISTS STRISO_VIRTUAL_MODULES)
+# the board's factory install (cmake/factory.cmake), in its slot order: every module rendered through
+# the board (virtual.render.*), each from awva's package library (awva_add_package_library: the MIDI
+# sizes packages are built with, the board's)
+foreach(v IN LISTS STRISO_FACTORY_MODULES)
   if(EXISTS "${AWVA_DIR}/presets/${v}")
     _test_package(${v} package_lib_${v} PRESETS "${AWVA_DIR}/presets/${v}") # (its preset files, into the slot)
   else()
@@ -290,7 +288,7 @@ function(_virtual_render name)
 endfunction()
 
 set(_entries 0) # the voice entries of the engines rendered: an engine without presets, or one preset
-foreach(v strisy ${STRISO_VIRTUAL_MODULES})
+foreach(v strisy ${STRISO_FACTORY_MODULES})
   set(st "")
   if(NOT v STREQUAL "strisy")
     _virtual_store(${v} ${v})
@@ -325,7 +323,7 @@ foreach(v strisy ${STRISO_VIRTUAL_MODULES})
 endforeach()
 _virtual_render(render.strisy.fx --voice strisy --perf default --fx)
 _virtual_render(render.va.p5.fx --voice va --preset 5 --perf default --fx --store "${_stores}/va.store")
-message(STATUS "virtual board: strisy built in, modules ${STRISO_VIRTUAL_MODULES}: ${_entries} voice entries rendered")
+message(STATUS "virtual board: strisy built in, modules ${STRISO_FACTORY_MODULES}: ${_entries} voice entries rendered")
 
 # voice switching: an engine renders its golden after the board ran another preset or engine in
 # the same arenas (engine_init must leave nothing of what ran before), a module after a module
@@ -364,8 +362,8 @@ foreach(sw "strisy;-1;va;0" "va;0;va;1" "va;3;va;0" "modal;0;modal;1" "modal;2;e
     set_tests_properties(virtual.switch.${v}.p${p}.from_${fname} PROPERTIES LABELS "virtual;virtual_render")
   endif()
 endforeach()
-# the factory store: the board's install, every module in STRISO_VIRTUAL_MODULES' order (slots 0..9)
-_virtual_store(factory ${STRISO_VIRTUAL_MODULES})
+# the factory store: the board's install, every module in STRISO_FACTORY_MODULES' order (slots 0..9)
+_virtual_store(factory ${STRISO_FACTORY_MODULES})
 add_custom_target(virtual_stores ALL DEPENDS ${_store_files})
 add_dependencies(striso_virtual_tests virtual_stores)
 if(_stores_per_arch)
@@ -373,7 +371,7 @@ if(_stores_per_arch)
   target_compile_definitions(virtual_render PRIVATE STRISO_STORES_PER_ARCH)
 endif()
 # the board's voice list with the factory store (test_api, test_state): strisy, then every module's
-list(LENGTH STRISO_VIRTUAL_MODULES _engines)
+list(LENGTH STRISO_FACTORY_MODULES _engines)
 math(EXPR _engines "${_engines} + 1")
 target_compile_definitions(striso_virtual_tests PRIVATE AWVA_ENGINE_ENTRIES=${_entries} AWVA_ENGINE_ENGINES=${_engines}
   "STRISO_FACTORY_STORE=\"${_stores}/factory.store\"")
