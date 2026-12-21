@@ -103,11 +103,11 @@ TEST_CASE("state: StcX, the settings-key layout: its k flags are exactly what St
 	CHECK(by_id.count(67) == 1);
 }
 
-TEST_CASE("state: StcX, every voice key's engine is in the voice list (Stcv), every engine but the clarinet, the reed and the sine has its key") {
+TEST_CASE("state: StcX, every voice key's engine is in the voice list (Stcv), and every engine of the factory store has its key") {
 	Board bd;
 	std::set<std::string> engines;
 	for (const std::string& l : lines(bd.cmd("v", 40))) {
-		if (l.size() < 4) continue;
+		if (l.size() < 4 || l == "v end") continue;
 		const std::string name = l.substr(l.find(' ', 2) + 1);
 		engines.insert(name.substr(0, name.find(':')));
 	}
@@ -120,11 +120,8 @@ TEST_CASE("state: StcX, every voice key's engine is in the voice list (Stcv), ev
 		CHECK(has_flag(k, 'k'));
 		keyed.insert(k.engine);
 	}
-	// the clarinet, the reed and the sine have no factory voice key: they are chosen from the voice list, or put on a key
-	std::set<std::string> unkeyed;
-	for (const std::string& e : engines)
-		if (!keyed.count(e)) unkeyed.insert(e);
-	CHECK(unkeyed == std::set<std::string>{"clarinet", "reed", "sine"});
+	// the factory layout puts every engine on a key (eleven engines, twelve keys)
+	CHECK(keyed == engines);
 	// the colour config_voice shows: bowed red
 	for (const SettingsKey& k : layout(bd))
 		if (k.engine == "bowed") CHECK(k.led == "400000");
@@ -240,7 +237,7 @@ TEST_CASE("state: StcY has every field, its counter is Stcy's, idle reads don't 
 		CHECK_MESSAGE(z.f.count(k) == 1, "no " << k);
 	CHECK(z.f.size() == 24);
 	CHECK(z["mono"] == "0");
-	CHECK(z["voice"] == "1");
+	CHECK(z["voice"] == "0"); // (strisy's first entry, at power on)
 	CHECK(z["midi"] == "mpe");
 	CHECK(z["midikey"] == "0");
 	CHECK(z["ch"] == "2");
@@ -389,7 +386,7 @@ TEST_CASE("state: every switch StcK may press changes what StcY shows (or is pan
 		if (k.id == 0 || k.id == 2 || k.id == 4) CHECK(after["midikey"] == std::to_string(k.id));
 		pressed++;
 	}
-	// MIDI modes, a voice key per engine of the factory store but the clarinet, the reed and the sine,
-	// which have none (StcX lists only those), and brass's second (15, at its trumpet), tunings, presets
-	CHECK(pressed == 3 + 1 + (AWVA_ENGINE_ENGINES - 3) + 1 + 9 + 8); // midi, mono, voices, tunings, presets
+	// MIDI modes, a voice key per engine of the factory store (the factory layout: eleven engines on
+	// twelve keys, StcX lists the eleven), tunings, presets
+	CHECK(pressed == 3 + 1 + AWVA_ENGINE_ENGINES + 9 + 8); // midi, mono, voices, tunings, presets
 }

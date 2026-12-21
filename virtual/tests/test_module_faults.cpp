@@ -3,8 +3,8 @@
 // in init, in their first block or in their 100th, through the virtual board's fault entry (the
 // PC's own faults aren't caught: virtual/board/module_image_host.cpp), the rest the board's code.
 // The board resets once; the boot after it takes the record (RTC backup registers 24-29), marks the
-// slot in its flash, doesn't load it, and falls back: strisy when the module was the power-on engine
-// (va), else the next engine that runs. Stco and Stce say it faulted, with its kind, pc and cfsr; the
+// slot in its flash, doesn't load it, and starts as every boot does, on the first entry (strisy's;
+// the settings' sound may open another). Stco and Stce say it faulted, with its kind, pc and cfsr; the
 // next power on boots normally (the slot disabled by its mark); installing the engine again clears it.
 // The board's CPU faults for real in the same modules on QEMU (tools/target_render/module_fault.cpp).
 // The safe boot (the octave-down button held at power on: src/synth/module_loader.hpp) loads none.
@@ -71,12 +71,15 @@ struct Board {
 
 } // namespace
 
-TEST_CASE("module faults: the power-on engine faults in init: one reset, then strisy, the next power on boots so, reinstalled it plays") {
+TEST_CASE("module faults: an engine faults in init: one reset, then strisy, the next power on boots so, reinstalled it plays") {
 	// "va_fault": a module with the va's id that faults in its init
 	const tp::Store s({"va_fault", "modal"});
 	{
 		Board a(s);
-		sv_advance_ms(a.b, 2000); // (the va starts at power on and faults; the reset; the boot after it)
+		const int n = first_entry(a.b, "va");
+		REQUIRE(n > 0);
+		CHECK(sv_select_voice(a.b, n) == 0);
+		sv_advance_ms(a.b, 2000); // (the va starts and faults; the reset; the boot after it)
 		const sv_state st = state(a.b);
 		CHECK(st.resets == 1);
 		CHECK(st.voice == 0); // strisy
@@ -116,11 +119,15 @@ TEST_CASE("module faults: the power-on engine faults in init: one reset, then st
 	Board a(s);
 	sv_advance_ms(a.b, 1000);
 	CHECK(state(a.b).resets == 0);
-	CHECK(first_entry(a.b, "va") > 0);
-	CHECK(state(a.b).voice == first_entry(a.b, "va"));
+	const int va = first_entry(a.b, "va");
+	REQUIRE(va > 0);
+	CHECK(sv_select_voice(a.b, va) == 0);
+	sv_advance_ms(a.b, 1000);
+	CHECK(state(a.b).resets == 0); // (the real va: it plays)
+	CHECK(state(a.b).voice == va);
 }
 
-TEST_CASE("module faults: a module that faults in its first block: one reset, then the next engine that runs") {
+TEST_CASE("module faults: a module that faults in its first block: one reset, then strisy") {
 	const tp::Store s({"va", "fault_first", "modal"});
 	{
 		Board a(s);
@@ -131,7 +138,7 @@ TEST_CASE("module faults: a module that faults in its first block: one reset, th
 		sv_advance_ms(a.b, 2000);
 		CHECK(state(a.b).resets == 1);
 		CHECK(first_entry(a.b, "fault_first") == -1);
-		CHECK(state(a.b).voice == first_entry(a.b, "modal")); // (the next engine after it)
+		CHECK(state(a.b).voice == 0); // (the first entry, as every boot)
 		const std::string o = console(a.b, "o");
 		INFO(o);
 		CHECK(has(o, "slot 1 fault_first test "));
@@ -140,10 +147,10 @@ TEST_CASE("module faults: a module that faults in its first block: one reset, th
 		sv_advance_ms(a.b, 2000);
 		CHECK(state(a.b).resets == 1);
 	}
-	// the next power on: the va, as always
+	// the next power on: as always
 	Board a(s);
 	CHECK(state(a.b).resets == 0);
-	CHECK(state(a.b).voice == first_entry(a.b, "va"));
+	CHECK(state(a.b).voice == 0);
 	CHECK(first_entry(a.b, "fault_first") == -1);
 }
 
@@ -189,7 +196,7 @@ TEST_CASE("the safe boot: octave down held at power on loads no module, strisy p
 		sv_test(b, SV_TEST_MOTION_OFF, 0);
 		sv_advance_ms(b, 1000);
 		CHECK(state(b).resets == 0);
-		CHECK(state(b).voice == 0); // strisy (the power-on engine, va, isn't there)
+		CHECK(state(b).voice == 0); // strisy
 		CHECK(first_entry(b, "strisy") == 0);
 		CHECK(first_entry(b, "va") == -1);
 		CHECK(first_entry(b, "modal") == -1);
@@ -208,6 +215,7 @@ TEST_CASE("the safe boot: octave down held at power on loads no module, strisy p
 		sv_destroy(b);
 	}
 	Board a(s);
-	CHECK(state(a.b).voice == first_entry(a.b, "va"));
+	CHECK(state(a.b).voice == 0);
+	CHECK(first_entry(a.b, "va") > 0);
 	CHECK(first_entry(a.b, "modal") > 0);
 }

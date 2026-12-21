@@ -32,6 +32,7 @@ static Engine e;
 static awva::Memory<Engine> mem;
 #ifdef TARGET_FX
 alignas(AWVA_FX_ALIGN) static uint8_t fx_hot[AWVA_FX_HOT_BYTES], fx_stream[AWVA_FX_STREAM_BYTES], fx_bulk[AWVA_FX_BULK_BYTES];
+static_assert(BLOCK == AWVA_FX_BLOCK, "awva_fx_process writes AWVA_FX_BLOCK frames into the block's buffers");
 static void fx_set(const char* name, float v) {
 	const awva_fx_desc* d = awva_fx_describe();
 	for (int i = 0; i < d->num_params; i++)

@@ -322,7 +322,8 @@ struct BoardCommands {
 		if (!ok) chprintf(o.stream(), "Q err %d %d\r\n", p[0], p[1]);
 	}
 
-	// the voices, '*' marks the current one
+	// the voices, a line each ("<'*' or ' '> <n> <engine>[:<preset>]", '*' marks the current one),
+	// then "v end"
 	static void voices(Reply& o, const Request& /*r*/) {
 		for (int n = 0; n < synth_num_voices(); n++) {
 			const char* preset;
@@ -330,6 +331,7 @@ struct BoardCommands {
 			chprintf(o.stream(), "%c %d %s%s%s\r\n", n == synth_current_voice() ? '*' : ' ', n, name,
 			    preset ? ":" : "", preset ? preset : "");
 		}
+		chprintf(o.stream(), "v end\r\n");
 	}
 
 	// select voice code - 0x80 (entries 0..127)
@@ -542,16 +544,15 @@ struct BoardCommands {
 			const nscpkg::ModuleHeader& m = in.header;
 			if (in.state == modules::SlotState::ok)
 				chprintf(out, "slot %d %s %s %lu %lu ok\r\n", k, m.id, m.version, static_cast<unsigned long>(m.abi), static_cast<unsigned long>(m.image_size));
-			else if (m.magic == nscpkg::MODULE_MAGIC)
+			else // (disabled: a module's header, whole, which is all inspect() sets it after)
 				chprintf(out, "slot %d %s %s %lu %lu disabled: %s\r\n", k, m.id, m.version, static_cast<unsigned long>(m.abi),
 				    static_cast<unsigned long>(m.image_size), in.reason.text);
-			else
-				chprintf(out, "slot %d - - - - disabled: %s\r\n", k, in.reason.text);
 		}
 		chprintf(out, "slot end\r\n");
 	}
 
-	// Stcz: erase a slot (two digits, Stcz07): "m erased <k>" or "m err <reason>"
+	// Stcz: erase a slot (two digits, Stcz07): a line "m lost <j>" for each neighbour it lost
+	// (module_store.hpp Erased), then "m erased <k>" or "m err <reason>"
 	static void module_erase(Reply& o, const Request& r) {
 		BaseSequentialStream* out = o.stream();
 		const auto digit = [](uint8_t c) { return c >= '0' && c <= '9' ? c - '0' : -100; };
@@ -561,10 +562,12 @@ struct BoardCommands {
 		} else if (!modules::valid_slot(k)) {
 			const auto shown = [](uint8_t c) { return c >= 0x20 && c < 0x7f ? static_cast<char>(c) : '?'; };
 			chprintf(out, "m err no slot %c%c (slots 00..%02d)\r\n", shown(r.payload[0]), shown(r.payload[1]), modules::kSlots - 1);
-		} else if (!modules::erase_slot(modules::storage(), k, modules::erase_guard(), modules::target())) {
-			chprintf(out, "m err erase failed\r\n");
 		} else {
-			chprintf(out, "m erased %d\r\n", k);
+			const modules::Erased e = modules::erase_slot(modules::storage(), k, modules::erase_guard(), modules::target());
+			for (int j = 0; j < modules::kSlots; j++)
+				if (e.lost & (1u << j)) chprintf(out, "m lost %d\r\n", j);
+			if (e.erased) chprintf(out, "m erased %d\r\n", k);
+			else chprintf(out, "m err erase failed\r\n");
 		}
 	}
 

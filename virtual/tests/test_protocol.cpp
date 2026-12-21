@@ -139,7 +139,9 @@ void check_transcript(const std::string& name, const std::string& text) {
 
 TEST_CASE("protocol: version, load, the voice list and every parameter list") {
 	Session s;
-	for (const char* c : {"V", "L", "v", "p", "f", "g", "k", "N", "U", "I"}) s.cmd(c, 40);
+	for (const char* c : {"V", "L", "v"}) s.cmd(c, 40);
+	s.send(voice(1)); // va:classic (strisy, at power on, has no parameters)
+	for (const char* c : {"p", "f", "g", "k", "N", "U", "I"}) s.cmd(c, 40);
 	check_transcript("lists", s.text);
 }
 
@@ -368,6 +370,9 @@ std::string preset_config() {
 	field("MConfig ");
 	field("v1.0");
 	const std::vector<std::pair<std::string, std::string>> recs = {
+	    // preset 1: its sound the first factory preset of slot 0's engine (the va's classic: 0x8000
+	    // + 256 x (slot + 1)), by id, as a host stores it: the voice the preset key opens
+	    {"iP1sound", "33024"},
 	    // preset 2: Normal mode, every value in range
 	    {"sP2name", "normal"}, {"hP2color", "#102030"}, {"sP2Mmode", "normal"}, {"iP2MChan", "5"}, {"iP2Mpres", "10"},
 	    {"iP2Mx", "11"}, {"iP2My", "12"}, {"iP2Mvelo", "13"}, {"iP2voice", "4"}, {"iP2MPEpb", "24"}, {"iP2tunin", "2"},

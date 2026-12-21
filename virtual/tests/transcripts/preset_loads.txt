@@ -1,14 +1,16 @@
 > StcX
-X keys 43
+X keys 45
 X 0 switch midi - - - k MPE|MPE MIDI mode|number of MPE voices, 1 to 15
 X 2 switch midi - - - k Poly|Normal MIDI mode (all notes on one channel)|MIDI channel, 1 to 16
 X 4 switch midi - - - k Mono|MIDI mono: the Mono (glissando) MIDI mode|MIDI channel, 1 to 16
 X 6 dial sens - - - - Bend|Pitch bend sensitivity (sideways tilt)|0 to 4, steps of 1/4
 X 8 dial sens - - - - Tilt|Tilt (forward/back) sensitivity|0 to 3, steps of 1/8
 X 9 switch layout - - - k Mono|Mono: one internal voice; each note slurs or re-attacks as played|
+X 10 switch voice - clarinet 003010 k clar|Voice: clarinet|step through its presets (the up/down leds show which)
 X 11 action layout - - - - Flip|Flip the layout 180 degrees (with the glissando button also held: debug mode on/off)|
+X 12 switch voice - reed 203000 k reed|Voice: reed|step through its presets (the up/down leds show which)
 X 13 switch voice - brass 402800 k brass|Voice: brass|step through its presets (the up/down leds show which)
-X 15 switch voice - brass 402800 k brass|Voice: brass|step through its presets (the up/down leds show which)
+X 14 switch voice - sine 202030 k sine|Voice: sine|step through its presets (the up/down leds show which)
 X 16 switch voice - accordion 401024 k accord|Voice: accordion|step through its presets (the up/down leds show which)
 X 17 dial sens - - - - Thres|Note-on threshold|how light a touch starts a note (led dial 0 to 15)
 X 18 switch voice - strisy 282828 k strisy|Voice: strisy|step through its presets (the up/down leds show which)
@@ -45,11 +47,11 @@ X 65 action system - - - - Cfg|Send the MPE and pitch bend configuration over MI
 X 67 action system - - - d Reset|System reset: restarts the Striso|
 X end
 > StcY
-Y 1 voice=1 midi=mpe midikey=0 ch=2 voices=10 bend=48 tuning=0 fine=0.00 transpose=0.000 spell=0 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 1 voice=0 midi=mpe midikey=0 ch=2 voices=10 bend=48 tuning=0 fine=0.00 transpose=0.000 spell=0 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > StcK"
 K ok 34
 > StcY
-Y 1 voice=1 midi=mpe midikey=0 ch=2 voices=10 bend=48 tuning=0 fine=0.00 transpose=0.000 spell=0 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
+Y 1 voice=0 midi=mpe midikey=0 ch=2 voices=10 bend=48 tuning=0 fine=0.00 transpose=0.000 spell=0 pres=1.000 velo=1.000 tilt=1.000 bendsens=0.500 thres=0.000 vol=90 sustain=0.188 rate=1 alt=0 porta=0 flip=0 led=00AA00 updown=0000 mono=0
 > StcK#
 K ok 35
 > StcY

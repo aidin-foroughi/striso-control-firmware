@@ -4,8 +4,8 @@ Calibration date: virtual
 > StcL
 synth blocks 810 avg 0 peak 0 budget 266666 cycles
 > Stcv
-  0 strisy
-* 1 va:classic
+* 0 strisy
+  1 va:classic
   2 va:pad
   3 va:lead
   4 va:bass
@@ -73,6 +73,9 @@ synth blocks 810 avg 0 peak 0 budget 266666 cycles
   66 clarinet:bass clarinet
   67 reed
   68 sine
+v end
+> Stc\x81
+voice 1 va:classic
 > Stcp
 params 0 va:classic 56
 0 gain level 3F000000 40A00000 40133333 0

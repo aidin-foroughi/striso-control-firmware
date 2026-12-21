@@ -168,12 +168,20 @@ protected:
 	~EraseGuard() = default;
 };
 
-// erase slot k, the other slots of its sector kept (staged, programmed back); false: no such slot,
-// refused by the guard, or the erase failed (refused by the flash, or failed part way). Whatever
-// happened, the flash is read back after it: only a module that is gone or no longer whole is
-// retired (a refused erase retires nothing); a neighbour that can't be restored whole is retired
-// and never gets its header back (it lists as partial)
-bool erase_slot(Storage& s, int slot, EraseGuard& guard, const nscpkg::Target& t);
+// What an erase did: erased, the sector's erase was done (false: no such slot, refused by the guard,
+// or the erase refused by the flash or failed part way); lost, the neighbours (bit k: slot k) that
+// are gone or no longer whole, retired (an erase done or not: what is read back after it counts).
+struct Erased {
+	bool erased = false;
+	uint32_t lost = 0;
+};
+
+// erase slot k, the other slots of its sector kept (staged, programmed back). Whatever happened,
+// the flash is read back after it: only a module that is gone or no longer whole is retired (a
+// refused erase retires nothing). A neighbour that can't be programmed back whole never gets its
+// header back (it lists as partial); one that couldn't be staged (a word that doesn't read, so it
+// was disabled already: "flash error") is erased with the sector (it lists as empty).
+Erased erase_slot(Storage& s, int slot, EraseGuard& guard, const nscpkg::Target& t);
 
 // mark slot k faulted (the fault handler's record of the module that was running: one flash word
 // of its trailer, programmed once onto erased flash): it lists as disabled until it is reinstalled

@@ -19,17 +19,17 @@ K err 8
 > StcK\x09
 K ok 9
 > StcK\x0A
-K err 10
+K ok 10
 > StcK\x0B
 K err 11
 > StcK\x0C
-K err 12
+K ok 12
 > StcK\x0D
 K ok 13
 > StcK\x0E
-K err 14
+K ok 14
 > StcK\x0F
-K ok 15
+K err 15
 > StcK\x10
 K ok 16
 > StcK\x11
@@ -208,6 +208,7 @@ K err 69
   66 clarinet:bass clarinet
   67 reed
   68 sine
+v end
 > StcN
 tuning 2 40DE50D7 41400000 00000000 0000AA 42780000 61
 0 F_1 4224A1B0 00000000

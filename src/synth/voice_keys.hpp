@@ -5,10 +5,12 @@
 // that and does nothing), never another engine.
 //
 // The map is part of the general settings (config_schema.hpp kGeneral, sGv<key><part>): the id's
-// characters 1-8 (part a) and 9-16 (b), the preset's 1-8 (p) and 9-16 (q). The defaults are the
-// settings card's layout. The board reads the map at boot; the console changes it (StcA) and lists
-// it with the record edits a save needs to keep it (Stca: the app writes them into the config).
-// research/voice_key_assignment.md has the design.
+// characters 1-8 (part a) and 9-16 (b), the preset's 1-8 (p) and 9-16 (q). The schema has no
+// default for them: a value the user's page doesn't hold is the factory layout's (factory()), which
+// puts the voice list's engines on the keys in kFactoryOrder, so the board's install (which engines,
+// in which slots) decides which engine lands on which key, and no engine's id is in the firmware.
+// The board reads the map at boot; the console changes it (StcA) and lists it with the record edits
+// a save needs to keep it (Stca: the app writes them into the config).
 //
 // HAL free: tests/test_voice_keys.cpp.
 #pragma once
@@ -26,6 +28,9 @@ namespace voice_keys {
 // the slots: the voice row of the settings card and the free keys of row 3 next to it
 inline constexpr int kSlots = 12;
 inline constexpr std::array<uint8_t, kSlots> kKeys = {10, 12, 13, 14, 15, 16, 18, 20, 22, 24, 26, 28};
+// the factory layout: the keys in the order they take the voice list's engines (the built-in engine,
+// then the slots' modules in slot order), one engine a key, on its first preset
+inline constexpr std::array<uint8_t, kSlots> kFactoryOrder = {18, 20, 22, 24, 26, 28, 13, 16, 10, 12, 14, 15};
 // an engine's id or a preset's name: at most 16 characters (two config values)
 inline constexpr int kText = 16;
 // a slot's config values: the id's two, the preset's two
@@ -58,6 +63,17 @@ constexpr bool schema_has_every_slot() {
 }
 } // namespace detail
 static_assert(detail::schema_has_every_slot(), "config_schema.hpp kGeneral has sGv<key>a/b/p/q for every voice key");
+namespace detail {
+constexpr bool factory_order_is_the_keys() {
+	for (int i = 0; i < kSlots; i++) {
+		int n = 0;
+		for (uint8_t k : kFactoryOrder) n += k == kKeys[static_cast<std::size_t>(i)];
+		if (n != 1) return false;
+	}
+	return true;
+}
+} // namespace detail
+static_assert(detail::factory_order_is_the_keys(), "kFactoryOrder is every voice key once");
 
 struct Slot {
 	char engine[kText + 1]; // "" : empty
@@ -95,19 +111,20 @@ inline std::array<char, 8> value_of(const char* text, int half) {
 	return v;
 }
 
-// the text of a slot's two values (the first full means the second continues it)
-inline void read_text(const settings::ConfigTable& cfg, settings::KeyName first, settings::KeyName second, char (&out)[kText + 1]) {
+// the text of a slot's two values (the first full means the second continues it): each the user's
+// page's (user: the page alone), else the factory text's (factory: its 16 characters at most)
+inline void read_text(const settings::ConfigTable& user, const char* factory, settings::KeyName first, settings::KeyName second,
+    char (&out)[kText + 1]) {
 	std::memset(out, 0, sizeof out);
 	std::size_t n = 0;
-	const auto a = cfg.text(first);
-	if (a) {
-		for (char c : *a)
-			if (n < 8) out[n++] = c;
-		if (n == 8)
-			if (const auto b = cfg.text(second))
-				for (char c : *b)
-					if (n < static_cast<std::size_t>(kText)) out[n++] = c;
-	}
+	const auto half = [&](settings::KeyName key, int h) {
+		const std::array<char, 8> f = value_of(factory, h);
+		const std::string_view v = user.text(key).value_or(settings::trimmed(std::string_view(f.data(), 8)));
+		for (char c : v)
+			if (n < static_cast<std::size_t>(8 * (h + 1))) out[n++] = c;
+	};
+	half(first, 0);
+	if (n == 8) half(second, 1);
 	out[n] = '\0';
 	if (!fits(out)) std::memset(out, 0, sizeof out); // (a value with a space or a control character: no engine)
 }
@@ -115,12 +132,14 @@ inline void read_text(const settings::ConfigTable& cfg, settings::KeyName first,
 // The voice keys as they are now
 class Map {
 public:
-	// from the settings (the user's page over the defaults)
-	void load(const settings::ConfigTable& cfg) {
+	// from the settings: the user's page (alone) over the factory layout
+	void load(const settings::ConfigTable& user, const Map& factory) {
 		for (int s = 0; s < kSlots; s++) {
-			read_text(cfg, config_key(s, 'a'), config_key(s, 'b'), slots_[static_cast<std::size_t>(s)].engine);
-			read_text(cfg, config_key(s, 'p'), config_key(s, 'q'), slots_[static_cast<std::size_t>(s)].preset);
-			if (slots_[static_cast<std::size_t>(s)].empty()) slots_[static_cast<std::size_t>(s)].preset[0] = '\0';
+			Slot& x = slots_[static_cast<std::size_t>(s)];
+			const Slot& f = factory.slot(s);
+			read_text(user, f.engine, config_key(s, 'a'), config_key(s, 'b'), x.engine);
+			read_text(user, f.preset, config_key(s, 'p'), config_key(s, 'q'), x.preset);
+			if (x.empty()) x.preset[0] = '\0';
 		}
 	}
 	// an engine (and a preset of it, nullptr or "": its first) on slot s; false if a text doesn't fit
@@ -135,12 +154,10 @@ public:
 		if (s < 0 || s >= kSlots) return;
 		slots_[static_cast<std::size_t>(s)] = Slot{};
 	}
-	// slot s as the defaults have it
-	void restore(int s, const settings::ConfigTable& defaults) {
+	// slot s as the factory layout has it
+	void restore(int s, const Map& factory) {
 		if (s < 0 || s >= kSlots) return;
-		Slot& x = slots_[static_cast<std::size_t>(s)];
-		read_text(defaults, config_key(s, 'a'), config_key(s, 'b'), x.engine);
-		read_text(defaults, config_key(s, 'p'), config_key(s, 'q'), x.preset);
+		slots_[static_cast<std::size_t>(s)] = factory.slot(s);
 	}
 	[[nodiscard]] const Slot& slot(int s) const { return slots_[static_cast<std::size_t>(s)]; }
 
@@ -186,6 +203,20 @@ struct Found {
 
 inline bool same(const char* a, const char* b) { return a != nullptr && b != nullptr && std::strcmp(a, b) == 0; }
 
+// The factory layout over a voice list: its engines, in their order, on the keys of kFactoryOrder
+// (an engine whose id doesn't fit a key is passed over; engines past the last key have none)
+template <class VoiceList>
+Map factory(const VoiceList& list) {
+	Map m;
+	std::size_t next = 0;
+	for (int n = 0; n < list.count() && next < kFactoryOrder.size(); n++) {
+		const char* e = list.engine(n);
+		if (n > 0 && same(list.engine(n - 1), e)) continue; // (an engine's entries are consecutive)
+		if (m.set(slot_of(kFactoryOrder[next]), e, nullptr)) next++;
+	}
+	return m;
+}
+
 template <class VoiceList>
 Found find(const VoiceList& list, const Slot& x) {
 	Found f;
@@ -221,14 +252,16 @@ enum class Edit : uint8_t {
 
 // Slot s's part p (kParts): the edit that makes the user's page hold the map's value, if the page
 // doesn't yet. want: the value's 8 characters (the edit's value is them trimmed). user: the
-// user's page alone; defaults: the defaults alone.
-inline std::optional<Edit> edit_of(const Map& map, const settings::ConfigTable& user, const settings::ConfigTable& defaults, int s,
-    std::size_t p, std::array<char, 8>& want) {
+// user's page alone; factory: the factory layout.
+inline std::optional<Edit> edit_of(const Map& map, const settings::ConfigTable& user, const Map& factory, int s, std::size_t p,
+    std::array<char, 8>& want) {
 	const Slot& x = map.slot(s);
 	const settings::KeyName key = config_key(s, kParts[p]);
 	want = value_of(p < 2 ? x.engine : x.preset, static_cast<int>(p % 2));
 	const std::string_view w = settings::trimmed(std::string_view(want.data(), 8));
-	const std::string_view d = defaults.text(key).value_or("");
+	const Slot& f = factory.slot(s);
+	const std::array<char, 8> dv = value_of(p < 2 ? f.engine : f.preset, static_cast<int>(p % 2));
+	const std::string_view d = settings::trimmed(std::string_view(dv.data(), 8));
 	const auto u = user.text(key);
 	if (w == d) return u ? std::optional<Edit>(Edit::restore) : std::nullopt;
 	if (!u || *u != w) return w.empty() ? Edit::blank : Edit::set;
@@ -237,11 +270,11 @@ inline std::optional<Edit> edit_of(const Map& map, const settings::ConfigTable& 
 
 // For every value of the map that the user's page doesn't hold yet: emit(key, edit, value).
 template <class Emit>
-void edits(const Map& map, const settings::ConfigTable& user, const settings::ConfigTable& defaults, Emit emit) {
+void edits(const Map& map, const settings::ConfigTable& user, const Map& factory, Emit emit) {
 	for (int s = 0; s < kSlots; s++) {
 		for (std::size_t p = 0; p < kParts.size(); p++) {
 			std::array<char, 8> want;
-			if (const std::optional<Edit> e = edit_of(map, user, defaults, s, p, want))
+			if (const std::optional<Edit> e = edit_of(map, user, factory, s, p, want))
 				emit(config_key(s, kParts[p]), *e, settings::trimmed(std::string_view(want.data(), 8)));
 		}
 	}

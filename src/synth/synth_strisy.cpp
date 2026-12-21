@@ -52,10 +52,6 @@ static volatile uint32_t prof_blocks;
 // parameters' declared defaults are its table's def). Every other engine is a module in a slot
 // (awva's engines, Rust: module_loader.hpp), listed after it.
 #include "striso_dsp/engines/strisy.h"
-#define SYNTH_BUILT_IN E::strisy
-// at power on: the va's first entry (its classic preset) when its module is installed, else the
-// first entry (strisy's)
-#define SYNTH_DEFAULT_ENGINE "va"
 #include "chprintf.h"
 #include "module_fault.hpp"
 #include "module_host.hpp"
@@ -76,6 +72,7 @@ static constexpr int32_t MAX_VAL = 1 << 23;
 static constexpr float VOLUME_FILTER = 0.99f;
 
 static_assert(CHANNEL_BUFFER_SIZE == NSC_BLOCK, "engine block size must match the codec buffer");
+static_assert(CHANNEL_BUFFER_SIZE == AWVA_FX_BLOCK, "the effects' block (awva_fx_process's frames) must match the codec buffer");
 static_assert(sizeof(nsc_voice) == sizeof(awva::NoteControls) && sizeof(nsc_globals) == sizeof(awva::InstrumentControls),
     "the board's voice controls are the component ABI's");
 
@@ -96,25 +93,12 @@ static Arena<modules::kStateArena> engine_hot __attribute__((section(".ram5_clea
 static Arena<modules::kFastArena> engine_fast __attribute__((section(".ram1_clear")));
 static Arena<modules::kLargeArena> engine_large;
 
-// a built-in engine: its entry (nsc_entry()'s shape), its factory presets' files as compiled in
-template <class V> static const nsc_component* built_in_entry(void) { return nsc::Shim<V>::get(); }
-template <class V> static const char* built_in_factory(int /*slot*/, int preset) { return V::factory_text(preset); }
-template <class V> static constexpr bool fits_the_board() {
-	const nsc_desc& d = *nsc::Shim<V>::desc();
-	return d.hot_bytes <= modules::kStateArena && d.stream_bytes <= modules::kFastArena && d.bulk_bytes <= modules::kLargeArena &&
-	    d.max_voices >= VOICECOUNT;
-}
-template <class... V> static constexpr bool all_fit_the_board() { return (fits_the_board<V>() && ...); }
-static_assert(all_fit_the_board<SYNTH_BUILT_IN>(), "a built-in engine is over the board's arenas (module_host.hpp) or voices");
-struct BuiltIn {
-	nsc_entry_fn entry;
-	const char* (*factory_text)(int slot, int preset);
-};
-template <class... V> static constexpr std::array<BuiltIn, sizeof...(V)> built_in_list() {
-	return {{{&built_in_entry<V>, &built_in_factory<V>}...}};
-}
-static constexpr auto kBuiltIn = built_in_list<SYNTH_BUILT_IN>();
-template <class... V> static constexpr int built_in_params() { return (0 + ... + V::info.num_params); }
+// the engine built in, strisy: its component, its factory presets' files as compiled in
+using BuiltIn = nsc::Shim<E::strisy>;
+static const char* built_in_factory(int /*slot*/, int preset) { return E::strisy::factory_text(preset); }
+static_assert(BuiltIn::desc()->hot_bytes <= modules::kStateArena && BuiltIn::desc()->stream_bytes <= modules::kFastArena &&
+        BuiltIn::desc()->bulk_bytes <= modules::kLargeArena && BuiltIn::desc()->max_voices >= VOICECOUNT,
+    "the built-in engine is over the board's arenas (module_host.hpp) or voices");
 
 // an engine of the voice list
 struct Engine {
@@ -126,19 +110,20 @@ struct Engine {
 	int params;
 	const awva::ParamDesc* param;
 	int first, count, left_out; // its voice entries: the first, how many, how many didn't fit
-	// what the other threads ask of it (synth_engine_colour, _short_name, _mono_family), copied at
-	// boot: a module's descriptor is in its slot, which an erase of a neighbour's (Stcz, an
-	// install) wipes for a moment before it is programmed back; a pointer read from it then is
-	// 0xffffffff
+	// what the other threads ask of it (its id and its presets' names: synth_voice_name; and
+	// synth_engine_colour, _short_name, _mono_family), copied at boot: a module's descriptor is in
+	// its slot, which an erase of a neighbour's (Stcz, an install) wipes for a moment before it is
+	// programmed back; a read of the slot then stalls for the erase, and reads 0xff after it
+	const char* id; // (in name_pool)
 	uint32_t colour;
 	int32_t mono;
 	char short_name[8]; // (nsc.h: 1 to 6 characters; longer is cut)
 };
-static constexpr int MAX_ENGINES = static_cast<int>(kBuiltIn.size()) + modules::kSlots;
+static constexpr int MAX_ENGINES = 1 + modules::kSlots;
 static std::array<Engine, MAX_ENGINES> engines;
 static int num_engines;
 // the engines' parameter descriptions (filled from their descriptors at boot)
-static constexpr int PARAM_POOL = built_in_params<SYNTH_BUILT_IN>() + modules::kSlots * awva::preset::MAX_PARAMS;
+static constexpr int PARAM_POOL = E::strisy::info.num_params + modules::kSlots * awva::preset::MAX_PARAMS;
 // (46 KB with 15 slots: in AHB SRAM1/2, beside the stream arena; AXI SRAM is the bulk arena's)
 static std::array<awva::ParamDesc, PARAM_POOL> param_pool __attribute__((section(".ram1_clear")));
 static int param_pool_used;
@@ -146,21 +131,42 @@ static int param_pool_used;
 // selectable entries: an engine, or one preset of an engine
 struct VoiceEntry {
 	uint8_t engine;
-	int8_t preset; // -1: engine without presets
-	const char* engine_name;
-	const char* preset_name;
+	int16_t preset; // -1: engine without presets
+	const char* engine_name; // its engine's id (Engine::id)
+	const char* preset_name; // (in name_pool)
 };
 // the console selects an entry with W and two bytes (0x80 + n reaches the first 128, console.hpp)
 static constexpr int MAX_ENTRIES = 256;
 static std::array<VoiceEntry, MAX_ENTRIES> entries;
 static int num_entries;
+// a factory preset's id holds its number in 8 bits (synth_presets::factory_id)
+static_assert(MAX_ENTRIES <= 256, "an engine's presets are numbered 0..255");
 
-// engine c joins the voice list (false: its parameters don't fit, nothing of it is listed)
-static bool add_engine(const nsc_component* c, int slot, const char* (*factory_text)(int, int)) {
+// the engines' ids and the listed presets' names, copied at boot (Engine::id)
+static constexpr int NAME_POOL = 8192;
+static char name_pool[NAME_POOL] __attribute__((section(".ram1_clear")));
+static int name_pool_used;
+
+[[nodiscard]] static const char* keep_name(const char* s) {
+	const size_t n = std::strlen(s) + 1;
+	char* at = &name_pool[static_cast<size_t>(name_pool_used)];
+	std::memcpy(at, s, n);
+	name_pool_used += static_cast<int>(n);
+	return at;
+}
+
+// engine c joins the voice list. nullptr: it did; else why nothing of it is listed ("params": its
+// parameters don't fit, "names": its id and presets' names don't)
+static const char* add_engine(const nsc_component* c, int slot, const char* (*factory_text)(int, int)) {
 	const nsc_desc& d = *c->desc;
 	int np = d.num_params;
 	if (np > 0 && std::strcmp(d.params[np - 1].name, "output") == 0) np--;
-	if (num_engines == MAX_ENGINES || np > awva::preset::MAX_PARAMS || np > PARAM_POOL - param_pool_used) return false;
+	if (num_engines == MAX_ENGINES || np > awva::preset::MAX_PARAMS || np > PARAM_POOL - param_pool_used) return "params";
+	const int want = d.num_presets > 0 ? d.num_presets : 1;
+	const int count = want < MAX_ENTRIES - num_entries ? want : MAX_ENTRIES - num_entries;
+	size_t names = std::strlen(d.id) + 1;
+	for (int i = 0; i < d.num_presets && i < count; i++) names += std::strlen(d.presets[i].name) + 1;
+	if (names > static_cast<size_t>(NAME_POOL - name_pool_used)) return "names";
 	awva::ParamDesc* pd = &param_pool[static_cast<size_t>(param_pool_used)];
 	for (int i = 0; i < np; i++) {
 		const nsc_param& p = d.params[i];
@@ -168,15 +174,13 @@ static bool add_engine(const nsc_component* c, int slot, const char* (*factory_t
 	}
 	param_pool_used += np;
 	Engine& e = engines[static_cast<size_t>(num_engines)];
-	e = {c, slot, factory_text, np, pd, num_entries, 0, 0, d.colour, d.mono, {}};
+	e = {c, slot, factory_text, np, pd, num_entries, count, want - count, keep_name(d.id), d.colour, d.mono, {}};
 	std::strncpy(e.short_name, d.short_name ? d.short_name : "", sizeof e.short_name - 1);
 	const uint8_t k = static_cast<uint8_t>(num_engines++);
-	const int want = d.num_presets > 0 ? d.num_presets : 1;
-	e.count = want < MAX_ENTRIES - num_entries ? want : MAX_ENTRIES - num_entries;
-	e.left_out = want - e.count;
-	if (d.num_presets == 0 && e.count > 0) entries[static_cast<size_t>(num_entries++)] = {k, -1, d.id, nullptr};
-	for (int i = 0; i < d.num_presets && i < e.count; i++) entries[static_cast<size_t>(num_entries++)] = {k, static_cast<int8_t>(i), d.id, d.presets[i].name};
-	return true;
+	if (d.num_presets == 0 && count > 0) entries[static_cast<size_t>(num_entries++)] = {k, -1, e.id, nullptr};
+	for (int i = 0; i < d.num_presets && i < count; i++)
+		entries[static_cast<size_t>(num_entries++)] = {k, static_cast<int16_t>(i), e.id, keep_name(d.presets[i].name)};
+	return nullptr;
 }
 
 // The safe boot (module_loader.hpp): the octave-down button (the one the key stream calls
@@ -187,20 +191,20 @@ int synth_safe_boot(void) { return safe_boot; }
 
 // the voice list: the built-in engines, then the slots' modules that run (module_loader.hpp)
 static void build_entries(void) {
-	num_engines = num_entries = param_pool_used = 0;
-	for (const BuiltIn& b : kBuiltIn) (void)add_engine(b.entry(), -1, b.factory_text);
+	num_engines = num_entries = param_pool_used = name_pool_used = 0;
+	(void)add_engine(BuiltIn::get(), -1, &built_in_factory);
 	safe_boot = !palReadLine(LINE_BUTTON_DOWN); // (pulled up: held reads low)
 	const int n = modules::load_all(safe_boot);
 	for (int i = 0; i < n; i++) {
 		const modules::Outcome& o = modules::outcome(i);
 		if (!o.c) continue;
 		modules::running_enter(o.slot); // (its descriptor's names and parameters, read through its pointers)
-		const bool added = add_engine(o.c, o.slot, &modules::factory_text);
+		const char* refused = add_engine(o.c, o.slot, &modules::factory_text);
 		modules::running_leave();
-		if (!added) {
+		if (refused) {
 			modules::Outcome& w = const_cast<modules::Outcome&>(o);
 			w.c = nullptr;
-			w.reason = "params";
+			w.reason = refused;
 		}
 	}
 }
@@ -639,6 +643,7 @@ static void retire(int k) {
 	Engine& e = engines[static_cast<size_t>(k)];
 	e.c = &retired_component;
 	e.params = 0;
+	e.id = retired_desc.id;
 	e.colour = retired_desc.colour;
 	e.mono = retired_desc.mono;
 	std::strncpy(e.short_name, retired_desc.short_name, sizeof e.short_name - 1);
@@ -684,37 +689,9 @@ public:
 static SynthEraseGuard erase_guard_;
 modules::EraseGuard& modules::erase_guard() { return erase_guard_; }
 
-// The voice at power on: the default engine's first entry (else the first entry, the first
-// built-in engine's). After a reset for a module's fault (module_fault.hpp: the slot noted at boot,
-// not loaded), the voice falls back from that module: to the first entry (strisy's) when it was the
-// default engine, else to the first entry of the next engine that runs after it in the voice list
-// (the slots' order), round to the first entry after the last.
-static int power_on_entry(void) {
-	int def = 0;
-#ifdef SYNTH_DEFAULT_ENGINE
-	for (int n = 0; n < num_entries; n++) {
-		if (same_name(entries[static_cast<size_t>(n)].engine_name, SYNTH_DEFAULT_ENGINE)) {
-			def = n;
-			break;
-		}
-	}
-#endif
-	const modules::NotedFault& f = modules::noted_fault();
-	if (f.slot < 0) return def;
-#ifdef SYNTH_DEFAULT_ENGINE
-	const modules::SlotInfo& in = modules::inspect(modules::storage(), f.slot, modules::target());
-	if (same_name(in.header.id, SYNTH_DEFAULT_ENGINE)) return 0;
-#endif
-	for (int k = 0; k < num_engines; k++) {
-		const Engine& e = engines[static_cast<size_t>(k)];
-		if (e.slot > f.slot && e.count > 0) return e.first;
-	}
-	return 0;
-}
-
 void start_synth_thread(void) {
 	build_entries();
-	voice_request = power_on_entry();
+	voice_request = 0; // (the first entry, the built-in engine's; the settings' preset may open another: presets.cpp)
 	pThreadDSP = chThdCreateStatic(waSynthThread, sizeof(waSynthThread), NORMALPRIO + 2, synthThread, NULL);
 }
 
@@ -806,9 +783,12 @@ void synth_engines_report(void* chp) {
 			continue;
 		}
 		const Engine& e = engines[static_cast<size_t>(k)];
-		const nsc_desc& d = *e.c->desc;
+		if (retired(k)) {
+			chprintf(out, "e err erased slot%d\r\n", o.slot);
+			continue;
+		}
 		if (e.count > 0)
-			chprintf(out, "e ok %d %d %06lx %s slot%d\r\n", e.first, e.count, static_cast<unsigned long>(d.colour & 0xffffffu), d.id, o.slot);
+			chprintf(out, "e ok %d %d %06lx %s slot%d\r\n", e.first, e.count, static_cast<unsigned long>(e.colour & 0xffffffu), e.id, o.slot);
 		if (e.left_out > 0) chprintf(out, "e err full slot%d|%d\r\n", o.slot, e.left_out);
 	}
 	chprintf(out, "e end\r\n");
@@ -929,10 +909,11 @@ uint32_t synth_params_signature(void) {
 
 int synth_param_set(int target, int index, float value) {
 	if (target < 0 || target > 1 || index < 0) return 0;
-	const int count = target == 0 ? engine_param_count(entries[voice_request].engine) : awva_fx_describe()->num_params;
+	const int voice = voice_request; // (one read: the count and the write are for the same voice)
+	const int count = target == 0 ? engine_param_count(entries[voice].engine) : awva_fx_describe()->num_params;
 	if (index >= count) return 0;
 	if (param_head - param_tail >= (uint32_t)PARAM_QUEUE) return 0;
-	param_queue[param_head % PARAM_QUEUE] = {(uint8_t)target, (uint8_t)index, static_cast<int16_t>(voice_request), value};
+	param_queue[param_head % PARAM_QUEUE] = {(uint8_t)target, (uint8_t)index, static_cast<int16_t>(voice), value};
 	param_head = param_head + 1;
 	return 1;
 }
@@ -944,7 +925,8 @@ namespace synth_presets {
 
 uint16_t factory_id(int n) {
 	if (n < 0 || n >= num_entries) return 0;
-	return static_cast<uint16_t>(kFactory + 256 * entries[n].engine + (entries[n].preset > 0 ? entries[n].preset : 0));
+	const int slot = engines[entries[n].engine].slot; // (-1: built in)
+	return static_cast<uint16_t>(kFactory + 256 * (slot + 1) + (entries[n].preset > 0 ? entries[n].preset : 0));
 }
 
 int entry_of(uint16_t id) {

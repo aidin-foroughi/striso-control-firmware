@@ -2118,19 +2118,12 @@ struct SynthVoiceList {
     }
 };
 
-// each key's factory engine (config_schema.hpp's defaults: the settings card's layout), read at boot
-// (the defaults never change): voice_key_find compares with it without a frame on the console's path
-static char voice_key_factory_engine[voice_keys::kSlots][voice_keys::kText + 1];
+// the factory layout (voice_keys::factory) over this boot's voice list, made at boot (the list
+// doesn't change until the next one)
+static voice_keys::Map voice_factory;
 
-static bool voice_key_factory(int slot) { return voice_keys::same(voice_key_factory_engine[slot], voice_map.slot(slot).engine); }
-
-// a key's engine in the voice list; a key on its factory engine where this firmware image hasn't that
-// engine (a single-engine image: every factory key but its own) is a key without one, not "missing"
-static voice_keys::Found voice_key_find(int slot) {
-    const voice_keys::Found f = voice_keys::find(SynthVoiceList{}, voice_map.slot(slot));
-    if (f.state == voice_keys::State::missing && voice_key_factory(slot)) return voice_keys::Found{};
-    return f;
-}
+// a key's engine in the voice list
+static voice_keys::Found voice_key_find(int slot) { return voice_keys::find(SynthVoiceList{}, voice_map.slot(slot)); }
 
 static bool voice_key_plays(voice_keys::State st) { return st == voice_keys::State::ok || st == voice_keys::State::preset; }
 
@@ -2152,15 +2145,14 @@ static int voice_key_index(int slot, const voice_keys::Found& f) {
     return idx < f.count ? idx : 0;
 }
 
-// the voice map at boot: the settings' (the defaults' when the board starts with them)
+// the voice map at boot: the user's settings over the factory layout (the factory layout alone when
+// the board starts without the settings)
 __attribute__((noinline)) static void voice_keys_boot(bool with_settings) {
     for (int16_t& a : voice_key_at) a = -1;
-    for (int s = 0; s < voice_keys::kSlots; s++)
-        voice_keys::read_text(settings::ConfigTable({}, settings::defaults()), voice_keys::config_key(s, 'a'),
-                              voice_keys::config_key(s, 'b'), voice_key_factory_engine[s]);
+    voice_factory = voice_keys::factory(SynthVoiceList{});
     voice_key_last = -1;
-    if (with_settings) voice_map.load(settings::board());
-    else voice_map.load(settings::ConfigTable({}, settings::defaults()));
+    if (with_settings) voice_map.load(settings::ConfigTable(settings::user_page(), {}), voice_factory);
+    else voice_map = voice_factory;
 }
 
 // StcA's change, in the control thread: voice entry `entry`'s engine and preset on key `key`
@@ -2171,7 +2163,7 @@ static void voice_key_apply(int key, int entry) {
     if (entry == 0xFFFF) {
         voice_map.clear(s);
     } else if (entry == 0xFFFE) {
-        voice_map.restore(s, settings::ConfigTable({}, settings::defaults()));
+        voice_map.restore(s, voice_factory);
     } else {
         const char* preset = nullptr;
         const char* engine = synth_voice_name(entry, &preset);
@@ -2351,9 +2343,8 @@ void synth_voice_key_assign(int key, int entry, void* chp) {
     if (s < 0) {
         why = "key";
     } else if (entry == 0xFFFE) {
-        const settings::ConfigTable defaults({}, settings::defaults());
-        voice_keys::read_text(defaults, voice_keys::config_key(s, 'a'), voice_keys::config_key(s, 'b'), engine);
-        voice_keys::read_text(defaults, voice_keys::config_key(s, 'p'), voice_keys::config_key(s, 'q'), preset);
+        voice_keys::copy_text(engine, voice_factory.slot(s).engine);
+        voice_keys::copy_text(preset, voice_factory.slot(s).preset);
     } else if (entry != 0xFFFF) {
         const char* p = nullptr;
         const char* e = synth_voice_name(entry, &p);
@@ -2385,22 +2376,18 @@ static void config_key_text(settings::KeyName key, char (&out)[9]) {
 // Stca, printed from small frames: what a line needs is worked out out of line (into these, static:
 // the console, the main thread, only), the printing frames are on the replies' paths of main's
 // stack (1 KB)
-static char vk_factory[voice_keys::kText + 1], vk_name[9], vk_value[9];
+static char vk_name[9], vk_value[9];
 static voice_keys::Found vk_found;
 
-// slot s: its engine and preset found in the voice list (vk_found), its factory engine (vk_factory)
-__attribute__((noinline)) static void voice_key_line(int s) {
-    vk_found = voice_key_find(s);
-    voice_keys::read_text(settings::ConfigTable({}, settings::defaults()), voice_keys::config_key(s, 'a'),
-                          voice_keys::config_key(s, 'b'), vk_factory);
-}
+// slot s: its engine and preset found in the voice list (vk_found)
+__attribute__((noinline)) static void voice_key_line(int s) { vk_found = voice_key_find(s); }
 
 // slot s's part p: the edit the user's page needs (-1: none), its key's name and value (vk_name,
 // vk_value)
 __attribute__((noinline)) static int voice_key_edit(int s, std::size_t p) {
     std::array<char, 8> want;
-    const std::optional<voice_keys::Edit> e = voice_keys::edit_of(voice_map, settings::ConfigTable(settings::user_page(), {}),
-                                                                  settings::ConfigTable({}, settings::defaults()), s, p, want);
+    const std::optional<voice_keys::Edit> e =
+        voice_keys::edit_of(voice_map, settings::ConfigTable(settings::user_page(), {}), voice_factory, s, p, want);
     if (!e) return -1;
     config_key_text(voice_keys::config_key(s, voice_keys::kParts[p]), vk_name);
     const std::string_view v = settings::trimmed(std::string_view(want.data(), 8));
@@ -2423,7 +2410,8 @@ __attribute__((noinline)) static void voice_keys_print_slots(BaseSequentialStrea
                      x.engine[0] ? x.engine : "-", x.preset[0] ? x.preset : "-", f.first, f.count, f.first + voice_key_index(s, f));
         else
             chprintf(out, "- %s %s - - - ", x.engine[0] ? x.engine : "-", x.preset[0] ? x.preset : "-");
-        chprintf(out, "%s\r\n", vk_factory[0] ? vk_factory : "-");
+        const char* factory = voice_factory.slot(s).engine;
+        chprintf(out, "%s\r\n", factory[0] ? factory : "-");
     }
 }
 
@@ -2449,7 +2437,7 @@ __attribute__((noinline)) static void voice_keys_print_edits(BaseSequentialStrea
  * state: ok, preset (the preset it names isn't the engine's: it starts on the first), missing (its
  * engine isn't in the voice list), empty; colour: the engine's; preset: the one it names (-: the
  * engine's first); first, count: the engine's voice entries (Stcv); at: the entry the key selects
- * now; factory: the key's engine in the defaults. The edits: set writes the value, blank writes a
+ * now; factory: the key's engine in the factory layout (voice_keys::factory). The edits: set writes the value, blank writes a
  * blank one (the key cleared), default drops the user's record (back to the factory value).
  */
 void synth_voice_keys_print(void* chp) {
@@ -3246,8 +3234,8 @@ __attribute__((noinline)) static void config_uf2_key_factor(int n) {
 #ifdef USE_INTERNAL_SYNTH
 __attribute__((noinline)) static void config_uf2_voice_key(int s, std::size_t p) {
     std::array<char, 8> want;
-    const std::optional<voice_keys::Edit> e = voice_keys::edit_of(voice_map, settings::ConfigTable(settings::user_page(), {}),
-                                                                  settings::ConfigTable({}, settings::defaults()), s, p, want);
+    const std::optional<voice_keys::Edit> e =
+        voice_keys::edit_of(voice_map, settings::ConfigTable(settings::user_page(), {}), voice_factory, s, p, want);
     if (!e) return;
     const settings::KeyName key = voice_keys::config_key(s, voice_keys::kParts[p]);
     if (*e == voice_keys::Edit::restore) config_updates.remove(key);

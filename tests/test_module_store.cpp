@@ -138,7 +138,9 @@ TEST_CASE("an erase that is refused retires nothing and changes nothing") {
 	const std::vector<uint8_t> was = f.mem;
 	f.erase_mode = Flash::EraseMode::refused;
 	Guard g;
-	CHECK_FALSE(modules::erase_slot(f, 4, g, kTarget));
+	const modules::Erased e = modules::erase_slot(f, 4, g, kTarget);
+	CHECK_FALSE(e.erased);
+	CHECK(e.lost == 0);
 	CHECK(g.retired.empty()); // (the engine of slot 4 kept running after a refusal: "erased" until reboot)
 	CHECK(f.mem == was);
 	CHECK(g.holds == 1);
@@ -149,7 +151,9 @@ TEST_CASE("an erase that is refused retires nothing and changes nothing") {
 TEST_CASE("an erase retires the slot's module and keeps its neighbours whole") {
 	Flash f = sector_of_three();
 	Guard g;
-	CHECK(modules::erase_slot(f, 4, g, kTarget));
+	const modules::Erased e = modules::erase_slot(f, 4, g, kTarget);
+	CHECK(e.erased);
+	CHECK(e.lost == 0);
 	CHECK(g.retired == std::set<int>{4});
 	CHECK(state(f, 3) == SlotState::ok);
 	CHECK(state(f, 4) == SlotState::empty);
@@ -160,7 +164,9 @@ TEST_CASE("a neighbour word that won't program: the others are still restored, t
 	Flash f = sector_of_three();
 	f.program_err.insert({3, 64});
 	Guard g;
-	CHECK_FALSE(modules::erase_slot(f, 4, g, kTarget));
+	const modules::Erased e = modules::erase_slot(f, 4, g, kTarget);
+	CHECK(e.erased); // (the slot was erased: only a neighbour was lost, and is named)
+	CHECK(e.lost == 1u << 3);
 	CHECK(g.retired == std::set<int>{3, 4});
 	CHECK(state(f, 3) == SlotState::partial); // (no header: never runs, lists as an unfinished install)
 	CHECK(state(f, 5) == SlotState::ok);      // (before: never programmed back, and its engine kept running over 0xff)
@@ -170,20 +176,47 @@ TEST_CASE("an erase that fails part way: what it wiped is restored, what it didn
 	Flash f = sector_of_three();
 	f.erase_mode = Flash::EraseMode::half;
 	Guard g;
-	CHECK_FALSE(modules::erase_slot(f, 5, g, kTarget));
+	const modules::Erased e = modules::erase_slot(f, 5, g, kTarget);
+	CHECK_FALSE(e.erased);
+	CHECK(e.lost == 0);
 	CHECK(state(f, 3) == SlotState::ok);
 	CHECK(state(f, 4) == SlotState::ok);
 	CHECK(state(f, 5) == SlotState::ok); // (not reached by the erase: still the module it was)
 	CHECK(g.retired.empty());
 }
 
-TEST_CASE("a neighbour that doesn't read can't be staged: lost with the erase, so retired") {
+TEST_CASE("a neighbour that doesn't read can't be staged: lost with the erase, so retired, and lists as empty") {
 	Flash f = sector_of_three();
 	f.ecc.insert({5, 128});
+	REQUIRE(state(f, 5) == SlotState::disabled); // ("flash error, reinstall": it never ran)
 	Guard g;
-	CHECK_FALSE(modules::erase_slot(f, 4, g, kTarget));
+	const modules::Erased e = modules::erase_slot(f, 4, g, kTarget);
+	CHECK(e.erased);
+	CHECK(e.lost == 1u << 5);
 	CHECK(g.retired == std::set<int>{4, 5});
 	CHECK(state(f, 3) == SlotState::ok);
+	CHECK(state(f, 5) == SlotState::empty); // (erased with the sector: nothing of it was staged)
+}
+
+TEST_CASE("a refused erase of a slot whose module faulted this boot keeps its fault: it still lists as faulted") {
+	Flash f = sector_of_three();
+	f.erase_mode = Flash::EraseMode::refused;
+	modules::note_fault(4, 1, 0x1234, 0x5678);
+	REQUIRE(modules::inspect(f, 4, kTarget).faulted);
+	Guard g;
+	const modules::Erased e = modules::erase_slot(f, 4, g, kTarget);
+	CHECK_FALSE(e.erased);
+	CHECK(g.retired.empty()); // (before: retired, and its note cleared, though nothing was erased)
+	CHECK(modules::noted_fault().slot == 4);
+	const modules::SlotInfo& in = modules::inspect(f, 4, kTarget);
+	CHECK(in.state == SlotState::disabled); // (before: "ok", its fault forgotten)
+	CHECK(in.faulted);
+	// erased after all: gone, and its fault with it
+	f.erase_mode = Flash::EraseMode::done;
+	CHECK(modules::erase_slot(f, 4, g, kTarget).erased);
+	CHECK(modules::noted_fault().slot == -1);
+	CHECK(state(f, 4) == SlotState::empty);
+	modules::note_fault(-1, 0, 0, 0);
 }
 
 TEST_CASE("a slot with a word that doesn't read keeps its header's id (a reinstall finds it)") {
@@ -235,7 +268,7 @@ TEST_CASE("a slot's image crc is checked once until the slot is written") {
 	CHECK(f.read_bytes >= static_cast<long>(kImage));
 	// a neighbour's erase: slot 4 programmed back, checked again, whole
 	Guard g;
-	REQUIRE(modules::erase_slot(f, 3, g, kTarget));
+	REQUIRE(modules::erase_slot(f, 3, g, kTarget).erased);
 	f.read_bytes = 0;
 	CHECK(state(f, 4) == SlotState::ok);
 	CHECK(f.read_bytes >= static_cast<long>(kImage));

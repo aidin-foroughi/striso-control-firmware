@@ -140,9 +140,11 @@ TEST_CASE("presets: StcJ lists every voice as a factory preset, then the store's
 	vt::Board b;
 	const std::vector<std::string> l = lines(b.cmd("J", 60));
 	const std::vector<std::string> v = lines(b.cmd("v", 60));
-	REQUIRE(l.size() == v.size() + 1);
-	CHECK(l.back() == "J end " + std::to_string(v.size()));
-	CHECK(id_of(b, "va", "pad") == 0x8000 + 256 * 1 + 1); // (va is engine 1, pad its preset 1)
+	REQUIRE(!v.empty());
+	CHECK(v.back() == "v end");
+	REQUIRE(l.size() == v.size()); // (a line per voice and the end line, each)
+	CHECK(l.back() == "J end " + std::to_string(v.size() - 1));
+	CHECK(id_of(b, "va", "pad") == 0x8000 + 256 * 1 + 1); // (va in slot 0, pad its preset 1)
 	CHECK(lines(b.cmd("j" + le16(1))) == std::vector<std::string>{"j err no preset 1"});
 	// a factory preset's text: its file, as the module has it (with the module's version)
 	const std::vector<std::string> pad = lines(b.cmd("j" + le16(0x8101), 60));
@@ -285,7 +287,7 @@ TEST_CASE("presets: what an upload refuses (its bytes are taken whole all the sa
 	std::string cut = upload(1, pad);
 	cut.resize(cut.size() - 100);
 	CHECK(lines(b.send(cut, 300)) == std::vector<std::string>{"F err cut off"});
-	CHECK(lines(b.cmd("J", 60)).back() == "J end " + std::to_string(lines(b.cmd("v", 60)).size() + 1)); // (+ the save above)
+	CHECK(lines(b.cmd("J", 60)).back() == "J end " + std::to_string(lines(b.cmd("v", 60)).size())); // (the voices, "v end" left out, + the save above)
 	CHECK(voice_of(b) >= 0);
 }
 
@@ -305,7 +307,7 @@ TEST_CASE("presets: a power cut at any flash write leaves the store before or af
 		b.run_ms(1500); // (the restart, if it came)
 		sv_test(b.b, SV_TEST_FLASH_CUT, 0);
 		const uint16_t got = user_id(b, "va", "pad");
-		CHECK(user_id(b, "va", "saved") == 2);
+		CHECK(user_id(b, "strisy", "saved") == 2); // (a save is of the voice that plays: strisy, at power on)
 		if (r.find("F ok 3") != std::string::npos) {
 			CHECK(got == 3); // (it said ok: it is there)
 		}
@@ -315,7 +317,7 @@ TEST_CASE("presets: a power cut at any flash write leaves the store before or af
 		const std::vector<std::string> w = lines(b.send(upload(2, save("next")), 60));
 		REQUIRE(w.size() == 1);
 		CHECK(w[0].rfind("F ok ", 0) == 0);
-		CHECK(user_id(b, "va", "next") > 2);
+		CHECK(user_id(b, "strisy", "next") > 2);
 		// every write went to the store's two sectors of bank 2, none to the module slots (2-6)
 		CHECK(sv_test(b.b, SV_TEST_FLASH_ERASES, 0) + sv_test(b.b, SV_TEST_FLASH_WRITES, 0) > 0);
 		for (int s = 2; s < 7; s++) {
@@ -356,9 +358,9 @@ TEST_CASE("presets: bank 2 kept across boards (sv_get_bank2 into sv_options.bank
 	o.bank2 = bank2.data();
 	o.bank2_len = static_cast<uint32_t>(bank2.size());
 	vt::Board b(&o);
-	CHECK(user_id(b, "va", "kept") == 1);
+	CHECK(user_id(b, "strisy", "kept") == 1); // (strisy's: the voice at power on)
 	vt::Board fresh;
-	CHECK(user_id(fresh, "va", "kept") == 0);
+	CHECK(user_id(fresh, "strisy", "kept") == 0);
 }
 
 TEST_CASE("presets: a settings preset's sound (sound = an id): a user preset, a factory one") {
@@ -524,7 +526,7 @@ TEST_CASE("presets: while the store writes bank 2 no module's code runs: a modul
 	for (const bool module : {true, false}) {
 		CAPTURE(module);
 		vt::Board b;
-		if (!module) REQUIRE(sv_test(b.b, SV_TEST_OPEN_VOICE, 0) == 0); // (entry 0: strisy, built in)
+		REQUIRE(sv_test(b.b, SV_TEST_OPEN_VOICE, module ? 1 : 0) == 0); // (entry 1: the va's first, a module; 0: strisy, built in)
 		sv_test(b.b, SV_TEST_MOTION_OFF, 0);
 		b.run_ms(40);
 		REQUIRE(lines(b.cmd("v")).size() > 1);

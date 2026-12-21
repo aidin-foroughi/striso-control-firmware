@@ -3,7 +3,9 @@
 // the main thread; synth_strisy.cpp has them.
 //
 // Ids: a user preset is 1..0x7fff (the store's); a factory preset (a voice entry: an engine's
-// preset, or an engine without presets) is 0x8000 + 256 x its engine number + its preset number.
+// preset, or an engine without presets) is 0x8000 + 256 x (its engine's slot + 1) + its preset
+// number, the built-in engine's slot counting as -1: an id stays its preset's while the module stays
+// in its slot, whatever loads or fails to before it (the settings' "sound" keeps one across boots).
 #pragma once
 
 #include <cstdint>

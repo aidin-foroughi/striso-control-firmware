@@ -1,10 +1,10 @@
 > Stca
 a slots 12
-a 10 empty - - - - - - -
-a 12 empty - - - - - - -
+a 10 ok 003010 clarinet - 65 2 65 clarinet
+a 12 ok 203000 reed - 67 1 67 reed
 a 13 ok 402800 brass - 47 9 47 brass
-a 14 empty - - - - - - -
-a 15 ok 402800 brass trumpet 47 9 47 brass
+a 14 ok 202030 sine - 68 1 68 sine
+a 15 empty - - - - - - -
 a 16 ok 401024 accordion - 56 9 56 accordion
 a 18 ok 282828 strisy - 0 1 0 strisy
 a 20 ok 401400 va - 1 8 1 va
@@ -23,11 +23,11 @@ A ok 12 bowed cello
 A ok 24 - -
 > Stca
 a slots 12
-a 10 empty - - - - - - -
-a 12 ok 400000 bowed cello 15 9 17 -
+a 10 ok 003010 clarinet - 65 2 65 clarinet
+a 12 ok 400000 bowed cello 15 9 17 reed
 a 13 ok 402800 brass - 47 9 47 brass
-a 14 empty - - - - - - -
-a 15 ok 402800 brass trumpet 47 9 47 brass
+a 14 ok 202030 sine - 68 1 68 sine
+a 15 empty - - - - - - -
 a 16 ok 401024 accordion - 56 9 56 accordion
 a 18 ok 282828 strisy - 0 1 0 strisy
 a 20 ok 401400 va - 1 8 1 va
@@ -40,17 +40,18 @@ a set sGv12p cello
 a blank sGv24a
 a end
 > StcX
-X keys 43
+X keys 44
 X 0 switch midi - - - k MPE|MPE MIDI mode|number of MPE voices, 1 to 15
 X 2 switch midi - - - k Poly|Normal MIDI mode (all notes on one channel)|MIDI channel, 1 to 16
 X 4 switch midi - - - k Mono|MIDI mono: the Mono (glissando) MIDI mode|MIDI channel, 1 to 16
 X 6 dial sens - - - - Bend|Pitch bend sensitivity (sideways tilt)|0 to 4, steps of 1/4
 X 8 dial sens - - - - Tilt|Tilt (forward/back) sensitivity|0 to 3, steps of 1/8
 X 9 switch layout - - - k Mono|Mono: one internal voice; each note slurs or re-attacks as played|
+X 10 switch voice - clarinet 003010 k clar|Voice: clarinet|step through its presets (the up/down leds show which)
 X 11 action layout - - - - Flip|Flip the layout 180 degrees (with the glissando button also held: debug mode on/off)|
 X 12 switch voice - bowed 400000 k bowed|Voice: bowed|step through its presets (the up/down leds show which)
 X 13 switch voice - brass 402800 k brass|Voice: brass|step through its presets (the up/down leds show which)
-X 15 switch voice - brass 402800 k brass|Voice: brass|step through its presets (the up/down leds show which)
+X 14 switch voice - sine 202030 k sine|Voice: sine|step through its presets (the up/down leds show which)
 X 16 switch voice - accordion 401024 k accord|Voice: accordion|step through its presets (the up/down leds show which)
 X 17 dial sens - - - - Thres|Note-on threshold|how light a touch starts a note (led dial 0 to 15)
 X 18 switch voice - strisy 282828 k strisy|Voice: strisy|step through its presets (the up/down leds show which)
@@ -91,11 +92,11 @@ A ok 24 bowed -
 A ok 12 - -
 > Stca
 a slots 12
-a 10 empty - - - - - - -
-a 12 empty - - - - - - -
+a 10 ok 003010 clarinet - 65 2 65 clarinet
+a 12 empty - - - - - - reed
 a 13 ok 402800 brass - 47 9 47 brass
-a 14 empty - - - - - - -
-a 15 ok 402800 brass trumpet 47 9 47 brass
+a 14 ok 202030 sine - 68 1 68 sine
+a 15 empty - - - - - - -
 a 16 ok 401024 accordion - 56 9 56 accordion
 a 18 ok 282828 strisy - 0 1 0 strisy
 a 20 ok 401400 va - 1 8 1 va
@@ -103,18 +104,20 @@ a 22 ok 001840 modal - 9 6 9 modal
 a 24 ok 400000 bowed - 15 9 15 bowed
 a 26 ok 004000 wind - 24 9 24 wind
 a 28 ok 280040 ep - 33 14 33 ep
+a blank sGv12a
 a end
 > StcX
-X keys 43
+X keys 44
 X 0 switch midi - - - k MPE|MPE MIDI mode|number of MPE voices, 1 to 15
 X 2 switch midi - - - k Poly|Normal MIDI mode (all notes on one channel)|MIDI channel, 1 to 16
 X 4 switch midi - - - k Mono|MIDI mono: the Mono (glissando) MIDI mode|MIDI channel, 1 to 16
 X 6 dial sens - - - - Bend|Pitch bend sensitivity (sideways tilt)|0 to 4, steps of 1/4
 X 8 dial sens - - - - Tilt|Tilt (forward/back) sensitivity|0 to 3, steps of 1/8
 X 9 switch layout - - - k Mono|Mono: one internal voice; each note slurs or re-attacks as played|
+X 10 switch voice - clarinet 003010 k clar|Voice: clarinet|step through its presets (the up/down leds show which)
 X 11 action layout - - - - Flip|Flip the layout 180 degrees (with the glissando button also held: debug mode on/off)|
 X 13 switch voice - brass 402800 k brass|Voice: brass|step through its presets (the up/down leds show which)
-X 15 switch voice - brass 402800 k brass|Voice: brass|step through its presets (the up/down leds show which)
+X 14 switch voice - sine 202030 k sine|Voice: sine|step through its presets (the up/down leds show which)
 X 16 switch voice - accordion 401024 k accord|Voice: accordion|step through its presets (the up/down leds show which)
 X 17 dial sens - - - - Thres|Note-on threshold|how light a touch starts a note (led dial 0 to 15)
 X 18 switch voice - strisy 282828 k strisy|Voice: strisy|step through its presets (the up/down leds show which)

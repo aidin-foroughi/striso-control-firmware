@@ -177,11 +177,11 @@ bool restore(Storage& s, int k, const uint8_t* staged) {
 // the sector whose module isn't whole any more retired (its engine never runs again). Whatever the
 // erase did (done, refused with nothing touched, or failed part way, the controller still busy
 // past its timeout), the flash is read back: a neighbour that reads as staged is kept as it is, one
-// that doesn't is programmed back, and one that can't be, or couldn't be staged (ECC), is retired;
-// the slot itself is retired unless it still holds the module it held. true: slot erased and every
-// neighbour whole. (Out of line: its frame stays off the guard's wait, on the board's 1 KB main
-// stack.)
-__attribute__((noinline)) bool erase_staged(Storage& s, int slot, EraseGuard& guard, uint8_t* staging, const nscpkg::Target& t) {
+// that doesn't is programmed back, and one that can't be, or couldn't be staged (ECC), is retired
+// (lost); the slot itself is retired, and its noted fault forgotten, only when it no longer holds
+// the module it held (or a module that was ok is no longer ok). (Out of line: its frame stays off
+// the guard's wait, on the board's 1 KB main stack.)
+__attribute__((noinline)) Erased erase_staged(Storage& s, int slot, EraseGuard& guard, uint8_t* staging, const nscpkg::Target& t) {
 	const uint32_t S = s.slot_bytes();
 	const int per = s.slots_per_sector();
 	const int first = slot / per * per;
@@ -192,36 +192,41 @@ __attribute__((noinline)) bool erase_staged(Storage& s, int slot, EraseGuard& gu
 		kept[k] = s.read(k, 0, at, S);
 		at += S;
 	}
-	const SlotInfo& before = inspect(s, slot, t); // (the store's buffer: what matters of it kept)
+	// (the store's buffer: what matters of it kept) a module's header: ok, or disabled with one
+	const SlotInfo& before = inspect(s, slot, t);
+	const bool had = before.state == SlotState::ok || before.state == SlotState::disabled;
 	const bool was_ok = before.state == SlotState::ok;
 	const uint32_t was = before.header.header_crc;
-	const bool erased = s.erase_sector(slot / per);
-	bool whole = erased;
+	Erased r;
+	r.erased = s.erase_sector(slot / per);
 	at = staging;
 	for (int k = first; k < first + per; k++) {
 		if (k == slot) continue;
 		if (!kept[k] || !restore(s, k, at)) {
 			guard.retire(k);
-			whole = false;
+			r.lost |= 1u << k;
 		}
 		at += S;
 	}
 	const SlotInfo& after = inspect(s, slot, t);
-	if (!(was_ok && after.state == SlotState::ok && after.header.header_crc == was)) {
+	const bool same = had && (after.state == SlotState::ok || after.state == SlotState::disabled) && after.header.header_crc == was;
+	if (!same) {
 		guard.retire(slot);
 		if (noted.slot == slot) noted = NotedFault{}; // (its module is gone: its fault with it)
+	} else if (was_ok && after.state != SlotState::ok) {
+		guard.retire(slot); // (its header kept, its image not whole: it never runs again)
 	}
-	return whole;
+	return r;
 }
 } // namespace
 
-bool erase_slot(Storage& s, int slot, EraseGuard& guard, const nscpkg::Target& t) {
-	if (!valid_slot(slot)) return false;
+Erased erase_slot(Storage& s, int slot, EraseGuard& guard, const nscpkg::Target& t) {
+	if (!valid_slot(slot)) return {};
 	uint8_t* staging = guard.hold(staging_bytes(s));
-	if (staging == nullptr) return false;
-	const bool ok = erase_staged(s, slot, guard, staging, t);
+	if (staging == nullptr) return {};
+	const Erased r = erase_staged(s, slot, guard, staging, t);
 	guard.release();
-	return ok;
+	return r;
 }
 
 bool mark_faulted(Storage& s, int slot, uint32_t pc, uint32_t cfsr, uint32_t kind) {
@@ -323,7 +328,15 @@ int Installer::pick_slot() {
 }
 
 bool Installer::write_slot() {
-	if (!erase_staged(s_, slot_, *guard_, held_ + image_room(m_.image_size), t_)) return fail("erase failed"), false;
+	const Erased e = erase_staged(s_, slot_, *guard_, held_ + image_room(m_.image_size), t_);
+	if (!e.erased) return fail("erase failed"), false;
+	for (int k = 0; k < kSlots; k++) {
+		if (e.lost & (1u << k)) {
+			scratch_ = nscpkg::Reason{};
+			scratch_.s("slot ").u(static_cast<uint32_t>(k));
+			return fail("erase lost a neighbour", scratch_.text), false;
+		}
+	}
 	// the image, relocated to the slot, a flash word at a time
 	image_crc_ = next_reloc_ = 0;
 	for (uint32_t at = 0; at < m_.image_size; at += kWord) {

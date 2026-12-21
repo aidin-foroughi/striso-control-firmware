@@ -360,7 +360,7 @@ TEST_CASE("module slots: a loaded module's slot erased under it: its entries are
 	CHECK(has(console(a.b, "p"), "params 0 erased:erased 0\r\n"));
 	CHECK(entries_of(a.b, "accordion").empty());
 	CHECK(entries_of(a.b, "erased").size() == presets);
-	CHECK(has(console(a.b, "e"), " erased slot0\r\n"));
+	CHECK(has(console(a.b, "e"), "e err erased slot0\r\n")); // (not an engine: no "e ok ... erased")
 	CHECK(energy(a, e[0], 0.5) == 0.0);
 	CHECK(energy(a, 0, 0.5) > 0.0); // (another engine, strisy, plays on)
 	// the next start: gone

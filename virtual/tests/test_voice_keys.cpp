@@ -1,8 +1,8 @@
 // The voice keys on the virtual board (src/synth/voice_keys.hpp, StcA, Stca): the factory layout
-// (StcX as before: virtual/tests/transcripts/settings_layout.txt); the board's install (strisy built
-// in, every awva engine a module in its slot: the factory store) playing the va's classic at power on,
-// its nine factory keys selecting their engines, and a key whose module isn't installed dark; an
-// engine that is only loaded put
+// over the voice list (StcX as before: virtual/tests/transcripts/settings_layout.txt); the board's
+// install (strisy built in, every awva engine a module in its slot: the factory store) playing strisy
+// at power on, the factory keys selecting the engines in slot order, and the layout following the
+// install; an engine that is only loaded put
 // on a key, played from it, nudged through its presets, kept in the settings (the bootloader
 // drive, as Save to Striso writes them) and there after a restart; a key whose engine isn't loaded
 // shows that and plays nothing, never another engine.
@@ -322,19 +322,19 @@ std::string engine_at(Board& bd, int n) {
 	return name.substr(0, name.find(':'));
 }
 // the factory voice keys (config_schema.hpp kGeneral, sGv<key>a)
-const std::vector<std::pair<int, std::string>> kFactoryKeys = {
-    {13, "brass"}, {15, "brass"}, {16, "accordion"}, {18, "strisy"}, {20, "va"}, {22, "modal"}, {24, "bowed"}, {26, "wind"}, {28, "ep"}};
+// the factory layout over the factory store (voice_keys::kFactoryOrder: strisy, then the modules in
+// slot order)
+const std::vector<std::pair<int, std::string>> kFactoryKeys = {{18, "strisy"}, {20, "va"}, {22, "modal"}, {24, "bowed"},
+    {26, "wind"}, {28, "ep"}, {13, "brass"}, {16, "accordion"}, {10, "clarinet"}, {12, "reed"}, {14, "sine"}};
 } // namespace
 
-TEST_CASE("voice keys: the board's install: power-on plays the va's classic, the nine factory keys select their engines") {
+TEST_CASE("voice keys: the board's install: power-on plays strisy, the factory layout's keys select the engines in slot order") {
 	Board bd; // (on the factory store: every awva engine a module, in the install's slot order)
 	CHECK(lines(bd.cmd("o", 40)).size() > 10);
-	const int v0 = state(bd).voice;
-	CHECK(v0 == entries_of(bd, "va").at(0));
-	const std::string name = entry_name(bd, v0);
-	CAPTURE(name);
-	CHECK(name.rfind("va:classic", 0) == 0);
+	CHECK(state(bd).voice == 0); // (the built-in engine's first entry: the settings name no other)
+	CHECK(engine_at(bd, 0) == "strisy");
 	CHECK(note_rms(bd) > 1e-4);
+	CHECK(slot_line(bd, 15) == "a 15 empty - - - - - - -"); // (eleven engines, twelve keys)
 	for (const auto& [key, engine] : kFactoryKeys) {
 		CAPTURE(key);
 		CHECK(slot_line(bd, key).rfind("a " + std::to_string(key) + " ok ", 0) == 0);
@@ -343,40 +343,35 @@ TEST_CASE("voice keys: the board's install: power-on plays the va's classic, the
 		const int v = state(bd).voice;
 		settings_release(bd, key);
 		CHECK(engine_at(bd, v) == engine);
-		if (key == 15) CHECK(entry_name(bd, v).rfind("brass:trumpet", 0) == 0);
+		CHECK(v == entries_of(bd, engine).at(0)); // (on its first preset)
 		CHECK(note_rms(bd) > 1e-4);
 	}
 }
 
-TEST_CASE("voice keys: a factory key whose module isn't installed is dark, and with none installed the board plays strisy") {
+TEST_CASE("voice keys: the factory layout follows the install: a module left out moves the next ones up, none leaves strisy alone") {
 	// every awva engine but the wind
 	const test_packages::Store st{"va", "modal", "bowed", "ep", "brass", "accordion", "clarinet", "reed", "sine"};
 	const sv_options o = st.options();
 	Board bd(&o);
-	CHECK(engine_at(bd, state(bd).voice) == "va");
 	CHECK(entries_of(bd, "wind").empty());
-	// a factory key on an engine the board hasn't: a key without one (synth_control.cpp
-	// voice_key_find), dark: left out of StcX, does nothing, no fallback
-	CHECK(slot_line(bd, 26) == "a 26 empty - wind - - - - wind"); // (its factory engine kept)
-	CHECK(layout_line(bd, 26).empty());
-	settings_press(bd, 20);
-	settings_release(bd, 20);
-	const int voice = state(bd).voice;
-	settings_press(bd, 26);
-	CHECK(state(bd).voice == voice); // the voice didn't change
-	settings_release(bd, 26);
-	CHECK(state(bd).voice == voice);
-	CHECK(bd.cmd("K\x1a") == "K err 26\r\n"); // StcK refuses it
-	// the others still select their engines
-	for (const auto& [key, engine] : kFactoryKeys) {
-		if (key == 26) continue;
+	const std::vector<std::pair<int, std::string>> keys = {{18, "strisy"}, {20, "va"}, {22, "modal"}, {24, "bowed"}, {26, "ep"},
+	    {28, "brass"}, {13, "accordion"}, {16, "clarinet"}, {10, "reed"}, {12, "sine"}};
+	for (const auto& [key, engine] : keys) {
 		CAPTURE(key);
 		settings_press(bd, key);
 		const int v = state(bd).voice;
 		settings_release(bd, key);
 		CHECK(engine_at(bd, v) == engine);
 	}
-	// nothing installed: strisy at power on, every factory key but strisy's dark
+	// a key the layout leaves without an engine: dark, left out of StcX, does nothing
+	CHECK(slot_line(bd, 14) == "a 14 empty - - - - - - -");
+	CHECK(layout_line(bd, 14).empty());
+	const int voice = state(bd).voice;
+	settings_press(bd, 14);
+	settings_release(bd, 14);
+	CHECK(state(bd).voice == voice);
+	CHECK(bd.cmd("K\x0e") == "K err 14\r\n"); // StcK refuses it
+	// nothing installed: strisy at power on, every key but strisy's dark
 	const test_packages::Store none{};
 	const sv_options o2 = none.options();
 	Board bare(&o2);

@@ -23,9 +23,9 @@ Each preset has an id from 1 to 65535:
 | ids | what |
 |---|---|
 | 1 .. 32767 | **user presets**, in the board's store. An id is never given twice, even after a delete. |
-| 32768 + 256·engine + preset | **factory presets**: the voice entries (`Stcv`). `engine` is the engine's number in the voice list, and `preset` is its factory preset (0 for an engine without presets). For example va:pad is 32768 + 256·1 + 1 = 33025. |
+| 32768 + 256·(slot + 1) + preset | **factory presets**: the voice entries (`Stcv`). `slot` is the module slot of the entry's engine (`Stco`; the built-in strisy counts as slot -1), and `preset` is its factory preset (0 for an engine without presets). For example va:pad, va in slot 0, is 32768 + 256·1 + 1 = 33025. |
 
-A factory id stays the same when presets are added to other engines. It changes only if the engine list's order changes.
+A factory id stays its preset's while the engine's module stays in its slot: presets added to other engines, a module that fails to load, an install into another slot leave it alone. It changes only when the engine moves to another slot.
 
 **The store can be off.** On the board the store exists only in a firmware built with `STRISO_BANK2_WRITES=ON`, which is off by default and needs a guarded hardware test before it is turned on (`doc/preset_store.md`). Without it, factory presets work (list, text, open), and every user-preset command answers `... store off`. The virtual board always has the store.
 

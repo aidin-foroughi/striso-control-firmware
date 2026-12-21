@@ -236,6 +236,24 @@ TEST_CASE("external engines: Stce reports every slot's module, loaded or refused
 	CHECK(text == want);
 }
 
+TEST_CASE("external engines: a factory preset's id is its slot's: a module refused before it renumbers nothing") {
+	// StcJ's first id of an engine (its first preset's)
+	const auto first_id = [](sv_board* b, const std::string& engine) {
+		std::istringstream in(console(b, "J"));
+		std::string j, id, e;
+		while (in >> j >> id >> e) {
+			if (j == "J" && e == engine) return std::atoi(id.c_str());
+			std::getline(in, j);
+		}
+		return -1;
+	};
+	const test_packages::Store refused_first{"abi99", "accordion"}, alone{"accordion"};
+	Board b(&refused_first), a(&alone);
+	CHECK(first_id(a.b, "accordion") == 0x8000 + 256 * 1); // (slot 0)
+	CHECK(first_id(b.b, "accordion") == 0x8000 + 256 * 2); // (slot 1, engine 1 as in a)
+	CHECK(first_id(a.b, "strisy") == 0x8000);
+}
+
 TEST_CASE("external engines: strisy takes 44100 Hz up (below 32 kHz it goes non-finite)") {
 	nsc_library lib{};
 	REQUIRE(nsc_load((std::string(NSC_COMPONENT_DIR) + "/strisy" + lib_ext()).c_str(), &lib) == 0);
@@ -266,7 +284,7 @@ TEST_CASE("external engines: strisy plays the highest note bent fully up (its pe
 	// every voice on note 127 bent fully up (MPE's 48 semitones), struck and pressed fully, for 1 s
 	// (the board's own controls: an embedded component plays process_voices)
 	std::vector<nsc_voice> vc(NV);
-	for (nsc_voice& v : vc) v = {127.0f + 48.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 1};
+	for (nsc_voice& v : vc) v = {127.0f + 48.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 1, 1}; // (gate, and one note started)
 	const nsc_globals g = {0.0f, 1.0f, {0.0f, 0.0f, 0.0f}};
 	std::vector<float> buf(static_cast<size_t>(d.channels) * NSC_BLOCK);
 	std::vector<float*> o(static_cast<size_t>(d.channels));
