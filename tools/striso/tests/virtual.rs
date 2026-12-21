@@ -62,8 +62,8 @@ fn reads_the_board() {
 	assert!(v.contains(&fw), "StcV {v:?} names the library's firmware {fw:?}");
 	drop(board);
 	let voices = run(&["--virtual", l, "--store", st, "voice"]).unwrap();
-	assert!(voices.lines().next().unwrap().ends_with(" 0 strisy"), "{voices}");
-	assert!(voices.lines().any(|l| l.starts_with("*  1 va:classic")), "power-on: va:classic: {voices}");
+	assert!(voices.lines().next().unwrap().starts_with("*  0 strisy"), "power-on: strisy: {voices}");
+	assert!(voices.lines().any(|l| l.starts_with("   1 va:classic")), "{voices}");
 	assert!(voices.lines().count() > 10, "the factory store's engines: {voices}");
 	let p = run(&["--virtual", l, "--store", st, "params", "touch"]).unwrap();
 	assert!(p.starts_with("params 2 ") && p.lines().count() == 6, "{p}");
