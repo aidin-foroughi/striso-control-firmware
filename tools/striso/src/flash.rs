@@ -55,6 +55,10 @@ pub fn enter_bootloader(link: &mut dyn Link) -> Result<PathBuf> {
 	if let Some(d) = link.drive()? {
 		return Ok(d);
 	}
+	reboot_to_drive(link)
+}
+
+fn reboot_to_drive(link: &mut dyn Link) -> Result<PathBuf> {
 	link.connect()?;
 	link.command(b"B", SHORT); // (the board resets before it replies)
 	link.disconnect();
@@ -69,8 +73,18 @@ pub fn backup(drive: &Path, backups: &Path, out: &mut dyn std::io::Write) -> Res
 	let fw_text = std::fs::read(&info).map_err(Error::file(&info))?;
 	let fw_text = crate::link::latin1(&fw_text);
 	let fw = fw_text.rsplit(':').next().unwrap_or("").trim().to_string();
-	let dest = backups.join(format!("{}_{}", stamp(SystemTime::now()), sanitize(&fw)));
-	std::fs::create_dir_all(&dest).map_err(Error::file(&dest))?;
+	std::fs::create_dir_all(backups).map_err(Error::file(backups))?;
+	let time = stamp(SystemTime::now());
+	let mut n = 0u64;
+	let dest = loop {
+		let suffix = if n == 0 { String::new() } else { format!("_{n:04}") };
+		let dir = backups.join(format!("{time}{suffix}_{}", sanitize(&fw)));
+		match std::fs::create_dir(&dir) {
+			Ok(()) => break dir,
+			Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
+			Err(e) => return Err(Error::file(&dir)(e)),
+		}
+	};
 	for e in std::fs::read_dir(drive).map_err(Error::file(drive))? {
 		let e = e.map_err(Error::file(drive))?;
 		if e.path().is_file() {
@@ -101,6 +115,25 @@ fn sanitize(s: &str) -> String {
 	s.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect()
 }
 
+fn read_drive(path: &Path, name: &str) -> Result<Vec<u8>> {
+	let file = path.join(name);
+	std::fs::read(&file).map_err(Error::file(&file))
+}
+
+// A mount path can have changed owners while backing up or reporting progress.
+fn check_drive(found: Option<PathBuf>, drive: &Path, marker: &[u8], saved: Option<(&str, &[u8])>) -> Result<()> {
+	let changed = || Error::Refused("the update drive changed after selection, nothing written".into());
+	if found.as_deref() != Some(drive) || read_drive(drive, "INFO_UF2.TXT")? != marker {
+		return Err(changed());
+	}
+	if let Some((name, bytes)) = saved
+		&& read_drive(drive, name)? != bytes
+	{
+		return Err(changed());
+	}
+	Ok(())
+}
+
 /// Writes `data` as `name` on the drive. The bootloader can reboot (dropping the drive) as soon as
 /// the last block lands, so the sync may fail: the checks after the reboot tell.
 fn write_to_drive(drive: &Path, name: &str, data: &[u8]) -> Result<()> {
@@ -127,11 +160,16 @@ pub fn flash(link: &mut dyn Link, path: &Path, do_backup: bool, folders: &Folder
 	uf2::check_uf2(&data)?;
 	let expected = uf2::uf2_version(&data);
 	let drive = enter_bootloader(link)?;
-	if do_backup {
-		backup(&drive, &folders.backups, out)?;
-	}
+	let marker = read_drive(&drive, "INFO_UF2.TXT")?;
+	let saved = if do_backup {
+		let dest = backup(&drive, &folders.backups, out)?;
+		Some(read_drive(&dest, "CURRENT.UF2")?)
+	} else {
+		None
+	};
 	let name = path.file_name().map_or("FIRMWARE.UF2".into(), |n| n.to_string_lossy().into_owned());
 	let _ = writeln!(out, "flashing {name} ({})", expected.as_deref().unwrap_or("no version in it"));
+	check_drive(link.drive()?, &drive, &marker, saved.as_deref().map(|bytes| ("CURRENT.UF2", bytes)))?;
 	let fail = |msg: &str| Error::Stopped(recovery(&folders.releases, msg));
 	write_to_drive(&drive, &name, &data).map_err(|e| fail(&format!("THE IMAGE WASN'T WRITTEN TO THE DRIVE: {e}")))?;
 	wait_reboot(link).map_err(|_| fail("THE FLASHED FIRMWARE NEVER CAME UP ON USB (60 s): it may fault before its USB starts."))?;
@@ -193,8 +231,12 @@ pub fn save_touch(link: &mut dyn Link, folders: &Folders, out: &mut dyn std::io:
 		return Err(Error::Refused("this firmware has no live touch/key settings".into()));
 	}
 	let data = uf2::config_uf2_from_reply(&link.command(b"c", Duration::from_secs(1)))?;
-	let drive = enter_bootloader(link)?;
-	let current = std::fs::read(drive.join("CONFIG.UF2")).map_err(Error::file(&drive.join("CONFIG.UF2")))?;
+	if link.drive()?.is_some() {
+		return Err(Error::Refused("another update drive is already mounted, disconnect it before saving".into()));
+	}
+	let drive = reboot_to_drive(link)?;
+	let marker = read_drive(&drive, "INFO_UF2.TXT")?;
+	let current = read_drive(&drive, "CONFIG.UF2")?;
 	let bk = write_backup(&folders.backups, &current).map_err(Error::file(&folders.backups))?;
 	let _ = writeln!(
 		out,
@@ -202,6 +244,7 @@ pub fn save_touch(link: &mut dyn Link, folders: &Folders, out: &mut dyn std::io:
 		data.len() / 512,
 		bk.file_name().unwrap_or_default().to_string_lossy()
 	);
+	check_drive(link.drive()?, &drive, &marker, Some(("CONFIG.UF2", &current)))?;
 	write_to_drive(&drive, "NEWCFG.UF2", &data)?;
 	wait_reboot(link)?;
 	wait_for(link, Duration::from_secs(15), "version reply", |l| {
@@ -265,9 +308,31 @@ mod tests {
 			assert_eq!((d.len(), d[32]), (512, first), "{f}");
 		}
 		assert!(String::from_utf8(log).unwrap().starts_with("backed up striso_control_"));
+		// Another board on the same firmware must get a new folder, even within the same second.
+		let other = vec![0u8; current.len()];
+		std::fs::write(drive.join("CURRENT.UF2"), &other).unwrap();
+		let next = backup(&drive, &tmp.path().join("backups"), &mut Vec::new()).unwrap();
+		assert_ne!(dest, next);
+		assert_eq!(std::fs::read(dest.join("CURRENT.UF2")).unwrap(), current);
+		assert_eq!(std::fs::read(next.join("CURRENT.UF2")).unwrap(), other);
 		// no firmware info: no backup
 		std::fs::remove_file(drive.join("INFO_FW.TXT")).unwrap();
 		assert!(backup(&drive, &tmp.path().join("backups"), &mut Vec::new()).is_err());
+	}
+
+	#[test]
+	fn a_changed_drive_or_backup_source_refuses_the_write() {
+		let tmp = tempfile::tempdir().unwrap();
+		let d = tmp.path();
+		let check = || check_drive(Some(d.to_owned()), d, b"Striso A", Some(("CONFIG.UF2", b"original")));
+		std::fs::write(d.join("CONFIG.UF2"), b"original").unwrap();
+		std::fs::write(d.join("INFO_UF2.TXT"), b"Striso A").unwrap();
+		check().unwrap();
+		std::fs::write(d.join("INFO_UF2.TXT"), b"Striso B").unwrap();
+		assert!(matches!(check(), Err(Error::Refused(_))));
+		std::fs::write(d.join("INFO_UF2.TXT"), b"Striso A").unwrap();
+		std::fs::write(d.join("CONFIG.UF2"), b"other").unwrap();
+		assert!(matches!(check(), Err(Error::Refused(_))));
 	}
 
 	#[test]
