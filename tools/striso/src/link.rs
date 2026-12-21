@@ -27,9 +27,9 @@ pub const USB_OPEN_TIMEOUT: Duration = Duration::from_secs(10);
 /// Closing the console: the reader stops within 20 ms, the writer at its write's timeout.
 pub const USB_CLOSE_TIMEOUT: Duration = Duration::from_secs(25);
 
-/// Connecting drops what the board had queued (a reply nobody read): until it is quiet for 50 ms,
-/// at most this long (a stream left on never goes quiet; the reads after it have their own bounds).
-pub const DRAIN_LIMIT: Duration = Duration::from_secs(1);
+/// Connecting turns the binary stream off (one a stopped tool left on) and drops what the board had
+/// queued (a reply nobody read): until it is quiet for 50 ms, at most this long, else an error.
+pub const DRAIN_LIMIT: Duration = Duration::from_secs(3);
 
 pub trait Link {
 	/// Bytes to the board's console (all of them, or an error: the board is not there).
@@ -181,10 +181,21 @@ pub fn read_from(data: &mut mpsc::UnboundedReceiver<Vec<u8>>, timeout: Duration)
 	out
 }
 
-/// Drops what the console sends until it is quiet for 50 ms, at most `limit`.
-pub fn drain(data: &mut mpsc::UnboundedReceiver<Vec<u8>>, limit: Duration) {
-	let t0 = Instant::now();
-	while t0.elapsed() < limit && !read_from(data, Duration::from_millis(50)).is_empty() {}
+/// A console just connected: the binary stream off (Stcs: one a stopped tool left on), then what
+/// the board had queued dropped, until it is quiet for 50 ms. Err: it is still sending after
+/// [`DRAIN_LIMIT`] (never an endless wait).
+pub fn quiet_console(link: &mut dyn Link) -> Result<()> {
+	link.write(b"Stcs")?;
+	let t0 = link.clock();
+	while !link.read(Duration::from_millis(50)).is_empty() {
+		if link.clock() - t0 >= DRAIN_LIMIT {
+			return Err(Error::Link(UsbError::new(
+				UsbErrorCode::Io,
+				format!("the board's console doesn't go quiet: it is still sending {} s after Stcs (stream off)", DRAIN_LIMIT.as_secs()),
+			)));
+		}
+	}
+	Ok(())
 }
 
 struct UsbConn {
@@ -228,12 +239,14 @@ impl UsbLink {
 				)));
 			}
 		}
-		let mut data = transport.take_data();
+		let data = transport.take_data();
 		self.where_ = transport.where_();
-		// what the board sent before (a stream left on, a reply nobody read)
-		drain(&mut data, DRAIN_LIMIT);
 		self.conn = Some(UsbConn { transport, data, _service: service });
-		Ok(())
+		let r = quiet_console(self);
+		if r.is_err() {
+			self.disconnect();
+		}
+		r
 	}
 }
 
@@ -443,28 +456,44 @@ pub fn image_tag(virtual_board: bool) -> String {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use std::sync::Arc;
+	use std::sync::atomic::{AtomicBool, Ordering};
 
 	/// A fake board on the USB link's receive side: a thread that sends a voice list's entries
-	/// forever, never its "v end" (a firmware older than the list's end line, a stream left on).
+	/// forever, never its "v end" (a stream left on, a firmware older than the list's end line);
+	/// `obeys`: Stcs stops it (the stream off), else nothing does.
 	struct Endless {
 		data: mpsc::UnboundedReceiver<Vec<u8>>,
 		t0: Instant,
+		obeys: bool,
+		stop: Arc<AtomicBool>,
 	}
 
 	impl Endless {
-		fn new() -> Self {
+		fn new(obeys: bool) -> Self {
 			let (tx, data) = mpsc::unbounded();
+			let stop = Arc::new(AtomicBool::new(false));
+			let s = stop.clone();
 			std::thread::spawn(move || {
-				while tx.unbounded_send(b"  1 va:classic\r\n".to_vec()).is_ok() {
+				while !s.load(Ordering::SeqCst) && tx.unbounded_send(b"  1 va:classic\r\n".to_vec()).is_ok() {
 					std::thread::sleep(Duration::from_micros(200));
 				}
 			});
-			Self { data, t0: Instant::now() }
+			Self { data, t0: Instant::now(), obeys, stop }
+		}
+	}
+
+	impl Drop for Endless {
+		fn drop(&mut self) {
+			self.stop.store(true, Ordering::SeqCst);
 		}
 	}
 
 	impl Link for Endless {
-		fn write(&mut self, _: &[u8]) -> Result<()> {
+		fn write(&mut self, b: &[u8]) -> Result<()> {
+			if self.obeys && b == b"Stcs" {
+				self.stop.store(true, Ordering::SeqCst);
+			}
 			Ok(())
 		}
 		fn read(&mut self, timeout: Duration) -> Vec<u8> {
@@ -489,17 +518,26 @@ mod tests {
 	}
 
 	#[test]
-	fn a_board_that_never_ends_its_list_is_an_error_in_bounded_time() {
-		let mut b = Endless::new();
+	fn connecting_turns_a_stream_left_on_off() {
+		// (before: the connect read until the board went quiet: forever, before any command's byte)
+		let mut b = Endless::new(true);
 		let t0 = Instant::now();
-		// connecting drops what was queued: bounded though it never goes quiet (before: forever)
-		drain(&mut b.data, DRAIN_LIMIT);
+		quiet_console(&mut b).unwrap();
+		assert!(t0.elapsed() < Duration::from_secs(1), "{:?}", t0.elapsed());
+	}
+
+	#[test]
+	fn a_board_that_never_stops_sending_is_an_error_in_bounded_time() {
+		let mut b = Endless::new(false);
+		let t0 = Instant::now();
+		let e = quiet_console(&mut b).unwrap_err().to_string();
+		assert!(e.contains("doesn't go quiet"), "{e}");
 		assert!(t0.elapsed() < DRAIN_LIMIT + Duration::from_millis(500), "{:?}", t0.elapsed());
-		// one read: bounded by its timeout though bytes keep coming (before: forever)
+		// one read: bounded by its timeout though bytes keep coming
 		let t1 = Instant::now();
 		assert!(!b.read(Duration::from_millis(100)).is_empty());
 		assert!(t1.elapsed() < Duration::from_millis(600), "{:?}", t1.elapsed());
-		// the voice list: an error that names the missing end line, within its 1 s
+		// the voice list never ended: an error that names the missing end line, within its 1 s
 		let t2 = Instant::now();
 		let e = crate::board::voices(&mut b).unwrap_err().to_string();
 		assert!(e.contains("cut short") && e.contains("v end"), "{e}");
