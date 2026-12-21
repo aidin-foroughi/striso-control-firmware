@@ -4,6 +4,7 @@
 //   the system tick (2 kHz: every 24 frames)   sleeping threads wake (chThdSleep, the main loop)
 //   the USB frame (1 kHz: every 48 frames)      the console's IN buffers go to the host
 //   the codec block (every 32 frames, from codec_init on)   computebufI: the synth renders a block
+//   the watchdog (hal.c: from wdgStart on, unless fed in time)   the board resets
 // After each, the woken threads run until they all wait (sched.cpp). A block rendered at frame t
 // covers frames t..t+31 of the output.
 #include <algorithm>
@@ -46,6 +47,7 @@ Taps* taps;
 uint64_t next_tick, next_sof, next_block;
 int blocks;
 bool reset_seen;
+bool codec_stalled; // SV_TEST_CODEC_STALL: the codec's block interrupt doesn't come
 
 void store_block(uint64_t t) {
 	const svh_block& b = svh_last_block;
@@ -81,9 +83,14 @@ int run_chunk(int n) {
 	uint64_t t = start;
 	while (!svh_halted()) {
 		if (next_block == NEVER && svh_codec_running()) next_block = t + 32; // the first DMA half
-		t = std::min({next_tick, next_sof, next_block});
+		const uint64_t watchdog = WDGD1.period ? WDGD1.deadline : NEVER;
+		t = std::min({next_tick, next_sof, next_block, watchdog});
 		if (t >= end) break;
 		svh_set_now(t);
+		if (t == watchdog) { // (not fed in its period: the reset, before anything else of this frame)
+			svh_halt();
+			break;
+		}
 		if (t == next_tick) {
 			svh_tick();
 			next_tick += SVH_TICK_FRAMES;
@@ -94,12 +101,14 @@ int run_chunk(int n) {
 		}
 		svh_run();
 		if (t == next_block && !svh_halted()) {
-			svh_last_block.valid = 0;
-			svh_codec_interrupt();
-			svh_run();
-			if (svh_last_block.valid) {
-				store_block(t);
-				blocks++;
+			if (!codec_stalled) {
+				svh_last_block.valid = 0;
+				svh_codec_interrupt();
+				svh_run();
+				if (svh_last_block.valid) {
+					store_block(t);
+					blocks++;
+				}
 			}
 			next_block += 32;
 		}
@@ -120,8 +129,11 @@ int32_t fw_boot(sv_shared* shared) {
 	sv_uid = shared->uid;
 	taps = new Taps{};
 	std::memset(&svh_io, 0, sizeof svh_io);
-	// inputs at power on: the portamento key (pressed: 0) and the aux keys up
+	std::memset(&WDGD1, 0, sizeof WDGD1);
+	codec_stalled = false;
+	// inputs at power on: the portamento and octave-down keys (pressed: 0), the others up
 	palWriteLine(LINE_BUTTON_PORT, shared->port_key_held ? 0 : 1);
+	palWriteLine(LINE_BUTTON_DOWN, shared->octave_down_held ? 0 : 1);
 	svh_sched_init();
 	svh_usb_init();
 	svh_usb_audio_init();
@@ -259,6 +271,8 @@ int32_t fw_test(int32_t what, int32_t arg) {
 		if (arg < 0) return SV_EINVAL;
 		svh_shared->erase_ms = arg;
 		return 0;
+	case SV_TEST_CODEC_STALL: codec_stalled = arg != 0; return 0;
+	case SV_TEST_WATCHDOG_MS: return static_cast<int32_t>(WDGD1.period / (SV_SAMPLE_RATE / 1000));
 	default: return SV_EINVAL;
 	}
 }

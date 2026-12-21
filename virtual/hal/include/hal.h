@@ -8,6 +8,8 @@
  *               (hal_usb_lld.h, usb_host.c: the bus and the host)
  *   pal         lines (the real board.h) recorded as state: LEDs, the headphone amp, buttons
  *   pwm         the LED PWM channels recorded as duty values (led.c runs as is)
+ *   wdg         the IWDG: its period as the board's LSI gives it (32 kHz); not fed in time, it
+ *               resets the board (instance.cpp)
  *   CMSIS       __USAT, NVIC_SystemReset (ends the firmware instance: a reset), DWT, PWR, RTC
  *               (the backup registers survive the reset), UID_BASE
  */
@@ -146,6 +148,22 @@ void pwmEnableChannelNotificationI(PWMDriver* pwmp, pwmchannel_t channel);
 void pwmDisableChannelNotificationI(PWMDriver* pwmp, pwmchannel_t channel);
 #define pwmEnablePeriodicNotification(p) pwmEnablePeriodicNotificationI(p)
 #define pwmEnableChannelNotification(p, c) pwmEnableChannelNotificationI(p, c)
+
+/* --- wdg: the IWDG (ChibiOS' xWDGv1 driver) ----------------------------------------------------------- */
+#define HAL_USE_WDG TRUE
+typedef struct {
+	uint32_t pr;   /* the prescaler: LSI / (4 << pr) */
+	uint32_t rlr;  /* the reload: the ticks less one */
+	uint32_t winr; /* the window (0xfff: none) */
+} WDGConfig;
+typedef struct WDGDriver {
+	const WDGConfig* config;
+	uint64_t period;   /* frames (48 kHz) from a feed to the reset, 0: not started */
+	uint64_t deadline; /* the frame of the reset, unless fed before it */
+} WDGDriver;
+extern WDGDriver WDGD1;
+void wdgStart(WDGDriver* wdgp, const WDGConfig* config);
+void wdgReset(WDGDriver* wdgp);
 
 /* --- CMSIS ------------------------------------------------------------------------------------------ */
 #define __ASM __asm

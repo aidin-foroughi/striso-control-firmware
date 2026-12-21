@@ -22,7 +22,7 @@ bool described(const nsc_desc& d, const nscpkg::ModuleHeader& h) {
 
 } // namespace
 
-int load_all() {
+int load_all(bool safe) {
 	if (loaded >= 0) return loaded;
 	loaded = 0;
 	// the module the last reset was for, marked in its slot's flash (module_fault.hpp)
@@ -41,6 +41,11 @@ int load_all() {
 		Outcome& o = outcomes[loaded++];
 		o = Outcome{};
 		o.slot = k;
+		if (safe) { // (Stce: "e err safe slot<k>|safe boot: no module is loaded")
+			o.reason = "safe";
+			o.detail.s("safe boot: no module is loaded");
+			continue;
+		}
 		const nsc_entry_fn f = open_image(k, in.header, o);
 		if (!f) {
 			if (!o.reason) o.reason = "module";

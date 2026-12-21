@@ -74,6 +74,8 @@ typedef struct sv_options {
 	                             this file; NULL: a temporary file, deleted with the board. The only way a
 	                             loaded engine reaches the board: an engine package installed into a slot,
 	                             listed after the compiled-in engines ('v') from the next boot */
+	int32_t octave_down_held; /* boot with the octave-down key held: the safe boot, no engine module loaded
+	                             (src/synth/module_loader.hpp) */
 } sv_options;
 
 SV_API int32_t sv_api_version(void);
@@ -249,6 +251,11 @@ SV_API int32_t sv_drive_path(sv_board* b, char* out, int32_t max);
 /* SV_TEST_FLASH_ERASE_MS: a bank-2 sector's or a module slot's erase takes arg ms of virtual time
  * from now (sv_create: the board's longest, 2200; 0 for a test about something else than time) */
 #define SV_TEST_FLASH_ERASE_MS 10
+/* SV_TEST_CODEC_STALL: arg 1, the codec's block interrupt stops coming (a stalled SAI DMA: the
+ * synth renders nothing), 0 it comes again; a reset ends it. SV_TEST_WATCHDOG_MS: the watchdog's
+ * period in ms as the board's LSI (32 kHz) gives it, 0: not started (app.cpp) */
+#define SV_TEST_CODEC_STALL 11
+#define SV_TEST_WATCHDOG_MS 12
 SV_API int32_t sv_test(sv_board* b, int32_t what, int32_t arg);
 
 #ifdef __cplusplus

@@ -16,7 +16,7 @@
 extern "C" {
 #endif
 
-#define SV_FW_API_VERSION 9
+#define SV_FW_API_VERSION 10
 #define SV_DEVSPEC_SIZE 1024 /* 0x081e0000: devspec_id, calib_dis_force, _breakpoint, _force2 */
 #define SV_BOOTLOADER_SIGNATURE 0x71a21877u /* console.cpp kBootloaderRtcSignature */
 
@@ -26,6 +26,7 @@ typedef struct sv_shared {
 	uint32_t uid[3];                   /* UID_BASE */
 	uint32_t rtc_bkp[32];              /* RTC->BKPxR: survive a reset */
 	int32_t port_key_held;             /* LINE_BUTTON_PORT reads 0 at boot */
+	int32_t octave_down_held;          /* LINE_BUTTON_DOWN reads 0 at boot */
 	uint8_t bank2[SV_BANK2_SIZE];      /* 0x08100000: bank 2 sectors 0-6 (bank2_flash_host.cpp) */
 	uint8_t bank2_bad[SV_BANK2_SIZE / 32]; /* a flash word a power cut left unreadable (ECC) */
 	uint32_t bank2_erases[7], bank2_writes[7]; /* per sector, since sv_create */

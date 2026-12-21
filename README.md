@@ -69,7 +69,9 @@ The Striso is now also a **class-compliant USB sound card**, called **"Striso Sy
   - The motion sensor's I²C bus recovers after a reboot.
   - The key stream saturates instead of wrapping on hard presses.
   - The system reset (settings + bottom-right key) waits until the settings button is released, so it no longer drops into the bootloader by accident.
-  - An engine module that crashes or hangs restarts the board once, never in a loop: the board then skips it (strisy plays at power on if it was the VA), and `Stco`/`Stce` list it as faulted, with the fault and its address, until it is installed again ([src/synth/module_fault.hpp](src/synth/module_fault.hpp)).
+  - An engine module that crashes or hangs restarts the board once, never in a loop: the board then skips it (strisy plays at power on if it was the VA), and `Stco`/`Stce` list it as faulted, with the fault and its address, until it is installed again ([src/synth/module_fault.hpp](src/synth/module_fault.hpp)). A thread that overflows its stack faults at once (a 32-byte MPU guard below every thread's stack) instead of writing past it.
+  - A hardware watchdog restarts the board when its firmware hangs for 10 s ([src/app/app.cpp](src/app/app.cpp)).
+  - **Safe boot:** hold the **octave down** button while powering on and the board loads no engine module: strisy plays, and the start-up LED ramp is blue instead of green. Use it when a module keeps the board from starting; install the module again or erase it from there. (Not the settings button: held at power on, that one opens the UF2 bootloader.)
 
 ## Choosing voices and presets on the board
 

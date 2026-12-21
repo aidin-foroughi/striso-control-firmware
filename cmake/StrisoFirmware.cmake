@@ -180,8 +180,11 @@ foreach(_t IN LISTS _app_threads)
   endif()
 endforeach()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/src/app/app_threads.h")
+# and its stack guard below it (cfg/chconf.h PORT_ENABLE_GUARD_PAGES: 32 bytes at the stack's base,
+# as THD_WORKING_AREA adds them to every other thread's)
+math(EXPR _process_stack "${_main_stack} + 32")
 target_link_options(striso_control PRIVATE ${_mcflags} ${_opt} -nostartfiles
-  "-Wl,-Map=${_out}.map,--cref,--no-warn-mismatch,--undefined=module_audio_budget,--undefined=module_entry_budget,--library-path=${CHIBIOS_STARTUPLD},--script=${STRISO_LDSCRIPT},--gc-sections,--print-memory-usage,--defsym=__process_stack_size__=${_main_stack},--defsym=__main_stack_size__=0x400"
+  "-Wl,-Map=${_out}.map,--cref,--no-warn-mismatch,--undefined=module_audio_budget,--undefined=module_entry_budget,--library-path=${CHIBIOS_STARTUPLD},--script=${STRISO_LDSCRIPT},--gc-sections,--print-memory-usage,--defsym=__process_stack_size__=${_process_stack},--defsym=__main_stack_size__=0x400"
   # binutils >= 2.39 warns about the RWX segment that ChibiOS' linker script makes (ram code)
   $<$<VERSION_GREATER_EQUAL:${CMAKE_C_COMPILER_VERSION},12>:-Wl,--no-warn-rwx-segments>)
 # the master effects (cmake/AwvaFx.cmake): the synth thread's last stage

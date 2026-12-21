@@ -31,6 +31,7 @@ extern "C" {
 
 #include "app.h"
 #include "app_threads.h"
+#include "bank2_flash.h"
 
 namespace {
 
@@ -93,6 +94,38 @@ void start() {
 // the working areas app.cpp owns are its rows' sizes
 static_assert(sizeof(waBlinker) == THD_WORKING_AREA_SIZE(spec(Thread::blinker).stack));
 
+// The watchdog: the H7's IWDG1, clocked by the LSI (32 kHz; 29.5 to 34 kHz over voltage and
+// temperature), resets the board unless the main loop feeds it within 10 s (9.4 to 10.8 s). The
+// loop feeds it only after the synth thread has rendered a block since its last feed, so it catches
+// both: a thread at or above main's priority that never yields (main never runs: an engine or a
+// driver spinning, a halt, a fault nothing blames, which ends in an endless loop), and a synth
+// thread that never wakes (no block: the sound stops). A module's own hang is caught first, in 2 s
+// with the module blamed (module_fault.hpp hang_check); one with the interrupts off only by this.
+// 10 s: above the longest the loop is held on purpose, a console command's bank-2 erase (given up
+// at bank2::kEraseTimeoutMs) and its programming, at the LSI's fastest. Started at the boot's
+// start (the boot is well under it, an erase included). Once started, only a reset stops it: the
+// UF2 bootloader, entered through a reset, runs without it.
+constexpr uint32_t kWatchdogPrescaler = 6; // PR: LSI / 256 (125 Hz)
+constexpr uint32_t kWatchdogTicks = 1250;  // 10 s at 32 kHz (RLR: the ticks less one)
+static_assert(uint64_t{kWatchdogTicks} * 256 * 1000 / 34000 > bank2::kEraseTimeoutMs + 3000,
+    "the watchdog: above the longest erase, with room for its programming, at the LSI's fastest");
+constexpr WDGConfig kWatchdog = {kWatchdogPrescaler, kWatchdogTicks - 1, 0xfff /* WINR: no window */};
+
+uint32_t watchdog_blocks = 0; // the synth's block count at the last feed
+
+void watchdog_start() {
+	watchdog_blocks = synth_blocks();
+	wdgStart(&WDGD1, &kWatchdog);
+}
+
+// the main loop's: the watchdog fed once the synth has rendered a block since the last feed
+void watchdog_feed() {
+	const uint32_t b = synth_blocks();
+	if (b == watchdog_blocks) return;
+	watchdog_blocks = b;
+	wdgReset(&WDGD1);
+}
+
 } // namespace
 
 // main's stack (1 KB) is the deepest of its paths plus a margin (cmake/firmware_checks.cmake), and
@@ -106,6 +139,8 @@ namespace {
 // settings, which app_run calls in a frame of their own (the start preset's MIDI is the boot's
 // deepest path), then boot_end.
 __attribute__((noinline)) void boot() {
+	watchdog_start();
+
 	// Enable the headphone amp to stop noise at boot with some amps
 	palSetLine(LINE_HP_EN);
 
@@ -120,8 +155,10 @@ __attribute__((noinline)) void boot() {
 	codec_init(SAMPLERATE);
 	start<Thread::synth>();
 
+	// the start's ramp: green, blue for the safe boot (no engine module loaded: synth_safe_boot)
+	const bool safe = synth_safe_boot() != 0;
 	for (int i = 8; i < 168; i++) {
-		led_rgb3(0, i, 0);
+		led_rgb3(0, safe ? 0 : i, safe ? i : 0);
 		chThdSleepMilliseconds(1);
 	}
 
@@ -159,5 +196,6 @@ void app_run(void) {
 		out_of_line<led_tick>();
 		PExReceive(); // (its parts are out of line: console.cpp)
 		out_of_line<presets_poll>();
+		out_of_line<watchdog_feed>();
 	}
 }

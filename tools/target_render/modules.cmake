@@ -76,13 +76,14 @@ if(AWVA_RUST_ENGINES)
 endif()
 
 # the test modules that fault (tests/fault_module/fault_module.c, C: a module's rules as the Rust
-# ones, module.ld): fault_init, fault_first, fault_later, fault_hang (FAULT_AT 0..3), for the fault
-# test below
+# ones, module.ld): fault_init, fault_first, fault_later, fault_hang, fault_stack (FAULT_AT 0..4), for
+# the fault test below; and fault_irq_hang (FAULT_AT 5: the interrupts off, a hang only the watchdog
+# ends), for the board's check only (research: the flash plan's hardware checks), never on QEMU
 set(_fault_src "${PROJECT_SOURCE_DIR}/tests/fault_module/fault_module.c")
 set(_fault_modules "")
 set(_fault_packages "")
 set(_fault_at 0)
-foreach(f init first later hang)
+foreach(f init first later hang stack irq_hang)
   set(_fe "${_mout}/fault_${f}.elf")
   add_custom_command(OUTPUT "${_mout}/fault_${f}.awvapkg"
     COMMAND "${CMAKE_C_COMPILER}" ${_mcflags} ${_fpu} -Os -std=gnu17 -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns
@@ -100,6 +101,7 @@ foreach(f init first later hang)
   math(EXPR _fault_at "${_fault_at} + 1")
 endforeach()
 add_custom_target(nsc_fault_modules DEPENDS ${_fault_packages})
+list(REMOVE_ITEM _fault_packages "${_mout}/fault_irq_hang.awvapkg") # (the QEMU test's: the others)
 list(APPEND _modules nsc_fault_modules)
 
 # the installer, loader and renderer: no engine compiled in, the firmware's own installer and

@@ -141,6 +141,8 @@ typedef struct event_source {
 /* working areas: plain arrays (the virtual board's threads run on host stacks; cmd_threads
  * reads the fill pattern of the area to show what it never used) */
 #define THD_WORKING_AREA_SIZE(n) (n)
+/* no stack guard below a working area (the board's: cfg/chconf.h PORT_ENABLE_GUARD_PAGES) */
+#define PORT_GUARD_PAGE_SIZE 0U
 #define THD_WORKING_AREA(s, n) stkalign_t s[((n) + sizeof(stkalign_t) - 1) / sizeof(stkalign_t)]
 #define THD_FUNCTION(tname, arg) void tname(void* arg)
 

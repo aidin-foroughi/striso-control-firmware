@@ -97,6 +97,10 @@ REGION_ALIAS("HEAP_RAM", ram0);
 
 /* Stack rules inclusion.*/
 INCLUDE rules_stacks.ld
+/* main's stack guard (cfg/chconf.h PORT_ENABLE_GUARD_PAGES) is a 32-byte MPU region at the
+   process stack's base: the base must be 32-byte aligned (the MPU ignores the low bits, and would
+   guard the end of the main stack, the interrupts', instead) */
+ASSERT(__main_thread_stack_base__ % 32 == 0, "the process stack's base is not 32-byte aligned: main's stack guard needs it")
 
 /*===========================================================================*/
 /* Custom sections for STM32H7xx.                                            */

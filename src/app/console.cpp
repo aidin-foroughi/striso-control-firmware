@@ -204,7 +204,8 @@ struct BoardCommands {
 		chprintf(out, "stklimit    stack     addr   unused refs prio     state         name\r\n");
 		thread_t* tp = chRegFirstThread();
 		do {
-			const char* stk = reinterpret_cast<const char*>(tp->wabase);
+			// (above its stack guard: the running thread's, this one's, is no-access, cfg/chconf.h)
+			const char* stk = reinterpret_cast<const char*>(tp->wabase) + PORT_GUARD_PAGE_SIZE;
 			int nfree = 0;
 			while (*stk == 0x55) {
 				nfree++;

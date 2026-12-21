@@ -59,7 +59,10 @@ endif()
 #   (without _port_switch's frame: --no-frame) must fit the size itself: margin 0. The synth thread
 #   keeps the 256 bytes it always had.
 # - main runs on the process stack (__process_stack_size__, StrisoFirmware.cmake: the table's main
-#   row), which has no such reserve: 256 bytes for the switch and exception frames (100 + 104).
+#   row and its 32-byte stack guard), which has no such reserve: 256 bytes for the switch and
+#   exception frames (100 + 104).
+# Each working area also has its 32-byte stack guard below the size (cfg/chconf.h
+# PORT_ENABLE_GUARD_PAGES), outside what is checked here.
 # - the idle thread: PORT_IDLE_THREAD_STACK_SIZE (16, the ChibiOS default; cfg/ doesn't change it).
 # Interrupts run on the main stack (__main_stack_size__) and are not checked here.
 include("${CMAKE_CURRENT_LIST_DIR}/app_threads.cmake")
@@ -115,7 +118,7 @@ set(_indirect
   # module's nsc_entry (awva-package: one constant returned), budgeted as module_entry_budget.
   "--indirect=_ZL11synthThreadPv=_ZN3nsc4ShimI.*E(4init|4mode|10set_preset|14process_voices|9set_param|5param|13active_voices|11load_values)E.*,_ZL12retired_init.*,module_audio_budget"
   "--indirect=start_synth_thread=_Z14built_in_entryI.*,module_entry_budget"
-  "--indirect=_ZN7modules8load_allEv=module_entry_budget"
+  "--indirect=_ZN7modules8load_allEb=module_entry_budget"
   "--indirect=_ZN13synth_presets12factory_textEt=_Z16built_in_factoryI.*,_ZN7modules12factory_textEii"
   # the module slots (src/synth/module_store.cpp) through their Storage: the board's is bank 2's
   # (src/synth/module_image.cpp FlashStorage), its checked calls (Storage's read, program and

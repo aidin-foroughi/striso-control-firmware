@@ -489,7 +489,7 @@
 /*
  * WDG driver system settings.
  */
-#define STM32_WDG_USE_IWDG                  FALSE
+#define STM32_WDG_USE_IWDG                  TRUE /* the board's watchdog: app.cpp */
 
 /*
  * WSPI driver system settings.

@@ -43,6 +43,8 @@ The run writes only the module slots, bank 2's sectors 2-6. A slot's sector hold
 
 When a module faults while it runs, the firmware marks its slot (a word at the slot's end) and never runs it again: `Stco` lists it as `disabled: faulted (pc <hex>, cfsr <hex>)`. `striso slots` (read only) flags it, `--verify` names it, and the plan of an install shows it. Installing the same engine again replaces it in its slot (the slot is erased, the mark with it).
 
+A module that takes the board down where nothing can blame it (a hang with the interrupts off) is ended by the watchdog's reset (10 s), and runs again when it is next chosen. When it keeps the board from starting (the power-on voice), hold **octave down** while powering on: the safe boot loads no module (`Stce` lists each slot as `e err safe slot<k>|safe boot: no module is loaded`, the start-up LED ramp is blue), so the module can be installed again or erased (`striso cmd z<NN>`).
+
 ## Reading the board's flash state
 
 `striso bank2` sends `Stcb`, which writes nothing:

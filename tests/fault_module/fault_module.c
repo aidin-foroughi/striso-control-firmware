@@ -9,6 +9,12 @@
  *               (UsageFault INVSTATE: the pc is that address; the module is blamed as the one
  *               running)
  *            3  in its 100th block: it never returns (the hang check; the board's CPU only)
+ *            4  in its 100th block: its stack grows a word at a time until the thread's stack
+ *               guard stops it (cfg/chconf.h PORT_ENABLE_GUARD_PAGES: MemManage; the board's CPU
+ *               only)
+ *            5  in its 100th block: the interrupts off, it never returns (nothing blames it: the
+ *               watchdog resets the board, app.cpp; for the board's check only, never on QEMU,
+ *               where nothing would end it)
  *   FAULT_ID   its engine id (one per FAULT_AT: each installs into a slot of its own)
  * Until then it plays silence. No writable statics (a board module has none): its count of blocks
  * is in its hot region. */
@@ -17,7 +23,7 @@
 #include "nsc/nsc.h"
 
 #ifndef FAULT_AT
-#error "FAULT_AT: 0 init, 1 first block, 2 the 100th block, 3 a hang in the 100th block"
+#error "FAULT_AT: 0 init, 1 first block, 2 the 100th block, 3 a hang, 4 a stack overflow, 5 a hang with the interrupts off (each in the 100th block)"
 #endif
 #ifndef FAULT_ID
 #error "FAULT_ID: the engine id"
@@ -42,7 +48,12 @@ static void fault(void) {
 	(void)*(volatile uint32_t*)0xf0000000u;
 #elif FAULT_AT == 2
 	__asm volatile("ldr pc, =0x00001000"); /* (a branch with bit 0 clear: ARM state, which the M7 hasn't) */
+#elif FAULT_AT == 3
+	for (;;) __asm volatile("");
+#elif FAULT_AT == 4
+	for (;;) __asm volatile("push {r0}");
 #else
+	__asm volatile("cpsid i");
 	for (;;) __asm volatile("");
 #endif
 #else

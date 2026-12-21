@@ -13,6 +13,12 @@
 // module faulted (module_fault.hpp: "faulted", its kind, pc and cfsr), which is never run again
 // until it is reinstalled. A slot's entry and its descriptor's first reads run with the slot known
 // (running_enter): a fault there is the module's.
+//
+// The safe boot (the synth's: the octave-down button held at power on) loads no module: no slot's
+// code runs, and each slot that would have run has the outcome "safe". It is the way back from a
+// module that takes the board down where nothing can blame it (a hang with the interrupts off: the
+// watchdog's reset, app.cpp), so the board starts with its built-in engine and its console, where
+// the module can be installed again or erased. A fault's mark is still written (mark_noted_fault).
 #pragma once
 
 #include <stdint.h>
@@ -30,8 +36,8 @@ struct Outcome {
 };
 
 // every slot's module, loaded where it may run (once: later calls return the same); the outcomes
-// in slot order
-int load_all();
+// in slot order. safe: the safe boot, nothing loaded
+int load_all(bool safe);
 int outcome_count();
 const Outcome& outcome(int i);
 // every loaded module closed (the virtual board's, when it is destroyed); the next load_all()

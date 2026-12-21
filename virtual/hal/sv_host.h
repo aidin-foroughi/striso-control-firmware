@@ -76,7 +76,6 @@ extern svh_block svh_last_block;
 /* taps into synth_strisy.cpp (board/fw_synth_strisy.cpp) */
 void svh_synth_taps(float* engine, float* fx_l, float* fx_r, float (*controls)[5], float* globals);
 void svh_synth_fx_init(void);
-int svh_synth_blocks(void);
 
 /* injection (board/buttons_host.c, board/motion_host.c) */
 int32_t svh_inject_key(int32_t src, int32_t id, int32_t pres, int32_t velo, int32_t x, int32_t y);

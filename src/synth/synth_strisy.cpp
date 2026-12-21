@@ -180,11 +180,18 @@ static bool add_engine(const nsc_component* c, int slot, const char* (*factory_t
 	return true;
 }
 
+// The safe boot (module_loader.hpp): the octave-down button (the one the key stream calls
+// IDC_OCT_DOWN, whatever the layout's flip makes it do) held at power on. Not the settings button:
+// held at power on, that one starts the UF2 bootloader.
+static bool safe_boot = false;
+int synth_safe_boot(void) { return safe_boot; }
+
 // the voice list: the built-in engines, then the slots' modules that run (module_loader.hpp)
 static void build_entries(void) {
 	num_engines = num_entries = param_pool_used = 0;
 	for (const BuiltIn& b : kBuiltIn) (void)add_engine(b.entry(), -1, b.factory_text);
-	const int n = modules::load_all();
+	safe_boot = !palReadLine(LINE_BUTTON_DOWN); // (pulled up: held reads low)
+	const int n = modules::load_all(safe_boot);
 	for (int i = 0; i < n; i++) {
 		const modules::Outcome& o = modules::outcome(i);
 		if (!o.c) continue;
@@ -471,6 +478,8 @@ static bool runs_module(int k);
 // 4 KB stack in DTCM: the host's frame and an engine's call (a module's: module_host.hpp kStackSpare)
 static THD_WORKING_AREA(waSynthThread, 4096) __attribute__((section(".ram5_clear")));
 static thread_t* pThreadDSP = 0;
+static volatile uint32_t blocks_rendered = 0; // since boot (synth_blocks)
+uint32_t synth_blocks(void) { return blocks_rendered; }
 static void synthThread(void* arg) { // THE SYNTH THREAD
 	(void)arg;
 	chRegSetThreadName("SYNTH");
@@ -599,6 +608,7 @@ static void synthThread(void* arg) { // THE SYNTH THREAD
 		if (t_block > synth_load.peak) synth_load.peak = t_block;
 		synth_load.blocks = synth_load.blocks + 1;
 		chSysUnlock();
+		blocks_rendered = blocks_rendered + 1;
 
 		// Overload protection: the synth thread outranks buttons, USB console and LEDs. When the next
 		// block's event came while this one rendered, the wait above returns at once and they get no

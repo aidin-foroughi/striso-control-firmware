@@ -7,6 +7,7 @@
 // (va), else the next engine that runs. Stco and Stce say it faulted, with its kind, pc and cfsr; the
 // next power on boots normally (the slot disabled by its mark); installing the engine again clears it.
 // The board's CPU faults for real in the same modules on QEMU (tools/target_render/module_fault.cpp).
+// The safe boot (the octave-down button held at power on: src/synth/module_loader.hpp) loads none.
 #include <string>
 #include <vector>
 
@@ -175,4 +176,37 @@ TEST_CASE("module faults: a faulted slot's record is taken once, and erasing the
 	sv_advance_ms(a.b, 3000);
 	CHECK(has(console(a.b, "o"), "slot 0 empty\r\n"));
 	CHECK(state(a.b).resets == 1);
+}
+
+TEST_CASE("the safe boot: octave down held at power on loads no module, strisy plays, the next power on loads them") {
+	const tp::Store s({"va", "modal"});
+	{
+		sv_options o = s.options();
+		o.octave_down_held = 1;
+		sv_board* b = sv_create(&o);
+		REQUIRE(b != nullptr);
+		sv_test(b, SV_TEST_MOTION_OFF, 0);
+		sv_advance_ms(b, 1000);
+		CHECK(state(b).resets == 0);
+		CHECK(state(b).voice == 0); // strisy (the power-on engine, va, isn't there)
+		CHECK(first_entry(b, "strisy") == 0);
+		CHECK(first_entry(b, "va") == -1);
+		CHECK(first_entry(b, "modal") == -1);
+		const std::string e = console(b, "e");
+		INFO(e);
+		CHECK(has(e, "e err safe slot0|safe boot: no module is loaded\r\n"));
+		CHECK(has(e, "e err safe slot1|safe boot: no module is loaded\r\n"));
+		CHECK(!has(e, "e ok"));
+		const std::string sl = console(b, "o");
+		INFO(sl);
+		CHECK(has(sl, "slot 0 va "));
+		CHECK(has(sl, "slot 1 modal "));
+		CHECK(!has(sl, "disabled")); // (the slots as they were: nothing written)
+		sv_advance_ms(b, 3000);
+		CHECK(state(b).resets == 0);
+		sv_destroy(b);
+	}
+	Board a(s);
+	CHECK(state(a.b).voice == first_entry(a.b, "va"));
+	CHECK(first_entry(a.b, "modal") > 0);
 }

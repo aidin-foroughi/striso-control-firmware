@@ -753,6 +753,17 @@
 /* Port-specific settings (override port settings defaulted in chcore.h).    */
 /*===========================================================================*/
 
+/*
+ * A stack guard for every thread (fw-safety 6, fw-rt 7): the lowest 32 bytes of the running
+ * thread's working area are no-access for the MPU (region 7, moved at every context switch), so a
+ * thread that grows its stack into them faults at once (MemManage: module_fault_cm7.cpp; a module
+ * running then is blamed) instead of writing past its stack. THD_WORKING_AREA adds the 32 bytes
+ * (aligned to 32) on top of a thread's size; main's are added to the process stack
+ * (cmake/StrisoFirmware.cmake). A frame that jumps the 32 bytes in one step isn't caught: the
+ * stack check of the build (app_threads.h) stays the first guard. Needs CH_DBG_ENABLE_STACK_CHECK.
+ */
+#define PORT_ENABLE_GUARD_PAGES             TRUE
+
 #endif  /* CHCONF_H */
 
 /** @} */

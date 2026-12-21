@@ -75,6 +75,7 @@ void sim_sleep_ticks(sysinterval_t t);
 /* ---- registry (cmd_threads) ---- */
 #define CH_DBG_FILL_THREADS TRUE
 #define CH_DBG_ENABLE_STACK_CHECK TRUE
+#define PORT_GUARD_PAGE_SIZE 32U /* the board's stack guard below a working area (cfg/chconf.h) */
 #define CH_CFG_USE_DYNAMIC FALSE
 #define CH_STATE_NAMES "READY", "CURRENT", "WTSTART", "SUSPENDED", "QUEUED", "WTSEM", "WTMTX", \
   "WTCOND", "SLEEPING", "WTEXIT", "WTOREVT", "WTANDEVT", "SNDMSGQ", "SNDMSG", "WTMSG", "FINAL"

@@ -1,5 +1,5 @@
-/* The virtual board's HAL state: PAL lines, the LED PWM channels, the CMSIS registers the
- * firmware touches (DWT, PWR, RTC backup, UID). */
+/* The virtual board's HAL state: PAL lines, the LED PWM channels, the watchdog, the CMSIS registers
+ * the firmware touches (DWT, PWR, RTC backup, UID). */
 #include <string.h>
 
 #include "hal.h"
@@ -7,6 +7,7 @@
 
 svh_board_io svh_io;
 PWMDriver PWMD3, PWMD4;
+WDGDriver WDGD1;
 sv_dwt_t sv_dwt;
 sv_pwr_t sv_pwr;
 sv_rtc_t* sv_rtc;
@@ -77,6 +78,19 @@ void pwmEnableChannelNotificationI(PWMDriver* pwmp, pwmchannel_t channel) {
 
 void pwmDisableChannelNotificationI(PWMDriver* pwmp, pwmchannel_t channel) {
 	if (channel < PWM_CHANNELS) pwmp->channel_notification[channel] = false;
+}
+
+/* the board's IWDG at its LSI's 32 kHz: (4 << pr) * (rlr + 1) LSI cycles (once started, only a
+ * reset stops it: a second start changes nothing) */
+void wdgStart(WDGDriver* wdgp, const WDGConfig* config) {
+	if (wdgp->period) return;
+	wdgp->config = config;
+	wdgp->period = ((uint64_t)4 << config->pr) * (config->rlr + 1) * 48000u / 32000u;
+	wdgReset(wdgp);
+}
+
+void wdgReset(WDGDriver* wdgp) {
+	if (wdgp->period) wdgp->deadline = svh_now() + wdgp->period;
 }
 
 sv_dwt_t* sv_dwt_update(void) {

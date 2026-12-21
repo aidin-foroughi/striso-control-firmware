@@ -177,7 +177,7 @@ int main(int argc, char** argv) {
 	if (kept != 2 || store.erases != 1) return fail("install", "the slot's neighbours were not kept");
 
 	// the boot: the slots looked at, the module opened in place
-	if (modules::load_all() != 1) return fail("boot", "no module in the slots");
+	if (modules::load_all(false) != 1) return fail("boot", "no module in the slots");
 	const modules::Outcome& o = modules::outcome(0);
 	if (!o.c) return fail(o.reason ? o.reason : "module", o.detail.text);
 	const nsc_component* c = o.c;
